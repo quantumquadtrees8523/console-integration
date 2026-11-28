@@ -368,7 +368,10 @@ def test_the_lists_here_are_the_contracts():
     day = defs["day"]["properties"]
     for group, ids in (metrics.CELLS | metrics.PLAIN).items():
         assert tuple(day[group]["properties"]) == tuple(ids), group
-    assert set(day) == {"turns", "latency", *metrics.CELLS, *metrics.PLAIN}
+    for group, ids in metrics.RATED.items():
+        assert tuple(day[group]["properties"]) == tuple(ids), group
+    assert tuple(defs["rating"]["properties"]) == metrics.RATINGS
+    assert set(day) == {"turns", "latency", *metrics.CELLS, *metrics.PLAIN, *metrics.RATED}
     assert tuple(day["latency"]["properties"]) == ROUTES
     assert tuple(day["latency"]["properties"]["local"]["properties"]) == metrics.BANDS
     assert tuple(defs["cell"]["properties"]) == metrics.OUTCOMES

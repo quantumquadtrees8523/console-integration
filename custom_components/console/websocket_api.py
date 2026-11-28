@@ -63,6 +63,7 @@ def async_setup(hass: HomeAssistant) -> None:
         ws_metrics_seen,
         ws_update_now,
         ws_chat_feed,
+        ws_chat_rate,
         ws_report_words,
         ws_report_send,
         ws_report_drop,
@@ -276,6 +277,8 @@ async def ws_chat(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
         send({"kind": "done", "reply": "", "thread_id": thread_id, "conversation_id": thread_id, "error": True})
         return
     data.earlier[thread_id] = data.history.context(user_id, thread_id, EARLIER)
+    if data.earlier[thread_id][-1:] and data.earlier[thread_id][-1].get("asks") == "complaint":  # this message says what went wrong with a reply rated down
+        data.complaints.add(thread_id)
     data.streams[thread_id] = live.emit
     data.history.add(user_id, "you", text, thread_id)
     started = time.monotonic()
@@ -293,6 +296,7 @@ async def ws_chat(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
     finally:
         data.streams.pop(thread_id, None)
         data.earlier.pop(thread_id, None)
+        data.complaints.discard(thread_id)
         data.live.pop(thread_id, None)
         if "context" in locals():
             data.via.pop(context.id, None)
@@ -457,7 +461,7 @@ async def ws_suggestion_tap(hass: HomeAssistant, connection: websocket_api.Activ
     if done["kind"] != "ask":
         thread_id = data.history.add(user_id, "you", wording.suggestion_tapped(done["name"]), _thread_for(data, user_id, msg.get("thread_id")))
         title, detail = wording.TAP_STEP
-        data.history.add(user_id, "console", done["reply"], thread_id, steps=[{"title": title, "detail": detail}], meta={"route": ROUTE_LOCAL})
+        data.history.add(user_id, "console", done["reply"], thread_id, steps=[{"title": title, "detail": detail}], meta={"route": ROUTE_LOCAL, "agent": "taps"})
         done["thread_id"] = thread_id
     connection.send_result(msg["id"], done)
 
@@ -557,6 +561,41 @@ async def ws_update_now(hass: HomeAssistant, connection: websocket_api.ActiveCon
     done = await updates.update_all(hass, data, connection.user.name or "An administrator")
     await data.async_save_now()
     connection.send_result(msg["id"], done)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "console/chat/rate",
+        vol.Required("thread_id"): str,
+        vol.Required("at"): str,
+        vol.Required("rating"): vol.Any("up", "down", None),
+    }
+)
+@callback
+def ws_chat_rate(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """A thumbs up or down on one of Console's replies in this person's chat, or none to take it back. Kept
+    on the reply in the thread; counted in usage details by who answered and the route, never the reply. A
+    thumbs down opens the complaint thread: Console asks what went wrong, in that chat."""
+    data = hass.data[DOMAIN]
+    user_id = connection.user.id
+    message = data.history.message(user_id, msg["thread_id"], msg["at"])
+    if message is None or message.get("who") != "console" or message.get("asks"):
+        connection.send_error(msg["id"], "not_found", wording.REPORT_GONE)
+        return
+    was, now = message.get("rating"), msg["rating"]
+    if now:
+        message["rating"] = now
+    else:
+        message.pop("rating", None)
+    meta = message.get("meta") or {}
+    route = meta.get("route") or ""
+    metrics.rated(data, meta.get("agent") or metrics.agent_of(route, PATH_CHAT), route, was, now)
+    data.history.changed()
+    answer: dict[str, Any] = {"rating": now}
+    if now == "down" and was != "down" and data.feature(features.REPORTS):
+        data.history.add(user_id, "console", wording.COMPLAINT_ASK, msg["thread_id"], asks="complaint")
+        answer["ask"] = data.history.page(user_id, msg["thread_id"], limit=1)["messages"][-1]
+    connection.send_result(msg["id"], answer)
 
 
 # --- reports to Console's maker (reports.py) ---------------------------------------------------------

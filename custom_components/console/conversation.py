@@ -127,6 +127,14 @@ HANDOFF_TOOL = {
 }
 
 
+# A message in a chat where Console just asked what went wrong with a reply given a thumbs down.
+COMPLAINT_TURN = (
+    "The person gave one of your replies in this chat a thumbs down, and you asked what went wrong. This message "
+    "is their answer. Don't change anything in the house. Call console_report with kind=complaint and their words "
+    "as the note, leaving out `about`: Console attaches the reply they rated down. Then ask them in one short "
+    "sentence to check it and tap Send if it's right."
+)
+
 REPORT = "console_report"
 REPORT_TOOL = {
     "type": "function",
@@ -327,7 +335,8 @@ class ConsoleAgent(conversation.ConversationEntity):
         trail = Trail(self.data.streams.get(chat_log.conversation_id))
         self._earlier(chat_log)
 
-        local = await self._local(user_input, chat_log, trail)
+        complaint = chat_log.conversation_id in self.data.complaints
+        local = None if complaint else await self._local(user_input, chat_log, trail)  # never act on a complaint's words
         if local is not None:
             return local
 
@@ -356,7 +365,7 @@ class ConsoleAgent(conversation.ConversationEntity):
                 user_input.as_llm_context(DOMAIN),
                 [LLM_API_SUNRISE if sunrise else LLM_API_ASSIST, tools.API_ID],
                 PROMPT,
-                user_input.extra_system_prompt,
+                COMPLAINT_TURN if complaint else user_input.extra_system_prompt,
             )
         except conversation.ConverseError as error:
             return error.as_conversation_result()

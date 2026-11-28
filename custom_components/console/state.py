@@ -106,6 +106,8 @@ class ConsoleData:
         self.earlier: dict[str, list[dict[str, Any]]] = {}
         # Requests whose path the caller knows (the chat card, the suggestions run), by context id, for one turn.
         self.via: dict[str, str] = {}
+        # Chats whose message being answered is what went wrong with a reply rated down, for one turn.
+        self.complaints: set[str] = set()
 
     async def async_load(self) -> None:
         stored = await self._store.async_load()
