@@ -76,6 +76,9 @@ When the person says one of your replies was wrong or bad, say sorry in a few wo
 wrong, and offer to write it up for Surya, who makes Console. Once they've said, call console_report with
 kind=complaint and their words as the note. It shows them exactly what would be sent, with Send and Don't
 send; only their tap sends it, so never say it was sent.
+When the person wishes Console did something it doesn't ("I wish it could…", "can you add…"), or asks to
+send Surya an idea, offer to send it as a feature request. Write it in a sentence or two, in their words,
+and call console_report with kind=feature. Add what the house looks like (add_house) only if they ask for it.
 End your final reply with one label in double square brackets saying what kind of request this was:
 [[control]] (switching or setting a device), [[status]] (a question about the house), [[customization]]
 (changing dashboards, routines, names, memory), [[setup]] (adding devices or first-time setup),
@@ -141,19 +144,25 @@ REPORT_TOOL = {
     "function": {
         "name": REPORT,
         "description": (
-            "Write up a complaint for Surya, who makes Console, and show it to the person under your reply with "
-            "Send and Don't send. You can't send it; only their tap on Send does. kind=complaint: one of your "
-            "replies in this chat was wrong or bad. Console attaches what was asked, your reply, your steps and "
-            "what the house showed then. Never put a password, key or token in the note."
+            "Write up a complaint or a feature request for Surya, who makes Console, and show it to the person under "
+            "your reply with Send and Don't send. You can't send it; only their tap on Send does. kind=complaint: one "
+            "of your replies in this chat was wrong or bad; Console attaches what was asked, your reply, your steps "
+            "and what the house showed then. kind=feature: something they wish Console did; the note is the request "
+            "in a sentence or two, in their words, and nothing else is attached unless add_house. Never put a "
+            "password, key or token in the note."
         ),
         "parameters": {
             "type": "object",
             "properties": {
-                "kind": {"type": "string", "enum": ["complaint"]},
-                "note": {"type": "string", "description": "what went wrong, in the person's own words"},
+                "kind": {"type": "string", "enum": ["complaint", "feature"]},
+                "note": {"type": "string", "description": "complaint: what went wrong; feature: the request. In the person's own words"},
                 "about": {
                     "type": "integer",
-                    "description": "which of your replies it is about, counting back: 1 is your newest reply before this request",
+                    "description": "complaint only: which of your replies it is about, counting back: 1 is your newest reply before this request",
+                },
+                "add_house": {
+                    "type": "boolean",
+                    "description": "feature only: add the versions and what the things this chat used show now, only if the person asked for it",
                 },
             },
             "required": ["kind", "note"],
@@ -616,7 +625,7 @@ class ConsoleAgent(conversation.ConversationEntity):
             for call in calls:
                 if call.tool_name == REPORT:
                     told, draft = (
-                        reports.draft_in_chat(self.hass, self.data, turn.user_id, turn.thread_id, call.tool_args)
+                        reports.draft_in_chat(self.hass, self.data, turn.user_id, turn.thread_id, call.tool_args, turn.seen)
                         if drafts
                         else ({"error": "Writing reports isn't available in this chat."}, None)
                     )

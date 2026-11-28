@@ -334,11 +334,12 @@ FEATURES = {
         "off": "Off: the note it already has is still followed. It just isn't updated.",
     },
     "reports": {
-        "name": "Complaints to Surya",
+        "name": "Complaints and feature requests to Surya",
         "what": (
             "When you tell the cloud agent one of its replies was wrong, it asks what went wrong and writes it up for "
             "Surya, who makes Console: your words, what you asked, its reply, the steps it took and what the things "
-            "it used showed at the time. You see exactly what would be sent, and nothing goes unless you tap Send."
+            "it used showed at the time. When you wish Console did something, it writes that up in a sentence or "
+            "two. You see exactly what would be sent, and nothing goes unless you tap Send."
         ),
         "cost": "Low: a short reply or two in the chat, like any other request.",
         "off": "Off: the agent doesn't offer to write anything up, and nothing can be sent from the chat.",
@@ -540,6 +541,9 @@ METRICS_PAGE = {
 # The parts of a report's text, which the household reads in the preview exactly as Surya will.
 REPORT = {
     "complaint_title": "Complaint",
+    "feature_title": "Feature request",
+    "request": "The request, in their words",
+    "house_now": "The house now, which they chose to add",
     "what_went_wrong": "What went wrong, in their words",
     "asked": "What was asked",
     "reply": "Console's reply",

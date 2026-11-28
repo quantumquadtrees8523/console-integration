@@ -35,7 +35,7 @@ FEATURES = (
     Feature(WEEKLY, False, "medium", (PATH_SUGGESTIONS,)),
     Feature(STYLE, True, "medium", (PATH_STYLE,)),
     Feature(CHIPS, True, "none", (PATH_TAPS,)),
-    Feature(REPORTS, True, "low"),  # reports.py: the agent writing a complaint up; it sends nothing itself
+    Feature(REPORTS, True, "low"),  # reports.py: the agent writing a complaint or a request up; it sends nothing itself
 )
 BY_KEY = {feature.key: feature for feature in FEATURES}
 # Requests that are a feature of their own: the cloud-agent switch doesn't stop them, their own does.
