@@ -171,28 +171,53 @@ def complaint(hass: HomeAssistant, note: str, reply: dict[str, Any], asked: dict
     return fits("complaint", f"{words['complaint_title']}: {note or (asked or {}).get('text') or reply.get('text') or ''}", text)
 
 
-def draft_in_chat(hass: HomeAssistant, data, user_id: str | None, thread_id: str | None, args: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any] | None]:
+def feature(hass: HomeAssistant, note: str, house: list[dict[str, Any]] | None) -> tuple[str, str]:
+    """A feature request's title and text: the request in the person's words, and the house only if they
+    chose to add it (`house` is None otherwise)."""
+    words = wording.REPORT
+    note = str(note or "").strip()[:NOTE_MAX]
+    parts = [f"**{words['request']}**\n\n{_quote(note)}"]
+    if house is not None:
+        parts.append(f"**{words['house_now']}**\n\n{_about(hass)}\n\n{_house(house)}")
+    return fits("feature", f"{words['feature_title']}: {note}", "\n\n".join(parts))
+
+
+def draft_in_chat(
+    hass: HomeAssistant, data, user_id: str | None, thread_id: str | None, args: dict[str, Any], seen: list[str] | None = None
+) -> tuple[dict[str, Any], dict[str, Any] | None]:
     """The agent asked for a draft. Returns what the model is told, and the draft to show the person (None
     when there is nothing to draft). Sends nothing: there is no way to send from here."""
     kind = str(args.get("kind") or "")
     if not user_id or not thread_id:
         return {"error": "Reports can only be drafted in a signed-in person's chat."}, None
+    if kind == "feature":
+        if not str(args.get("note") or "").strip():
+            return {"error": "A feature request needs the request itself in note."}, None
+        house = None
+        if args.get("add_house") is True:  # only when the person asked for it
+            replies = [m for m in data.history.context(user_id, thread_id, 10_000) if m.get("who") == "console"]
+            house = house_at(hass, [*(seen or []), *[t["id"] for t in (replies[-1].get("house") or [])]] if replies else list(seen or []))
+        title, text = feature(hass, str(args.get("note")), house)
+        return _shown(), {"kind": kind, "title": title, "text": text, "state": "draft"}
     if kind != "complaint":
-        return {"error": "kind must be complaint."}, None
+        return {"error": "kind must be complaint or feature."}, None
     messages = data.history.context(user_id, thread_id, 10_000)
     found = subject(messages[:-1] if messages and messages[-1].get("who") == "you" else messages, args.get("about"))
     if found is None:
         return {"error": "There is no reply of yours in this chat for a complaint to be about."}, None
     reply, asked = found
     title, text = complaint(hass, str(args.get("note") or ""), reply, asked)
-    told = {
+    return _shown() | {"about": (reply.get("text") or "")[:200]}, {"kind": kind, "title": title, "text": text, "state": "draft"}
+
+
+def _shown() -> dict[str, Any]:
+    """What the model is told once a draft is on the person's screen."""
+    return {
         "shown": True,
         "sent": False,
-        "about": (reply.get("text") or "")[:200],
         "next": "The person now sees exactly this report under your reply, with Send and Don't send. Nothing is sent "
         "unless they tap Send. In one short sentence ask them to check it and tap Send if it's right. Never say it was sent.",
     }
-    return told, {"kind": kind, "title": title, "text": text, "state": "draft"}
 
 
 # --- sending: only from a person's tap ---------------------------------------------------------------------
