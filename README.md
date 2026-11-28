@@ -184,3 +184,5 @@ pytest
 ```
 
 A release is a tag `vX.Y.Z` that matches `version` in `custom_components/console/manifest.json`.
+
+License: MIT, see [LICENSE](LICENSE).
