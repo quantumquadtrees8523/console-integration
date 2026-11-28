@@ -13,10 +13,13 @@ in the store, like the inference key.
 
 from __future__ import annotations
 
-from datetime import datetime
+from collections import deque
+from datetime import UTC, datetime
 import json
 import logging
 import re
+import secrets
+import time
 from typing import Any
 
 from aiohttp import ClientError, ClientTimeout
@@ -39,6 +42,8 @@ ENTITIES_KEPT = 20  # in one snapshot
 ATTR_MAX = 80  # characters of one attribute's value in a snapshot
 TIMEOUT_S = 20
 _ENTITY = re.compile(r"\b([a-z_]+\.[a-z0-9_]+)\b")
+ERRORS_KEPT = 20  # Console's own recent warnings and errors, in memory, for a bug report
+BUG_DRAFT_S = 30 * 60  # how long a bug report's preview can still be sent
 _SKIP_ATTRS = {"friendly_name", "icon", "entity_picture", "supported_features", "supported_color_modes", "attribution"}
 
 
@@ -218,6 +223,62 @@ def _shown() -> dict[str, Any]:
         "next": "The person now sees exactly this report under your reply, with Send and Don't send. Nothing is sent "
         "unless they tap Send. In one short sentence ask them to check it and tap Send if it's right. Never say it was sent.",
     }
+
+
+# --- bugs, from the button on each of Console's pages ------------------------------------------------------
+
+
+class RecentErrors(logging.Handler):
+    """Console's own recent warnings and errors, held in memory for a bug report: when, how bad, which part
+    of Console, the line of code's own words with nothing filled in, and the kind of error. Never what was
+    filled in (which could be something a person said), and never written anywhere."""
+
+    def __init__(self) -> None:
+        super().__init__(logging.WARNING)
+        self.kept: deque[dict[str, str]] = deque(maxlen=ERRORS_KEPT)
+
+    def emit(self, record: logging.LogRecord) -> None:
+        what = record.msg if isinstance(record.msg, str) else type(record.msg).__name__
+        error = record.exc_info[0].__name__ if record.exc_info and record.exc_info[0] else ""
+        self.kept.append({
+            "at": datetime.fromtimestamp(record.created, UTC).isoformat(timespec="seconds"),
+            "level": record.levelname.lower(),
+            "where": record.name.removeprefix("custom_components."),
+            "what": what[:200],
+            "error": error,
+        })  # fmt: skip
+
+
+def _error_line(error: dict[str, str]) -> str:
+    kind = f" ({error['error']})" if error.get("error") else ""
+    return f"- {error['at']} {error['level']} `{error['where']}`: {error['what']}{kind}"
+
+
+def bug(hass: HomeAssistant, data, page: str, note: str) -> tuple[str, str]:
+    """A bug report's title and text: what went wrong (optional, in the person's words), which page, the
+    versions, and Console's own recent errors without message text."""
+    words = wording.REPORT
+    note = str(note or "").strip()[:NOTE_MAX]
+    errors = list(data.errors.kept) if getattr(data, "errors", None) else []
+    rows = "\n".join(_error_line(e) for e in errors)
+    text = "\n\n".join([
+        f"**{words['what_went_wrong']}**\n\n{_quote(note) if note else words['no_note']}",
+        f"**{words['page']}**\n\n{wording.METRIC_NAMES['screens'].get(page, page)} (`{page}`)",
+        f"**{words['versions']}**\n\n{_about(hass)}",
+        f"**{words['errors']}**\n\n{rows or words['no_errors']}",
+    ])  # fmt: skip
+    return fits("bug", f"{words['bug_title']}: {note or wording.METRIC_NAMES['screens'].get(page, page)}", text)
+
+
+def bug_draft(hass: HomeAssistant, data, user_id: str, page: str, note: str) -> dict[str, str]:
+    """A bug report to show the person, held in memory until they send it or it runs out."""
+    drafts = data.bug_drafts
+    for old in [k for k, d in drafts.items() if time.monotonic() - d["made"] > BUG_DRAFT_S]:
+        del drafts[old]
+    title, text = bug(hass, data, page, note)
+    draft_id = secrets.token_hex(8)
+    drafts[draft_id] = {"user_id": user_id, "title": title, "text": text, "made": time.monotonic()}
+    return {"id": draft_id, "title": title, "text": text}
 
 
 # --- sending: only from a person's tap ---------------------------------------------------------------------

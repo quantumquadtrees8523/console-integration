@@ -6,6 +6,7 @@ const AGENT_NAMES = { console: "Console", other_agents: "Other agents (Claude)" 
 const STATE_NAMES = { ok: "Working", near_limit: "Working, allowance running low", over_limit: "Paused until next month", not_linked: "Not connected", cloud_off: "Off: cloud access is turned off (General → Cloud access)", ai_off: "Off: AI is turned off (General → AI in this house)" };
 const TABS = [["plan", "Plan and usage"], ["knows", "What the house knows about you"], ["features", "AI features"], ["settings", "General"]];
 const TITLE = "Console settings";
+const REPORT = import(new URL(`./console-report.js${new URL(import.meta.url).search}`, import.meta.url));   // the bug button (CON-38)
 
 const STYLE = `
   :host { display: block; background: var(--primary-background-color); min-height: 100vh; color: var(--primary-text-color); font-family: var(--paper-font-body1_-_font-family, Roboto, sans-serif); }
@@ -365,7 +366,7 @@ class ConsolePanel extends HTMLElement {
     if (s.error) { root.innerHTML = `<style>${STYLE}</style><header>${TITLE}</header><main><section><h2>Console didn't answer</h2><p class="soft">${esc(s.error)}</p></section></main>`; return; }
     const body = this._tab === "plan" ? this._plan(s) : this._tab === "knows" ? this._knowsTab(s) : this._tab === "features" ? this._featuresTab(s) : this._settings(s);
     root.innerHTML = `<style>${STYLE}</style>
-      <header><span id="menu"></span><span>${TITLE}</span></header>
+      <header><span id="menu"></span><span>${TITLE}</span><span id="bug" style="margin-left:auto"></span></header>
       <nav>${TABS.map(([key, name]) => `<button data-tab="${key}" class="${key === this._tab ? "on" : ""}">${name}</button>`).join("")}</nav>
       <main>${s.support && s.support.on ? `<div class="note on">Support mode is on until ${dayTime(s.support.until)}. Console's operator can open this house.</div>` : ""}${body}
         <p class="soft" style="text-align:center">Console ${esc(s.version)}${s.sunrise ? " · with Sunrise" : " · Sunrise isn't installed"}</p>
@@ -373,6 +374,7 @@ class ConsolePanel extends HTMLElement {
     const menu = document.createElement("ha-menu-button");   // opens the sidebar on phones and narrow windows
     menu.hass = this._hass; menu.narrow = this._narrow;
     root.getElementById("menu").appendChild(menu);
+    REPORT.then((report) => { const slot = root.getElementById("bug"); if (slot && !slot.firstChild) slot.appendChild(report.bugButton(() => this._hass, () => `settings_${this._tab === "settings" ? "general" : this._tab}`)); }).catch(() => {});
     root.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => { this._tab = b.dataset.tab; this._said = ""; this._editing = null; this._code = null; this._load(); }));
     root.querySelectorAll("[data-do]").forEach((el) => el.addEventListener("click", (event) => { event.preventDefault(); this._do(el.dataset.do, el.dataset); }));
   }

@@ -28,6 +28,7 @@ const STYLE = `
   :host { display: block; height: 100%; }
   [hidden] { display: none !important; }
   ha-card { display: flex; flex-direction: column; height: 100%; min-height: var(--console-chat-height, 420px); overflow: hidden; position: relative; }
+  .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 8px 2px 16px; font-size: 20px; line-height: 28px; }
   .banner { padding: 10px 16px; font-size: 14px; line-height: 20px; }
   .banner.warn { background: color-mix(in srgb, var(--warning-color, #ffa600) 18%, transparent); }
   .banner.stop { background: color-mix(in srgb, var(--error-color, #db4437) 18%, transparent); }
@@ -247,6 +248,9 @@ class ConsoleChatCard extends HTMLElement {
     try { this._welcome = (await this._ws({ type: "console/status" })).onboarding || {}; } catch (e) { this._welcome = {}; }
     try { this._words = (await this._ws({ type: "console/report/words" })).words || {}; } catch (e) { this._words = {}; }   // an older Console on the box
     this._ws({ type: "console/metrics/seen", screen: "chat_card" }).catch(() => {});  // usage details: that the card was opened, nothing else
+    import(new URL(`./console-report.js${new URL(import.meta.url).search}`, import.meta.url))   // the bug button (CON-38)
+      .then((report) => this.shadowRoot.querySelector(".head .tools").replaceChildren(report.bugButton(() => this._hass, () => "chat_card")))
+      .catch(() => {});
     this._loadSuggested();
     await this._loadFeed();
     this._loaded = true;
@@ -257,6 +261,7 @@ class ConsoleChatCard extends HTMLElement {
     const root = this.shadowRoot;
     root.innerHTML = `<style>${STYLE}</style>
       <ha-card>
+        <div class="head"><span class="name"></span><span class="tools"></span></div>
         <div class="banner" hidden></div>
         <div class="log" role="log" aria-live="polite"><div class="top"></div><div class="hello"></div></div>
         <div class="strip suggested" hidden><div class="row" role="group" aria-label="Suggestions"></div></div>
@@ -264,7 +269,7 @@ class ConsoleChatCard extends HTMLElement {
         <button class="send" type="submit">Send</button></form>
         <div class="strip quick" hidden><div class="row" role="group" aria-label="Quick actions"></div></div>
       </ha-card>`;
-    if (this._config.title) root.querySelector("ha-card").setAttribute("header", this._config.title);
+    root.querySelector(".head .name").textContent = this._config.title || "";
     this._log = root.querySelector(".log");
     this._top = root.querySelector(".top");
     this._hello = root.querySelector(".hello");

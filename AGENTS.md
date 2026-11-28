@@ -18,12 +18,13 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   names its chat, and a turn's context is that chat alone), shown and deletable in Console settings and erased by the data wipe.
   Nothing may send it anywhere.
 - **Reports to Surya are the one exception, per report and opt in** (`reports.py`, console-relay
-  `protocol/reports.md`, owner 2026-11-28). A complaint or a feature request (and, later, a bug) may leave
-  the box only when the person taps Send on a preview that is byte for byte what goes (`reports.body`); the
-  relay files it in Linear and keeps nothing. The agent's `console_report` tool only drafts, and only in a
-  signed-in person's chat with the reports feature on; nothing an agent can call sends one: only
-  `console/report/send`, from the person's tap. A draft is kept with its reply in that person's thread, never
-  in Console's store, and usage details count reports by kind only. Every other path stays as it is.
+  `protocol/reports.md`, owner 2026-11-28). A complaint, a feature request or a bug report (the bug button
+  on Console's own pages) may leave the box only when the person taps Send on a preview that is byte for
+  byte what goes (`reports.body`); the relay files it in Linear and keeps nothing. The agent's
+  `console_report` tool only drafts, and only in a signed-in person's chat with the reports feature on;
+  nothing an agent can call sends one: only `console/report/send`, from the person's tap. A draft is kept
+  with its reply in that person's thread (a bug report's in memory, for half an hour), never in Console's
+  store, and usage details count reports by kind only. Every other path stays as it is.
 - A thumbs up or down (`console/chat/rate`) is kept on the reply in the thread and counted in usage details by
   agent and route only (`metrics.rated`); a thumbs down asks, in that chat, what went wrong (the complaint thread).
 - What the agent is doing during a turn (`trail.py`) goes to the cards showing that chat, and its steps are

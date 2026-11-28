@@ -542,6 +542,12 @@ METRICS_PAGE = {
 REPORT = {
     "complaint_title": "Complaint",
     "feature_title": "Feature request",
+    "bug_title": "Bug",
+    "no_note": "(Nothing written.)",
+    "page": "Page",
+    "versions": "Versions",
+    "errors": "Console's recent errors, without message text",
+    "no_errors": "None since Home Assistant started.",
     "request": "The request, in their words",
     "house_now": "The house now, which they chose to add",
     "what_went_wrong": "What went wrong, in their words",
@@ -565,6 +571,11 @@ REPORT_CARD = {
     "title": "Title",
     "up": "Good reply",
     "down": "Bad reply",
+    "bug": "Report a problem with this page",
+    "bug_what": "What went wrong? (optional)",
+    "preview": "See what will be sent",
+    "cancel": "Cancel",
+    "close": "Close",
 }
 
 # Console's question when a reply gets a thumbs down: the start of the complaint thread.
