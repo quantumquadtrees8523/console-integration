@@ -28,7 +28,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.json import json_dumps
 
-from . import features, metrics, openrouter, router, tools, topics, wording
+from . import features, metrics, openrouter, reports, router, tools, topics, wording
 from .const import (
     AGENT_NAME,
     DOMAIN,
@@ -42,6 +42,7 @@ from .const import (
     MODEL_PRO,
     PATH_ASSIST,
     PATH_AUTOMATIONS,
+    PATH_CHAT,
     PATH_SUGGESTIONS,
     PATH_VOICE,
     ROUTE_FALLBACK,
@@ -71,6 +72,10 @@ When the person needs something your tools can't do (a web browser, the router's
 the box, installing software, files outside Home Assistant), don't improvise and don't just refuse: call
 console_handoff with what they asked, what you found, and what should happen next. They get instructions
 and a block to paste into Claude Code, which can do those things.
+When the person says one of your replies was wrong or bad, say sorry in a few words, ask what went
+wrong, and offer to write it up for Surya, who makes Console. Once they've said, call console_report with
+kind=complaint and their words as the note. It shows them exactly what would be sent, with Send and Don't
+send; only their tap sends it, so never say it was sent.
 End your final reply with one label in double square brackets saying what kind of request this was:
 [[control]] (switching or setting a device), [[status]] (a question about the house), [[customization]]
 (changing dashboards, routines, names, memory), [[setup]] (adding devices or first-time setup),
@@ -122,6 +127,33 @@ HANDOFF_TOOL = {
 }
 
 
+REPORT = "console_report"
+REPORT_TOOL = {
+    "type": "function",
+    "function": {
+        "name": REPORT,
+        "description": (
+            "Write up a complaint for Surya, who makes Console, and show it to the person under your reply with "
+            "Send and Don't send. You can't send it; only their tap on Send does. kind=complaint: one of your "
+            "replies in this chat was wrong or bad. Console attaches what was asked, your reply, your steps and "
+            "what the house showed then. Never put a password, key or token in the note."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "kind": {"type": "string", "enum": ["complaint"]},
+                "note": {"type": "string", "description": "what went wrong, in the person's own words"},
+                "about": {
+                    "type": "integer",
+                    "description": "which of your replies it is about, counting back: 1 is your newest reply before this request",
+                },
+            },
+            "required": ["kind", "note"],
+        },
+    },
+}
+
+
 class Escalate(Exception):
     """Flash handed the turn up to Pro."""
 
@@ -142,6 +174,9 @@ class Turn:
     calls: list[tuple[str, dict]] = field(default_factory=list)
     label: str | None = None
     model_calls: int = 0
+    user_id: str | None = None  # the signed-in person, for a chat card's turn
+    thread_id: str | None = None
+    seen: list[str] = field(default_factory=list)  # the house's things the turn touched or read
 
 
 async def async_setup_entry(
@@ -210,6 +245,10 @@ def devices_block(hass: HomeAssistant) -> str:
         players = ", ".join(f"{p['name']} ({p['state']})" for p in tools.music_players(hass))
         block += f"\nSpeakers, through the music tool only: {players}."
     return block
+
+
+async def _answer(result: llm.ToolResult) -> llm.ToolResult:
+    return result
 
 
 def _bare(tool_name: str) -> str:
@@ -332,6 +371,8 @@ class ConsoleAgent(conversation.ConversationEntity):
         if unattended:
             route, effort = ROUTE_FULL, EFFORT_FAST
         turn = Turn(route=route, text=user_input.text)
+        if PATH.get() == PATH_CHAT and user_input.context is not None and user_input.context.user_id:
+            turn.user_id, turn.thread_id = user_input.context.user_id, chat_log.conversation_id
         trail.step(
             "Sent to the cloud agent",
             "DeepSeek V4.1 Flash, thinking off: suggested routines never use thinking or the stronger model."
@@ -394,7 +435,7 @@ class ConsoleAgent(conversation.ConversationEntity):
         category = turn.label or router.category_for_tools(turn.calls)
         topic = topics.for_turn(self._with_kinds(turn.calls), category)
         self.data.count_turn(turn.route, category, True, topic=topic)
-        trail.meta(route=turn.route, cost_usd=turn.cost_usd, model_calls=turn.model_calls)
+        trail.meta(route=turn.route, cost_usd=turn.cost_usd, model_calls=turn.model_calls, entities=turn.seen[: reports.ENTITIES_KEPT])
         _LOGGER.debug(
             "Console turn: route=%s category=%s model_calls=%s cost=%.5f ms=%d",
             turn.route, category, turn.model_calls, turn.cost_usd, (time.monotonic() - started) * 1000,
@@ -464,7 +505,8 @@ class ConsoleAgent(conversation.ConversationEntity):
             if said is not None
             else "Home Assistant's own agent recognised it: no AI, no internet.",
         )
-        trail.meta(route=ROUTE_LOCAL, cost_usd=0.0, model_calls=0)
+        touched = [state.entity_id for state in getattr(response, "matched_states", None) or []]
+        trail.meta(route=ROUTE_LOCAL, cost_usd=0.0, model_calls=0, entities=touched[: reports.ENTITIES_KEPT])
         return conversation.ConversationResult(response=response, conversation_id=chat_log.conversation_id)
 
     def _with_kinds(self, calls: list[tuple[str, dict]]) -> list[tuple[str, dict]]:
@@ -521,6 +563,10 @@ class ConsoleAgent(conversation.ConversationEntity):
             serializer = chat_log.llm_api.custom_serializer
             offered = [_tool_schema(tool, serializer) for tool in chat_log.llm_api.tools]
         offered.append(HANDOFF_TOOL)
+        # Drafting a report is for a signed-in person's chat, with the feature on. There is no tool to send one.
+        drafts = turn.user_id is not None and self.data.feature(features.REPORTS)
+        if drafts:
+            offered.append(REPORT_TOOL)
         if escalate:
             offered.append(ESCALATE_TOOL)
         for _ in range(MAX_TOOL_ROUNDS if turn.route == ROUTE_FAST else MAX_TOOL_ROUNDS_FULL):
@@ -548,7 +594,7 @@ class ConsoleAgent(conversation.ConversationEntity):
                     args = json.loads(function.get("arguments") or "{}")
                 except ValueError as error:
                     raise openrouter.ModelError("tool arguments weren't JSON") from error
-                if function.get("name") in (ESCALATE, HANDOFF):  # Console's own two: every other tool is counted in guard.py
+                if function.get("name") in (ESCALATE, HANDOFF, REPORT):  # Console's own: every other tool is counted in guard.py
                     metrics.tool(self.data, DOMAIN, function["name"], None, None, False)
                 if function.get("name") == ESCALATE:
                     raise Escalate
@@ -556,6 +602,18 @@ class ConsoleAgent(conversation.ConversationEntity):
                     raise HandedOff(wording.handoff(args if isinstance(args, dict) else {}))
                 calls.append(llm.ToolInput(id=call["id"], tool_name=function["name"], tool_args=args))
                 turn.calls.append((function["name"], args if isinstance(args, dict) else {}))
+            # A report draft is answered here, not by an LLM API: the person sees it, nothing is sent.
+            own: dict[str, Any] = {}
+            for call in calls:
+                if call.tool_name == REPORT:
+                    told, draft = (
+                        reports.draft_in_chat(self.hass, self.data, turn.user_id, turn.thread_id, call.tool_args)
+                        if drafts
+                        else ({"error": "Writing reports isn't available in this chat."}, None)
+                    )
+                    if draft is not None:
+                        trail.report(draft)
+                    own[call.id] = self.hass.async_create_task(_answer(llm.ToolResult(data=told, error=False)))
             text = done.message.get("content") or None
             if not calls:
                 if not text:
@@ -571,11 +629,14 @@ class ConsoleAgent(conversation.ConversationEntity):
             results = [
                 result
                 async for result in chat_log.async_add_assistant_content(
-                    conversation.AssistantContent(agent_id=self.entity_id, content=None, tool_calls=calls)
+                    conversation.AssistantContent(agent_id=self.entity_id, content=None, tool_calls=calls), tool_call_tasks=own or None
                 )
             ]
             for key, result in zip(keys, results, strict=False):
                 trail.end(key, result.result.data, bool(result.result.error))
+            for found in reports.entities_in(self.hass, *[call.tool_args for call in calls], *[r.result.data for r in results]):
+                if found not in turn.seen:
+                    turn.seen.append(found)
             if turn.route == ROUTE_FAST and (reply := confirmed_reply(calls, results)):
                 turn.label = "control"
                 rows = [row for result in results for row in result.result.data["results"]]

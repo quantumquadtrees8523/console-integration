@@ -56,7 +56,7 @@ def test_every_ai_feature_is_registered():
 async def test_every_tool_console_gives_an_agent_is_registered(hass, console):
     ctx = llm.LLMContext(platform="test", context=Context(), language="en", assistant="conversation", device_id=None)
     own = [tool.name for tool in (await tools.ConsoleAPI(hass).async_get_api_instance(ctx)).tools]
-    own += [conversation.ESCALATE, conversation.HANDOFF]
+    own += [conversation.ESCALATE, conversation.HANDOFF, conversation.REPORT]
     assert own and not [name for name in own if name not in metrics.IDS["tools"]]
 
 
@@ -248,10 +248,10 @@ async def test_counts_are_by_utc_day_and_old_days_are_dropped(hass, console, fre
 async def test_what_was_never_used_is_what_exists_here_less_what_was_counted(hass, console, model, lights_off, hass_client):
     link(console)
     exists = metrics.available(hass)
-    assert exists["features"] == ["agent", "pro", "suggestions", "style", "chips"]
+    assert exists["features"] == ["agent", "pro", "suggestions", "style", "chips", "reports"]
     assert "act" not in exists["tools"] and exists["skills"] == [], "no Sunrise on this box: its tools don't exist here"
     assert "music" not in exists["tools"] and "music_panel" not in exists["screens"], "nor Music Assistant"
-    assert exists["tools"] == ["dashboard", "about", "chat_history", "console_handoff", "console_escalate"]
+    assert exists["tools"] == ["dashboard", "about", "chat_history", "console_handoff", "console_escalate", "console_report"]
 
     model.call_tool("console__about", {})
     model.say("You're on the Free plan. [[status]]")
@@ -259,8 +259,8 @@ async def test_what_was_never_used_is_what_exists_here_less_what_was_counted(has
     await ask(hass, "turn off the kitchen light")
     made = json.loads(await sent(hass, hass_client))
     assert made["registry"] == exists
-    assert made["unused"]["features"] == ["pro", "suggestions", "style", "chips"]
-    assert made["unused"]["tools"] == ["dashboard", "chat_history", "console_handoff", "console_escalate"]
+    assert made["unused"]["features"] == ["pro", "suggestions", "style", "chips", "reports"]
+    assert made["unused"]["tools"] == ["dashboard", "chat_history", "console_handoff", "console_escalate", "console_report"]
     assert made["unused"]["agents"] == ["connector", "support", "taps"]
     assert "automations" not in made["unused"]["surfaces"] and "chat" in made["unused"]["surfaces"]
     for kind in metrics.KINDS:

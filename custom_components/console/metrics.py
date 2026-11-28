@@ -55,6 +55,7 @@ OUTCOMES = ("ok", "failed", "unconfirmed")
 BANDS = ("under_1s", "1_to_3s", "3_to_10s", "over_10s")
 EVENTS = ("shown", "tapped", "quick_tapped", "promoted", "ignored", "dismissed", "kept", "suggested", "expired")
 SUGGESTION_KINDS = ("routine", "ask", "scene", "turn_on", "turn_off")
+REPORT_KINDS = ("complaint", "feature", "bug")  # reports.py: how many were sent, never what they said
 OTHER, UNREGISTERED, ASSIST, OWN_SKILL = "other", "unregistered", "assist_intent", "own"
 
 
@@ -74,7 +75,7 @@ _SUNRISE_TOOLS = (
     "routine", "undo", "backup", "update", "network_check", "usage", "list_skills", "get_skill", "skill_update",
     "memory_list", "memory_read", "memory_write", "memory_delete", "behavior_log", "behavior_revert", "log_run",
 )  # fmt: skip
-_CONSOLE_TOOLS = ("music", "dashboard", "about", "chat_history", "console_handoff", "console_escalate")
+_CONSOLE_TOOLS = ("music", "dashboard", "about", "chat_history", "console_handoff", "console_escalate", "console_report")
 _SKILLS = (
     "add-a-device", "build-a-skill", "custom-cards", "device-diagnosis", "explain", "improve-home",
     "learn-the-house", "match-my-style", "music-assistant", "routines", "self-knowledge", "undo", "welcome",
@@ -110,6 +111,7 @@ CELLS: dict[str, tuple[str, ...]] = {
     "routes": ROUTES,
     "categories": CATEGORIES,
     "suggestion_kinds": SUGGESTION_KINDS,
+    "reports": REPORT_KINDS,
 }
 PLAIN: dict[str, tuple[str, ...]] = {"suggestions": EVENTS, "screens": IDS["screens"]}
 
@@ -247,6 +249,17 @@ def tap(data, kind: str, outcome: str, was_quick: bool = False, ms: float | None
     if ms is not None:
         bands = day.setdefault("latency", {}).setdefault(ROUTE_LOCAL, {})
         bands[band(ms)] = min(int(bands.get(band(ms)) or 0) + 1, MOST)
+
+
+def reported(data, kind: str, sent: bool) -> None:
+    """A report a person tapped Send on (reports.py): its kind and whether it went, nothing of what it said.
+    A complaint or a feature request is a use of the agent's reports feature too."""
+    if not on(data):
+        return
+    day, outcome = _day(data), "ok" if sent else "failed"
+    _cell(day, "reports", kind, outcome)
+    if kind in ("complaint", "feature"):
+        _cell(day, "features", ai_features.REPORTS, outcome)
 
 
 def event(data, what: str, by: int = 1) -> None:
