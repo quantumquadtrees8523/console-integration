@@ -16,7 +16,7 @@ from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, Platform
 from homeassistant.core import CoreState, HomeAssistant, ServiceCall
 from homeassistant.helpers import llm
 
-from . import dashboard, music_app, relay_api, tools, websocket_api, wording
+from . import dashboard, music_app, relay_api, reports, tools, websocket_api, wording
 from .const import DOMAIN, PANEL_URL, STATIC_URL, VERSION
 from .alerts import UsageAlerts
 from .guard import AiGuard
@@ -47,6 +47,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     data.alerts = UsageAlerts(hass, data)
     data.history = ChatHistory(hass)
     await data.history.async_load()
+    data.errors = reports.RecentErrors()  # Console's own recent errors, in memory, for the bug button
+    logging.getLogger(__package__).addHandler(data.errors)
+    entry.async_on_unload(lambda: logging.getLogger(__package__).removeHandler(data.errors))
     hass.data[DOMAIN] = data
 
     if not hass.data.get(f"{DOMAIN}_served"):

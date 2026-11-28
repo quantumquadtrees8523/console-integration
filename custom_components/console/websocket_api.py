@@ -66,6 +66,7 @@ def async_setup(hass: HomeAssistant) -> None:
         ws_chat_rate,
         ws_report_words,
         ws_report_send,
+        ws_report_bug,
         ws_report_drop,
     ):
         websocket_api.async_register_command(hass, command)
@@ -609,14 +610,43 @@ def ws_report_words(hass: HomeAssistant, connection: websocket_api.ActiveConnect
 
 
 @websocket_api.websocket_command(
-    {vol.Required("type"): "console/report/send", vol.Required("thread_id"): str, vol.Required("at"): str}
+    {
+        vol.Required("type"): "console/report/bug",
+        vol.Required("page"): vol.In(list(metrics.PLAIN["screens"])),
+        vol.Optional("note", default=""): vol.All(str, vol.Length(max=reports.NOTE_MAX)),
+    }
+)
+@callback
+def ws_report_bug(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """The bug button on one of Console's pages: the report as it would go (what went wrong, the page, the
+    versions, Console's recent errors without message text), to be shown before anything is sent."""
+    connection.send_result(msg["id"], reports.bug_draft(hass, hass.data[DOMAIN], connection.user.id, msg["page"], msg["note"]))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "console/report/send",
+        vol.Exclusive("draft_id", "which"): str,
+        vol.Exclusive("thread_id", "which"): str,
+        vol.Optional("at"): str,
+    }
 )
 @websocket_api.async_response
 async def ws_report_send(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
-    """The person tapped Send on a report drafted in one of their own chats: the only way one is sent. It
-    goes exactly as it was drawn under the reply."""
+    """The person tapped Send on a report they were shown: the only way one is sent. A complaint or a
+    feature request goes exactly as it was drawn under its reply; a bug report exactly as its preview."""
     data = hass.data[DOMAIN]
-    message = data.history.message(connection.user.id, msg["thread_id"], msg["at"])
+    if "draft_id" in msg:
+        bug = data.bug_drafts.get(msg["draft_id"])
+        if bug is None or bug["user_id"] != connection.user.id:
+            connection.send_error(msg["id"], "not_found", wording.REPORT_GONE)
+            return
+        done = await reports.send(hass, data, "bug", bug["title"], bug["text"])
+        if done["ok"]:
+            data.bug_drafts.pop(msg["draft_id"], None)  # one tap, one report
+        connection.send_result(msg["id"], done)
+        return
+    message = data.history.message(connection.user.id, msg.get("thread_id") or "", msg.get("at") or "")
     draft = (message or {}).get("report")
     if not isinstance(draft, dict) or draft.get("state") not in ("draft", "failed"):
         connection.send_error(msg["id"], "not_found", wording.REPORT_GONE)

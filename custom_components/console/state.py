@@ -108,6 +108,9 @@ class ConsoleData:
         self.via: dict[str, str] = {}
         # Chats whose message being answered is what went wrong with a reply rated down, for one turn.
         self.complaints: set[str] = set()
+        # Bug reports shown to someone and not sent yet (reports.py), and Console's own recent errors for them.
+        self.bug_drafts: dict[str, dict[str, Any]] = {}
+        self.errors = None  # reports.RecentErrors, from setup
 
     async def async_load(self) -> None:
         stored = await self._store.async_load()

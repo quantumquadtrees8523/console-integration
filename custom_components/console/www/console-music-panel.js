@@ -12,11 +12,13 @@ function heldToken(raw) {
   }
 }
 
+const REPORT = import(new URL(`./console-report.js${new URL(import.meta.url).search}`, import.meta.url));   // the bug button (CON-38)
+
 const STYLE = `
   :host { display: flex; flex-direction: column; height: 100vh; background: var(--primary-background-color); color: var(--primary-text-color); font-family: var(--paper-font-body1_-_font-family, Roboto, sans-serif); }
   header { display: flex; align-items: center; height: 56px; padding: 0 12px; gap: 12px; flex: none; background: var(--app-header-background-color, var(--primary-color)); color: var(--app-header-text-color, #fff); font-size: 20px; }
-  header button { background: none; border: 0; color: inherit; cursor: pointer; padding: 8px; display: none; }
-  :host([narrow]) header button { display: block; }
+  header #menu { background: none; border: 0; color: inherit; cursor: pointer; padding: 8px; display: none; }
+  :host([narrow]) header #menu { display: block; }
   iframe { flex: 1; width: 100%; border: 0; min-height: 0; background: #181818; }
   .strip { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 16px; border-bottom: 1px solid var(--divider-color); background: var(--card-background-color); font-size: 14px; }
   .strip p { margin: 0; flex: 1; min-width: 240px; line-height: 20px; }
@@ -99,7 +101,7 @@ class ConsoleMusicPanel extends HTMLElement {
 
   _render() {
     const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-    const header = `<header><button id="menu" aria-label="Menu">☰</button>${esc(this._title || "Music Assistant")}</header>`;
+    const header = `<header><button id="menu" aria-label="Menu">☰</button>${esc(this._title || "Music Assistant")}<span id="bug" style="margin-left:auto"></span></header>`;
     let body;
     if (this._phase === "loading") body = `<p class="center">${esc(this._w("opening"))}</p>`;
     else if (this._phase === "down") body = `<div class="center"><p>${esc(this._w("down"))}</p><button class="act" id="retry">${esc(this._w("retry"))}</button></div>`;
@@ -120,6 +122,7 @@ class ConsoleMusicPanel extends HTMLElement {
     }
     this.shadowRoot.innerHTML = `<style>${STYLE}</style>${header}${body}`;
     this._wire();
+    if (this._hass) REPORT.then((report) => { const slot = this.shadowRoot.getElementById("bug"); if (slot && !slot.firstChild) slot.appendChild(report.bugButton(() => this._hass, () => "music_panel")); }).catch(() => {});
   }
 
   _wire() {
