@@ -21,9 +21,9 @@ async def test_the_page_lists_each_feature_with_its_cost_and_what_it_used(hass, 
     await ask(hass, "which lights did we leave on downstairs and should I worry")
     got = (await ws(hass, hass_ws_client, {"type": "console/features"}))["result"]
     rows = {row["key"]: row for row in got["features"]}
-    assert list(rows) == ["agent", "pro", "suggestions", "style", "chips"]
-    assert [rows[k]["on"] for k in rows] == [True, True, False, True, True]  # the weekly run is the one that's off until asked for
-    assert [rows[k]["level_name"] for k in rows] == ["Low", "High", "Medium", "Medium", "Free"]
+    assert list(rows) == ["agent", "pro", "suggestions", "style", "chips", "reports"]
+    assert [rows[k]["on"] for k in rows] == [True, True, False, True, True, True]  # the weekly run is the one that's off until asked for
+    assert [rows[k]["level_name"] for k in rows] == ["Low", "High", "Medium", "Medium", "Free", "Low"]
     for row in rows.values():  # every feature says what it is, what it tends to cost and what off means
         assert row["name"] and row["what"] and row["cost"] and row["off"].startswith("Off:")
     assert "credit" in rows["agent"]["cost"] and rows["chips"]["cost"].startswith("Free.")

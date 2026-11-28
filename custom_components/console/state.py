@@ -76,6 +76,7 @@ def _fresh() -> dict[str, Any]:
         # household turns one off
         "switches": {"cloud": True, "ai": True, "updates": True, "metrics": True},
         "site": None,  # the relay's address for this household, as the relay last gave it
+        "reports": None,  # {"token", "expires_at"}: for sending a report a person tapped Send on (reports.py)
         "unlinked": False,  # the household erased its data here: the relay is refused until they reconnect
         # What kind of thing each request was (topics.py), by month, not yet sent; and the batch being
         # sent, kept unchanged until the relay says it was counted.
@@ -341,6 +342,9 @@ class ConsoleData:
             self.data["relay_spend"] = config["spend"]
         if isinstance(config.get("site"), str) and config["site"].startswith("https://"):
             self.data["site"] = config["site"].rstrip("/")
+        # The token this box sends a household's report with, when someone taps Send (reports.py).
+        if isinstance(config.get("reports"), dict) and isinstance(config["reports"].get("token"), str):
+            self.data["reports"] = {"token": config["reports"]["token"], "expires_at": config["reports"].get("expires_at")}
         if isinstance(config.get("topics_applied"), str):
             self.topics_counted(config["topics_applied"])
         # The relay knows what OpenRouter has counted: it says whether the month's allowance is spent.

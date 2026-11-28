@@ -67,6 +67,10 @@ class Trail:
     def meta(self, **facts: Any) -> None:
         self._emit({"kind": "meta", **facts})
 
+    def report(self, draft: dict[str, Any]) -> None:
+        """A report the agent drafted (reports.py): drawn under the reply with Send and Don't send."""
+        self._emit({"kind": "report", "report": draft})
+
 
 class LabelGate:
     """Lets a streamed reply through while holding back its trailing [[label]], which people never see."""
@@ -102,6 +106,7 @@ _TITLES = {
     "GetDateTime": "Checked the date and time",
     "GetLiveContext": "Read what's on right now",
     "about": "Looked up Console's own facts",
+    "console_report": "Wrote a report for Surya (not sent)",
 }
 
 
@@ -150,6 +155,7 @@ class Kept:
     def __init__(self) -> None:
         self.steps: list[dict[str, Any]] = []
         self.meta: dict[str, Any] = {}
+        self.report: dict[str, Any] | None = None  # a draft the agent wrote, kept with the reply
         self._by_key: dict[Any, dict[str, Any]] = {}
         self._thinking: dict[str, Any] | None = None
 
@@ -179,6 +185,10 @@ class Kept:
             self._add({"title": "Said", "detail": str(event.get("text") or "")[:DETAIL_MAX]})
         elif kind == "meta":
             self.meta = {k: v for k, v in event.items() if k != "kind"}
+        elif kind == "report" and isinstance(event.get("report"), dict):
+            self.report = event["report"]
+        elif kind == "reset":
+            self.report = None  # the turn starts again on another model: its draft is void
 
 
 class LiveTurn:

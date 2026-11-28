@@ -13,7 +13,7 @@ import probatio as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 
-from . import backups, dashboard, features, knows, metrics, suggestions, wipe, wording
+from . import backups, dashboard, features, knows, metrics, reports, suggestions, wipe, wording
 from .const import DOMAIN, PATH_CHAT, ROUTE_LOCAL
 from .history import new_id
 from .status import status
@@ -63,6 +63,9 @@ def async_setup(hass: HomeAssistant) -> None:
         ws_metrics_seen,
         ws_update_now,
         ws_chat_feed,
+        ws_report_words,
+        ws_report_send,
+        ws_report_drop,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -300,8 +303,10 @@ async def ws_chat(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
     data.history.add(
         user_id, "console", speech, thread_id,
         failed=failed, steps=kept.steps, meta={k: kept.meta.get(k) for k in ("route", "cost_usd") if k in kept.meta} | {"ms": ms},
+        house=reports.house_at(hass, kept.meta.get("entities") or []), report=kept.report,
     )  # fmt: skip
-    live.emit({"kind": "done", "reply": speech, "thread_id": thread_id, "conversation_id": thread_id, "error": failed, "ms": ms})
+    at = (data.history.page(user_id, thread_id, limit=1)["messages"] or [{}])[-1].get("at")
+    live.emit({"kind": "done", "reply": speech, "thread_id": thread_id, "conversation_id": thread_id, "error": failed, "ms": ms, "at": at})
 
 
 @websocket_api.websocket_command({vol.Required("type"): "console/chat/watch", vol.Required("thread_id"): str})
@@ -552,3 +557,49 @@ async def ws_update_now(hass: HomeAssistant, connection: websocket_api.ActiveCon
     done = await updates.update_all(hass, data, connection.user.name or "An administrator")
     await data.async_save_now()
     connection.send_result(msg["id"], done)
+
+
+# --- reports to Console's maker (reports.py) ---------------------------------------------------------
+
+
+@websocket_api.websocket_command({vol.Required("type"): "console/report/words"})
+@callback
+def ws_report_words(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """What the card shows around a draft report."""
+    connection.send_result(msg["id"], {"words": wording.REPORT_CARD})
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "console/report/send", vol.Required("thread_id"): str, vol.Required("at"): str}
+)
+@websocket_api.async_response
+async def ws_report_send(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """The person tapped Send on a report drafted in one of their own chats: the only way one is sent. It
+    goes exactly as it was drawn under the reply."""
+    data = hass.data[DOMAIN]
+    message = data.history.message(connection.user.id, msg["thread_id"], msg["at"])
+    draft = (message or {}).get("report")
+    if not isinstance(draft, dict) or draft.get("state") not in ("draft", "failed"):
+        connection.send_error(msg["id"], "not_found", wording.REPORT_GONE)
+        return
+    done = await reports.send(hass, data, draft["kind"], draft["title"], draft["text"])
+    draft["state"], draft["said"] = ("sent" if done["ok"] else "failed"), done["said"]
+    if done.get("ref"):
+        draft["ref"] = done["ref"]
+    data.history.changed()
+    connection.send_result(msg["id"], done)
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "console/report/drop", vol.Required("thread_id"): str, vol.Required("at"): str}
+)
+@callback
+def ws_report_drop(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """The person tapped Don't send. The draft stays in their thread as not sent; nothing leaves the box."""
+    data = hass.data[DOMAIN]
+    message = data.history.message(connection.user.id, msg["thread_id"], msg["at"])
+    draft = (message or {}).get("report")
+    if isinstance(draft, dict) and draft.get("state") in ("draft", "failed"):
+        draft["state"] = "dropped"
+        data.history.changed()
+    connection.send_result(msg["id"], {"ok": True, "said": wording.REPORT_CARD["dropped"]})

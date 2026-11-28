@@ -333,6 +333,16 @@ FEATURES = {
         ),
         "off": "Off: the note it already has is still followed. It just isn't updated.",
     },
+    "reports": {
+        "name": "Complaints to Surya",
+        "what": (
+            "When you tell the cloud agent one of its replies was wrong, it asks what went wrong and writes it up for "
+            "Surya, who makes Console: your words, what you asked, its reply, the steps it took and what the things "
+            "it used showed at the time. You see exactly what would be sent, and nothing goes unless you tap Send."
+        ),
+        "cost": "Low: a short reply or two in the chat, like any other request.",
+        "off": "Off: the agent doesn't offer to write anything up, and nothing can be sent from the chat.",
+    },
     "chips": {
         "name": "Suggestions and quick actions in chat",
         "what": (
@@ -395,6 +405,7 @@ METRIC_NAMES = {
         "suggestions": "suggested routines",
         "style": "weekly reply style",
         "chips": "suggestions and quick actions",
+        "reports": "complaints and feature requests",
     },
     "tools": {
         "house_map": "reading the house",
@@ -427,6 +438,7 @@ METRIC_NAMES = {
         "chat_history": "chat history",
         "console_handoff": "handing off to Claude Code",
         "console_escalate": "asking the stronger model",
+        "console_report": "drafting a report",
         "assist_intent": "Home Assistant's own tools",
         "other": "other tools",
         "unregistered": "unregistered tools",
@@ -521,3 +533,52 @@ METRICS_PAGE = {
     "held": "The check on this report failed, so nothing is being sent. That is a fault in Console, not in your house.",
     "erase": "Erasing Console's data (General) erases these counts here and at the relay.",
 }
+
+
+# --- reports to Console's maker (reports.py): what a household sees before and after sending one ---------
+
+# The parts of a report's text, which the household reads in the preview exactly as Surya will.
+REPORT = {
+    "complaint_title": "Complaint",
+    "what_went_wrong": "What went wrong, in their words",
+    "asked": "What was asked",
+    "reply": "Console's reply",
+    "steps": "The agent's steps",
+    "house": "The house when the reply was given",
+    "route": "Route",
+    "none": "not installed",
+    "no_steps": "No steps were kept with this reply.",
+    "no_house": "The reply didn't touch or read any device.",
+}
+
+# What the chat card shows around a draft.
+REPORT_CARD = {
+    "heading": "This is exactly what will be sent to Surya:",
+    "send": "Send",
+    "dont": "Don't send",
+    "sending": "Sending…",
+    "dropped": "Not sent.",
+    "title": "Title",
+}
+
+
+def report_sent(ref: str | None) -> str:
+    return f"Sent to Surya{f' ({ref})' if ref else ''}. Thanks for telling him."
+
+
+_NOT_SENT = "It wasn't sent"
+REPORT_NOT_SENT = {
+    "not_configured": f"{_NOT_SENT}: Console's relay isn't set up to take reports yet. Try again another day.",
+    "not_offered": f"{_NOT_SENT}: this house hasn't heard from Console's relay lately. Try again in a while.",
+    "bad_token": f"{_NOT_SENT}: this house hasn't heard from Console's relay lately. Try again in a while.",
+    "too_many": f"{_NOT_SENT}: this house has sent a lot of reports in the last hour. Try again later.",
+    "too_big": f"{_NOT_SENT}: it's too long.",
+    "not_json": f"{_NOT_SENT}: Console made it wrong. That's a fault in Console, not in your house.",
+    "schema": f"{_NOT_SENT}: Console made it wrong. That's a fault in Console, not in your house.",
+    "linear": f"{_NOT_SENT}: the place reports go didn't take it. Try again later.",
+    "cloud_off": f"{_NOT_SENT}: cloud access is turned off for this house.",
+    "unlinked": f"{_NOT_SENT}: this house isn't connected to Console.",
+    "unreachable": f"{_NOT_SENT}: Console's relay didn't answer. Try again in a moment.",
+    "relay": f"{_NOT_SENT}: Console's relay didn't take it. Try again later.",
+}
+REPORT_GONE = "That report isn't here any more."

@@ -75,6 +75,9 @@
             },
             "chips": {
               "$ref": "#/$defs/cell"
+            },
+            "reports": {
+              "$ref": "#/$defs/cell"
             }
           }
         },
@@ -170,6 +173,9 @@
               "$ref": "#/$defs/cell"
             },
             "console_escalate": {
+              "$ref": "#/$defs/cell"
+            },
+            "console_report": {
               "$ref": "#/$defs/cell"
             },
             "assist_intent": {
@@ -353,6 +359,21 @@
               "$ref": "#/$defs/cell"
             },
             "turn_off": {
+              "$ref": "#/$defs/cell"
+            }
+          }
+        },
+        "reports": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "complaint": {
+              "$ref": "#/$defs/cell"
+            },
+            "feature": {
+              "$ref": "#/$defs/cell"
+            },
+            "bug": {
               "$ref": "#/$defs/cell"
             }
           }
@@ -551,7 +572,8 @@
               "pro",
               "suggestions",
               "style",
-              "chips"
+              "chips",
+              "reports"
             ]
           }
         },
@@ -589,7 +611,8 @@
               "about",
               "chat_history",
               "console_handoff",
-              "console_escalate"
+              "console_escalate",
+              "console_report"
             ]
           }
         },
@@ -804,6 +827,7 @@
                 "claude",
                 "cloud",
                 "code",
+                "complaints",
                 "confirmed",
                 "connector",
                 "console",
@@ -815,10 +839,12 @@
                 "devices",
                 "diagnosis",
                 "done",
+                "drafting",
                 "editing",
                 "explain",
                 "facts",
                 "failed",
+                "feature",
                 "features",
                 "fixes",
                 "found",
@@ -865,6 +891,7 @@
                 "reading",
                 "renaming",
                 "reply",
+                "report",
                 "requests",
                 "reverting",
                 "routines",

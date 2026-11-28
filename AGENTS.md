@@ -17,6 +17,13 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   its own mini history ... only that thread's convo is added to context": the card shows the feed, a reply
   names its chat, and a turn's context is that chat alone), shown and deletable in Console settings and erased by the data wipe.
   Nothing may send it anywhere.
+- **Reports to Surya are the one exception, per report and opt in** (`reports.py`, console-relay
+  `protocol/reports.md`, owner 2026-11-28). A complaint (and, later, a feature request or a bug) may leave
+  the box only when the person taps Send on a preview that is byte for byte what goes (`reports.body`); the
+  relay files it in Linear and keeps nothing. The agent's `console_report` tool only drafts, and only in a
+  signed-in person's chat with the reports feature on; nothing an agent can call sends one: only
+  `console/report/send`, from the person's tap. A draft is kept with its reply in that person's thread, never
+  in Console's store, and usage details count reports by kind only. Every other path stays as it is.
 - What the agent is doing during a turn (`trail.py`) goes to the cards showing that chat, and its steps are
   kept with the reply in that person's thread (owner, 2026-11-28: "show each chat and agent's work within
   the thread of a chat"). Same file, same rules as the chat history: on the box only, never logged, never

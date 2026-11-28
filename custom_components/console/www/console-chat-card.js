@@ -101,6 +101,14 @@ const STYLE = `
   textarea:focus { outline: 2px solid var(--primary-color); outline-offset: -1px; }
   button.send { height: 42px; padding: 0 18px; border-radius: 21px; border: 0; background: var(--primary-color); color: var(--text-primary-color, #fff); font: inherit; font-weight: 600; cursor: pointer; }
   button.send[disabled] { opacity: .5; cursor: default; }
+  .report { align-self: stretch; margin: 2px 0 4px 12px; padding: 8px 10px; border: 1px solid var(--divider-color); border-radius: 10px; font-size: 13px; display: flex; flex-direction: column; gap: 6px; }
+  .report pre { margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--secondary-background-color); white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/17px ui-monospace, Menlo, Consolas, monospace; max-height: 260px; overflow-y: auto; user-select: text; -webkit-user-select: text; }
+  .report .soft { color: var(--secondary-text-color); }
+  .report .row { display: flex; gap: 8px; }
+  .report button { font: inherit; font-size: 13px; padding: 5px 12px; border-radius: 14px; border: 1px solid var(--divider-color); background: none; color: var(--primary-text-color); cursor: pointer; }
+  .report button.yes { background: var(--primary-color); border-color: transparent; color: var(--text-primary-color, #fff); }
+  .report button[disabled] { opacity: .5; cursor: default; }
+  .report details summary { cursor: pointer; color: var(--secondary-text-color); }
 `;
 
 // The model's thinking, as one line: its first sentence (or what it has so far), at most GIST characters.
@@ -235,6 +243,7 @@ class ConsoleChatCard extends HTMLElement {
     // chat again from the box: the turn that was running went on without this card.
     this._hass.connection.addEventListener("ready", () => { if (this._loaded) this._resync(true); });
     try { this._welcome = (await this._ws({ type: "console/status" })).onboarding || {}; } catch (e) { this._welcome = {}; }
+    try { this._words = (await this._ws({ type: "console/report/words" })).words || {}; } catch (e) { this._words = {}; }   // an older Console on the box
     this._ws({ type: "console/metrics/seen", screen: "chat_card" }).catch(() => {});  // usage details: that the card was opened, nothing else
     this._loadSuggested();
     await this._loadFeed();
@@ -657,7 +666,42 @@ class ConsoleChatCard extends HTMLElement {
     }
     const meta = message.meta || {};
     work.close(meta, meta.ms);
+    if (message.report) this._report(turn, message.report, post, message.at);
     return turn;
+  }
+
+  // A report the agent drafted (reports.py): exactly the title and text that would go, and the person's
+  // choice. Only Send sends it; the agent can't. After that, one line saying what happened.
+  _report(turn, report, post, at) {
+    const w = this._words || {};
+    const box = el("div", "report"), said = el("div", "soft"), row = el("div", "row");
+    const title = el("pre", "", report.title), text = el("pre", "", report.text);
+    const settled = report.state === "sent" || report.state === "dropped";
+    if (settled) {
+      said.textContent = report.said || (report.state === "dropped" ? w.dropped || "" : "");
+      const more = el("details"), summary = el("summary", "", w.heading || "");
+      more.append(summary, title, text);
+      box.append(said, more);
+    } else {
+      const yes = el("button", "yes", w.send || "Send"), no = el("button", "", w.dont || "Don't send");
+      yes.type = "button"; no.type = "button";
+      row.append(yes, no);
+      said.textContent = report.state === "failed" ? report.said || "" : "";
+      box.append(el("div", "soft", w.heading || ""), title, text, row, said);
+      const choose = async (send) => {
+        yes.disabled = true; no.disabled = true;
+        if (send) said.textContent = w.sending || "";
+        let done = null;
+        try { done = await this._ws({ type: send ? "console/report/send" : "console/report/drop", thread_id: post.id, at }); }
+        catch (e) { said.textContent = String(e.message || e); yes.disabled = false; no.disabled = false; return; }
+        said.textContent = done.said || "";
+        if (send && !done.ok) { yes.disabled = false; no.disabled = false; return; }   // kept, to try again
+        row.remove();
+      };
+      yes.addEventListener("click", () => choose(true));
+      no.addEventListener("click", () => choose(false));
+    }
+    turn.body.appendChild(box);
   }
 
   _atBottom() { return this._log.scrollHeight - this._log.scrollTop - this._log.clientHeight < 60; }
@@ -678,7 +722,7 @@ class ConsoleChatCard extends HTMLElement {
     this._append(post, turn);
     turn.node.scrollIntoView({ block: "nearest" });
     const started = performance.now();
-    let streamed = "", meta = {}, frame = 0, done = false;
+    let streamed = "", meta = {}, frame = 0, done = false, report = null;
     const paint = () => { frame = 0; const was = this._atBottom(); turn.bubble.hidden = !streamed; if (streamed) markdown(turn.bubble, streamed); this._follow(was); };
     const repaint = () => { if (!frame) frame = requestAnimationFrame(paint); };
 
@@ -694,6 +738,7 @@ class ConsoleChatCard extends HTMLElement {
       if (event.error) turn.bubble.classList.add("error");
       this._name(post, event.thread_id);
       work.close(meta, event.ms || performance.now() - started);
+      if (report && event.at) this._report(turn, report, post, event.at);
       this._busy = false; send.disabled = false;
       this._sig = "";   // the feed on the box moved on: the next look reads it again
       if (this._stop) { try { this._stop(); } catch (e) { /* already closed */ } this._stop = null; }
@@ -716,7 +761,8 @@ class ConsoleChatCard extends HTMLElement {
       } else if (event.kind === "thinking") { if (!work.thinking) work.label.textContent = "Thinking…"; work.think(event.text); }
       else if (event.kind === "said") { const said = work.add("", "Said"); said.d.textContent = event.text; streamed = ""; repaint(); work.thinking = null; }
       else if (event.kind === "text") { streamed += event.text; work.label.textContent = "Writing…"; repaint(); work.thinking = null; }
-      else if (event.kind === "reset") { streamed = ""; repaint(); }
+      else if (event.kind === "reset") { streamed = ""; report = null; repaint(); }
+      else if (event.kind === "report") { report = event.report; }
       else if (event.kind === "meta") { meta = event; }
       else if (event.kind === "done") { finish(event); }
       else if (event.kind === "gone") { done = true; turn.node.remove(); post.count -= 1; this._busy = false; send.disabled = false; this._resync(true); }   // it ended a moment ago: read the feed

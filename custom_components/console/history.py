@@ -8,7 +8,9 @@ time when the person opens them. A message with no chat named starts a new chat;
 and only that chat's messages are the model's context.
 
 A thread holds what was said and, with each of Console's replies, the work behind it (where the request
-went, the thinking, each tool and what came back), so opening a chat again shows the whole of it.
+went, the thinking, each tool and what came back) and what the things it touched or read showed then, so
+opening a chat again shows the whole of it. A report the agent drafted (reports.py) is kept with its reply
+too, and goes nowhere unless the person taps Send on it.
 
 It is a file of its own (.storage/console_chat), apart from Console's store, and it never leaves the
 box: it is in nothing the relay reads. Each signed-in Home Assistant person has their own threads. They
@@ -129,6 +131,15 @@ class ChatHistory:
         start = max(0, end - limit)
         return {"thread_id": thread["id"], "title": thread["title"], "at": thread.get("at"), "messages": messages[start:end],
                 "from": start, "more": start > 0, "total": len(messages)}
+
+    def message(self, user_id: str, thread_id: str, at: str) -> dict[str, Any] | None:
+        """One message of this person's thread, by when it was said (which stays put as old ones go)."""
+        thread = self._thread(user_id, thread_id)
+        return next((m for m in thread["messages"] if m.get("at") == at), None) if thread and at else None
+
+    def changed(self) -> None:
+        """A message was changed in place (a report's state)."""
+        self._save()
 
     def context(self, user_id: str, thread_id: str, count: int) -> list[dict[str, Any]]:
         """The last `count` messages of a thread, for the model to pick the conversation up from."""
