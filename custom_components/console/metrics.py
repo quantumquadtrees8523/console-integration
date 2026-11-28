@@ -56,6 +56,7 @@ BANDS = ("under_1s", "1_to_3s", "3_to_10s", "over_10s")
 EVENTS = ("shown", "tapped", "quick_tapped", "promoted", "ignored", "dismissed", "kept", "suggested", "expired")
 SUGGESTION_KINDS = ("routine", "ask", "scene", "turn_on", "turn_off")
 REPORT_KINDS = ("complaint", "feature", "bug")  # reports.py: how many were sent, never what they said
+RATINGS = ("up", "down")  # thumbs on a reply: counted by who answered and the route, never the reply
 OTHER, UNREGISTERED, ASSIST, OWN_SKILL = "other", "unregistered", "assist_intent", "own"
 
 
@@ -114,6 +115,7 @@ CELLS: dict[str, tuple[str, ...]] = {
     "reports": REPORT_KINDS,
 }
 PLAIN: dict[str, tuple[str, ...]] = {"suggestions": EVENTS, "screens": IDS["screens"]}
+RATED: dict[str, tuple[str, ...]] = {"rating_agents": IDS["agents"], "rating_routes": ROUTES}
 
 
 def fresh() -> dict[str, Any]:
@@ -262,6 +264,27 @@ def reported(data, kind: str, sent: bool) -> None:
         _cell(day, "features", ai_features.REPORTS, outcome)
 
 
+def rated(data, agent: str, route: str, was: str | None, now: str | None) -> None:
+    """A thumbs up or down on one of the agent's replies, or one taken back (the same day's count goes down
+    again). Only who answered and the route are kept with it."""
+    if not on(data) or was == now:
+        return
+    day = _day(data)
+    for group, item in (("rating_agents", agent), ("rating_routes", route)):
+        if item not in RATED[group]:
+            continue
+        cell = day.setdefault(group, {}).setdefault(item, {})
+        if was in RATINGS and cell.get(was):
+            cell[was] = int(cell[was]) - 1
+            if not cell[was]:
+                del cell[was]
+        if now in RATINGS:
+            cell[now] = min(int(cell.get(now) or 0) + 1, MOST)
+        if not cell:
+            del day[group][item]
+    data.changed()
+
+
 def event(data, what: str, by: int = 1) -> None:
     """Something that happened to a suggestion (suggestions.py): shown, promoted, ignored and so on."""
     if on(data):
@@ -390,6 +413,11 @@ def _clean_day(day: dict[str, Any]) -> dict[str, Any]:
     for group, ids in (CELLS | PLAIN).items():
         if found := {item: (day.get(group) or {})[item] for item in ids if (day.get(group) or {}).get(item)}:
             out[group] = found
+    for group, ids in RATED.items():
+        held = day.get(group) or {}
+        cells = {item: {r: held[item][r] for r in RATINGS if (held.get(item) or {}).get(r)} for item in ids}
+        if found := {item: cell for item, cell in cells.items() if cell}:
+            out[group] = found
     if found := {route: bands for route in ROUTES if (bands := (day.get("latency") or {}).get(route))}:
         out["latency"] = found
     return out
@@ -463,6 +491,11 @@ def check(made: Any) -> str | None:
                 )
             elif group in PLAIN:
                 good = all(item in PLAIN[group] and _count(n) for item, n in counts.items())
+            elif group in RATED:
+                good = all(
+                    item in RATED[group] and isinstance(cell, dict) and cell and set(cell) <= set(RATINGS) and all(_count(n) for n in cell.values())
+                    for item, cell in counts.items()
+                )
             elif group == "latency":
                 good = all(
                     route in ROUTES and isinstance(bands, dict) and all(b in BANDS and _count(n) for b, n in bands.items())

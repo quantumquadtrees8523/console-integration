@@ -37,6 +37,19 @@
         }
       }
     },
+    "rating": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "up": {
+          "$ref": "#/$defs/count"
+        },
+        "down": {
+          "$ref": "#/$defs/count"
+        }
+      }
+    },
     "day": {
       "type": "object",
       "additionalProperties": false,
@@ -375,6 +388,51 @@
             },
             "bug": {
               "$ref": "#/$defs/cell"
+            }
+          }
+        },
+        "rating_agents": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "cloud_agent": {
+              "$ref": "#/$defs/rating"
+            },
+            "assist_local": {
+              "$ref": "#/$defs/rating"
+            },
+            "connector": {
+              "$ref": "#/$defs/rating"
+            },
+            "support": {
+              "$ref": "#/$defs/rating"
+            },
+            "taps": {
+              "$ref": "#/$defs/rating"
+            }
+          }
+        },
+        "rating_routes": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "local": {
+              "$ref": "#/$defs/rating"
+            },
+            "flash_fast": {
+              "$ref": "#/$defs/rating"
+            },
+            "flash": {
+              "$ref": "#/$defs/rating"
+            },
+            "pro": {
+              "$ref": "#/$defs/rating"
+            },
+            "fallback": {
+              "$ref": "#/$defs/rating"
+            },
+            "other_agent": {
+              "$ref": "#/$defs/rating"
             }
           }
         },

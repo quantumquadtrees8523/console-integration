@@ -137,15 +137,20 @@ def _about(hass: HomeAssistant, route: str | None = None, ms: Any = None) -> str
 
 def subject(messages: list[dict[str, Any]], about: Any = None) -> tuple[dict[str, Any], dict[str, Any] | None] | None:
     """The reply a complaint is about, and the request it answered. `about` counts back through Console's
-    replies (1 is the newest, and the one meant when none is named)."""
-    replies = [i for i, m in enumerate(messages) if m.get("who") == "console"]
+    replies (1 is the newest). With none named: the newest reply rated down that hasn't been reported, or
+    else the newest reply. Console's own question about a complaint is never the subject."""
+    replies = [i for i, m in enumerate(messages) if m.get("who") == "console" and not m.get("asks")]
     if not replies:
         return None
     try:
-        back = int(about) if about is not None else 1
+        back = int(about) if about is not None else 0
     except (TypeError, ValueError):
-        back = 1
-    index = replies[-back] if 1 <= back <= len(replies) else replies[-1]
+        back = 0
+    if 1 <= back <= len(replies):
+        index = replies[-back]
+    else:
+        rated = [i for i in replies if messages[i].get("rating") == "down" and (messages[i].get("report") or {}).get("state") != "sent"]
+        index = rated[-1] if rated else replies[-1]
     asked = next((messages[i] for i in range(index - 1, -1, -1) if messages[i].get("who") == "you"), None)
     return messages[index], asked
 

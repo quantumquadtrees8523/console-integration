@@ -559,7 +559,15 @@ REPORT_CARD = {
     "sending": "Sending…",
     "dropped": "Not sent.",
     "title": "Title",
+    "up": "Good reply",
+    "down": "Bad reply",
 }
+
+# Console's question when a reply gets a thumbs down: the start of the complaint thread.
+COMPLAINT_ASK = (
+    "Sorry that wasn't right. What went wrong? Tell me in a few words and I'll write it up for Surya, who makes "
+    "Console. You'll see exactly what would be sent, and nothing goes unless you tap Send."
+)
 
 
 def report_sent(ref: str | None) -> str:

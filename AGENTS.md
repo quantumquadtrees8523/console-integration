@@ -24,6 +24,8 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   signed-in person's chat with the reports feature on; nothing an agent can call sends one: only
   `console/report/send`, from the person's tap. A draft is kept with its reply in that person's thread, never
   in Console's store, and usage details count reports by kind only. Every other path stays as it is.
+- A thumbs up or down (`console/chat/rate`) is kept on the reply in the thread and counted in usage details by
+  agent and route only (`metrics.rated`); a thumbs down asks, in that chat, what went wrong (the complaint thread).
 - What the agent is doing during a turn (`trail.py`) goes to the cards showing that chat, and its steps are
   kept with the reply in that person's thread (owner, 2026-11-28: "show each chat and agent's work within
   the thread of a chat"). Same file, same rules as the chat history: on the box only, never logged, never

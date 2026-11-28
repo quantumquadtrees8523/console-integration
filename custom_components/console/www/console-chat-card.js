@@ -109,6 +109,8 @@ const STYLE = `
   .report button.yes { background: var(--primary-color); border-color: transparent; color: var(--text-primary-color, #fff); }
   .report button[disabled] { opacity: .5; cursor: default; }
   .report details summary { cursor: pointer; color: var(--secondary-text-color); }
+  .foot button.thumb { font-size: 13px; font-weight: 400; opacity: .55; }
+  .foot button.thumb.on { opacity: 1; }
 `;
 
 // The model's thinking, as one line: its first sentence (or what it has so far), at most GIST characters.
@@ -666,8 +668,31 @@ class ConsoleChatCard extends HTMLElement {
     }
     const meta = message.meta || {};
     work.close(meta, meta.ms);
+    if (!message.asks) this._thumbs(turn, post, message.at, message.rating);
     if (message.report) this._report(turn, message.report, post, message.at);
     return turn;
+  }
+
+  // Thumbs up and down under a reply: a tap sets it, the same tap again takes it back. A thumbs down opens
+  // the complaint thread: Console asks, in this chat, what went wrong (CON-36 writes it up).
+  _thumbs(turn, post, at, rating) {
+    if (!at) return;
+    const w = this._words || {};
+    const buttons = {};
+    let now = rating || null;
+    const draw = () => { for (const [r, b] of Object.entries(buttons)) { b.classList.toggle("on", now === r); b.setAttribute("aria-pressed", String(now === r)); } };
+    for (const [r, face] of [["up", "👍"], ["down", "👎"]]) {
+      const b = el("button", "thumb", face); b.type = "button"; b.title = w[r] || ""; b.setAttribute("aria-label", w[r] || r);
+      b.addEventListener("click", async () => {
+        const want = now === r ? null : r;
+        let done = null;
+        try { done = await this._ws({ type: "console/chat/rate", thread_id: post.id, at, rating: want }); } catch (e) { return; }
+        now = done.rating || null; draw();
+        if (done.ask) { this._append(post, this._stored(done.ask, post)); this._drawActs(post); this._setReply(post); }
+      });
+      buttons[r] = b; turn.foot.appendChild(b);
+    }
+    draw();
   }
 
   // A report the agent drafted (reports.py): exactly the title and text that would go, and the person's
@@ -738,6 +763,7 @@ class ConsoleChatCard extends HTMLElement {
       if (event.error) turn.bubble.classList.add("error");
       this._name(post, event.thread_id);
       work.close(meta, event.ms || performance.now() - started);
+      this._thumbs(turn, post, event.at, null);
       if (report && event.at) this._report(turn, report, post, event.at);
       this._busy = false; send.disabled = false;
       this._sig = "";   // the feed on the box moved on: the next look reads it again
