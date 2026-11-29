@@ -247,6 +247,7 @@ class ConsoleChatCard extends HTMLElement {
     this._hass.connection.addEventListener("ready", () => { if (this._loaded) this._resync(true); });
     try { this._welcome = (await this._ws({ type: "console/status" })).onboarding || {}; } catch (e) { this._welcome = {}; }
     try { this._words = (await this._ws({ type: "console/report/words" })).words || {}; } catch (e) { this._words = {}; }   // an older Console on the box
+    this._drawBanner(this._hass.states["sensor.console_cloud_agent"]);   // its "Ask Surya" link has its words now
     this._ws({ type: "console/metrics/seen", screen: "chat_card" }).catch(() => {});  // usage details: that the card was opened, nothing else
     import(new URL(`./console-report.js${new URL(import.meta.url).search}`, import.meta.url))   // the bug button (CON-38)
       .then((report) => this.shadowRoot.querySelector(".head .tools").replaceChildren(report.bugButton(() => this._hass, () => "chat_card")))
@@ -299,8 +300,14 @@ class ConsoleChatCard extends HTMLElement {
     const kind = sensor.attributes.banner_kind || "warn";
     banner.className = `banner ${kind}`;
     banner.textContent = text + " ";
-    const link = el("a", "", kind === "offline" ? "Details" : kind === "support" ? "Turn it off" : kind === "off" ? "Settings" : "Need more?");
-    link.addEventListener("click", () => { history.pushState(null, "", "/console"); window.dispatchEvent(new CustomEvent("location-changed")); });
+    // Near or over the allowance, the link is the one tap that reaches Surya (CON-57): a request for more credits,
+    // shown exactly as it would go and sent only on Send. The other banners go to Console settings.
+    const asks = kind === "warn" || kind === "stop";
+    const link = el("a", "", asks ? (this._words || {}).plan_link || "" : kind === "offline" ? "Details" : kind === "support" ? "Turn it off" : "Settings");
+    link.addEventListener("click", () => {
+      if (asks) { import(new URL(`./console-report.js${new URL(import.meta.url).search}`, import.meta.url)).then((r) => r.askSurya(this._hass)).catch(() => {}); return; }
+      history.pushState(null, "", "/console"); window.dispatchEvent(new CustomEvent("location-changed"));
+    });
     banner.appendChild(link);
   }
 

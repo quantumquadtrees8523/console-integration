@@ -68,6 +68,7 @@ def async_setup(hass: HomeAssistant) -> None:
         ws_report_send,
         ws_report_bug,
         ws_report_drop,
+        ws_report_plan,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -624,6 +625,16 @@ def ws_report_bug(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
 
 
 @websocket_api.websocket_command(
+    {vol.Required("type"): "console/report/plan", vol.Optional("note", default=""): vol.All(str, vol.Length(max=reports.NOTE_MAX))}
+)
+@callback
+def ws_report_plan(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """"Ask Surya" under the allowance banner or on the Plan tab (CON-57): a request for more credits as it would
+    go (what they'd like and the plan), to be shown before anything is sent. Only a tap on Send sends it."""
+    connection.send_result(msg["id"], reports.plan_draft(hass.data[DOMAIN], connection.user.id, msg["note"]))
+
+
+@websocket_api.websocket_command(
     {
         vol.Required("type"): "console/report/send",
         vol.Exclusive("draft_id", "which"): str,
@@ -641,7 +652,7 @@ async def ws_report_send(hass: HomeAssistant, connection: websocket_api.ActiveCo
         if bug is None or bug["user_id"] != connection.user.id:
             connection.send_error(msg["id"], "not_found", wording.REPORT_GONE)
             return
-        done = await reports.send(hass, data, "bug", bug["title"], bug["text"])
+        done = await reports.send(hass, data, bug.get("kind", "bug"), bug["title"], bug["text"])
         if done["ok"]:
             data.bug_drafts.pop(msg["draft_id"], None)  # one tap, one report
         connection.send_result(msg["id"], done)

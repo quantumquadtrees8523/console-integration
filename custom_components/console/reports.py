@@ -272,12 +272,34 @@ def bug(hass: HomeAssistant, data, page: str, note: str) -> tuple[str, str]:
 
 def bug_draft(hass: HomeAssistant, data, user_id: str, page: str, note: str) -> dict[str, str]:
     """A bug report to show the person, held in memory until they send it or it runs out."""
+    return _held(data, user_id, "bug", *bug(hass, data, page, note))
+
+
+def plan(data, note: str) -> tuple[str, str]:
+    """A request for more credits (CON-57), as a feature request: what they'd like (their words if they added
+    any, else the pre-written ask) and the plan. Nothing about the house or its people."""
+    from .credits import credits  # noqa: PLC0415
+    from .state import next_reset  # noqa: PLC0415
+
+    words = wording.REPORT
+    note = str(note or "").strip()[:NOTE_MAX]
+    asked = note or words["plan_default"]
+    now = wording.plan_now(data.plan, credits(data.spend_usd), credits(data.cap_usd), min(999, int(data.used * 100)), next_reset(data.now()))
+    text = f"**{words['plan_asked']}**\n\n{_quote(asked)}\n\n**{words['plan_now']}**\n\n{now}"
+    return fits("feature", f"{words['plan_title']}: {asked}", text)
+
+
+def plan_draft(data, user_id: str, note: str) -> dict[str, str]:
+    """A request for more credits to show the person, held like a bug report until they send it or it runs out."""
+    return _held(data, user_id, "feature", *plan(data, note))
+
+
+def _held(data, user_id: str, kind: str, title: str, text: str) -> dict[str, str]:
     drafts = data.bug_drafts
     for old in [k for k, d in drafts.items() if time.monotonic() - d["made"] > BUG_DRAFT_S]:
         del drafts[old]
-    title, text = bug(hass, data, page, note)
     draft_id = secrets.token_hex(8)
-    drafts[draft_id] = {"user_id": user_id, "title": title, "text": text, "made": time.monotonic()}
+    drafts[draft_id] = {"user_id": user_id, "kind": kind, "title": title, "text": text, "made": time.monotonic()}
     return {"id": draft_id, "title": title, "text": text}
 
 

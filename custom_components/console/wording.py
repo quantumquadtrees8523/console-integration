@@ -11,11 +11,12 @@ PANEL_TITLE = "Console settings"  # the page in Home Assistant's sidebar
 
 
 def _more(plan: dict[str, Any]) -> str:
-    contact = plan.get("contact") or "Surya"
+    """What follows "need more": the next plan's price. The banner's link (REPORT_CARD["plan_link"]) is the one tap
+    that reaches Surya (CON-57)."""
     nxt = plan.get("next")
     if nxt:
-        return f"Need more? {nxt['name']} is {nxt['price']}: contact {contact}."
-    return f"Need more? Contact {contact}."
+        return f"Need more? {nxt['name']} is {nxt['price']}."
+    return "Need more?"
 
 
 def near_limit(percent: int, plan: dict[str, Any]) -> str:
@@ -559,7 +560,20 @@ REPORT = {
     "none": "not installed",
     "no_steps": "No steps were kept with this reply.",
     "no_house": "The reply didn't touch or read any device.",
+    # A request for more credits (CON-57), sent as a feature request: what they'd like and the plan, nothing else.
+    "plan_title": "More credits",
+    "plan_asked": "What they'd like",
+    "plan_default": "I'd like more credits, or to change plans.",
+    "plan_now": "Their plan now",
 }
+
+
+def plan_now(plan: dict[str, Any], used: Any, allowed: Any, percent: int, resets: datetime) -> str:
+    """The plan in one line, for a request for more credits: the tier, the credits, the reset day, the next plan."""
+    day = f"{resets.strftime('%B')} {resets.day}"
+    nxt = plan.get("next")
+    then = f" The next plan is {nxt['name']}, {nxt['price']}." if nxt else ""
+    return f"{plan.get('tier_name') or plan.get('tier') or 'Free'}: {allowed} credits a month, {used} used this month ({percent}%), starting again on {day}.{then}"
 
 # What the chat card shows around a draft.
 REPORT_CARD = {
@@ -576,6 +590,10 @@ REPORT_CARD = {
     "preview": "See what will be sent",
     "cancel": "Cancel",
     "close": "Close",
+    # Asking for more credits (CON-57): the banner's link and the Plan tab's button open the same short form.
+    "plan_link": "Ask Surya",
+    "plan": "Ask Surya for more credits",
+    "plan_what": "Anything to add? (optional)",
 }
 
 # Console's question when a reply gets a thumbs down: the start of the complaint thread.
