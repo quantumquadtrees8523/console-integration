@@ -147,43 +147,6 @@ def handoff(args: dict[str, Any]) -> str:
     )
 
 
-# Console settings → What the house knows about you → What you've asked (CON-77): true about where a chat goes.
-CHAT_KEPT = (
-    "What you and Console say in the chat card is kept on this box as chats, each with the work behind Console's "
-    "replies (where a request went, its thinking, the tools it used), so a chat is still there when you open it again. "
-    "Each person signed in to Home Assistant has their own. When the cloud agent answers, that request goes from this "
-    "box to OpenRouter, an AI provider, which passes it to DeepSeek's models, with this chat's recent messages. It "
-    "doesn't go through Console's relay."
-)
-CHAT_WHERE = (
-    "When the cloud agent answers, what you ask and this chat's recent messages go to OpenRouter, an AI provider, and "
-    "DeepSeek's models. The chats themselves are kept on this box."
-)
-
-
-# The chat card's opening (CON-61): the welcome is offered to an administrator once the cloud agent works; a
-# member gets a hello of their own (the welcome's steps need an administrator).
-WELCOME_CARD = {
-    "offer": (
-        "Welcome. I'm Console, this home's agent. Want me to show you around? I'll learn your rooms and devices, add "
-        "anything that's waiting, and set up one routine with you. It takes a few minutes and you can stop any time."
-    ),
-    "hello": (
-        "Ask for anything in your home: “turn off the kitchen lights”, “play jazz in the kitchen”, “add a dashboard "
-        "for the kids' room”. Or tap a suggestion below."
-    ),
-    "hello_member": (
-        "Hi, I'm Console, this home's assistant. Ask me for anything in the house: “turn off the kitchen lights”, "
-        "“is the back door locked?”, “play jazz in the kitchen”. Or tap a suggestion below."
-    ),
-    "where": CHAT_WHERE,  # said under the opening, before a person's first chat (CON-77)
-    "show_me_around": "Show me around",
-    "pick_up": "Pick up the welcome",
-    "not_now": "Not now",
-    "ask": "Show me around.",
-}
-
-
 # --- suggestions and quick actions (suggestions.py) -------------------------------------------------
 
 SUGGESTIONS_ON_TITLE = "Suggested routines are on"
@@ -306,6 +269,43 @@ def suggestion_dismissed(name: str) -> str:
 
 TAP_STEP = ("Ran at home", "A tap on a suggestion: no AI, no internet.")
 CHAT_BUSY = "Console is still answering in this chat. Wait for it to finish, or start a new chat."
+
+
+# Console settings → What the house knows about you → What you've asked (CON-77): true about where a chat goes.
+CHAT_KEPT = (
+    "What you and Console say in the chat card is kept on this box as chats, each with the work behind Console's "
+    "replies (where a request went, its thinking, the tools it used), so a chat is still there when you open it again. "
+    "Each person signed in to Home Assistant has their own. When the cloud agent answers, that request goes from this "
+    "box to OpenRouter, an AI provider, which passes it to DeepSeek's models, with this chat's recent messages. It "
+    "doesn't go through Console's relay."
+)
+CHAT_WHERE = (
+    "When the cloud agent answers, what you ask and this chat's recent messages go to OpenRouter, an AI provider, and "
+    "DeepSeek's models. The chats themselves are kept on this box."
+)
+
+
+# The chat card's opening (CON-61): the welcome is offered to an administrator once the cloud agent works; a
+# member gets a hello of their own (the welcome's steps need an administrator).
+WELCOME_CARD = {
+    "offer": (
+        "Welcome. I'm Console, this home's agent. Want me to show you around? I'll learn your rooms and devices, add "
+        "anything that's waiting, and set up one routine with you. It takes a few minutes and you can stop any time."
+    ),
+    "hello": (
+        "Ask for anything in your home: “turn off the kitchen lights”, “play jazz in the kitchen”, “add a dashboard "
+        "for the kids' room”. Or tap a suggestion below."
+    ),
+    "hello_member": (
+        "Hi, I'm Console, this home's assistant. Ask me for anything in the house: “turn off the kitchen lights”, "
+        "“is the back door locked?”, “play jazz in the kitchen”. Or tap a suggestion below."
+    ),
+    "where": CHAT_WHERE,  # said under the opening, before a person's first chat (CON-77)
+    "show_me_around": "Show me around",
+    "pick_up": "Pick up the welcome",
+    "not_now": "Not now",
+    "ask": "Show me around.",
+}
 
 
 # --- AI features (features.py): what each is for, what it tends to cost, what off means ---------------
