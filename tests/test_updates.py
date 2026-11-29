@@ -92,3 +92,30 @@ async def test_update_now_at_the_house_reports_what_failed_and_restarts_for_the_
     assert done["failed"] == [{"name": "Console", "why": "GitHub said no"}] and done["restarting"]
     assert await _restarted(hass, restarts) == 1
     assert "Not updated: Console (GitHub said no)" in console.data["support"]["log"][-1]["what"]
+
+
+async def test_a_home_assistant_with_the_marketplace_is_updated_the_same_way(hass, console):
+    """Home Assistant 2026.11 made HACS its own Marketplace: the update entities are the Marketplace's, their
+    versions carry a "v" and they have no title. Found on the first house, 2026-11-29: Update now said
+    "everything was up to date" with Console and Sunrise both waiting."""
+    from custom_components.console import updates
+
+    reg = er.async_get(hass)
+    for eid, name, now, latest in (("update.console", "Console", "v0.17.0", "v0.18.0"), ("update.sunrise_update", "Sunrise", "v0.6.0", "v0.7.0")):
+        reg.async_get_or_create("update", "marketplace", name, suggested_object_id=eid.split(".")[1])
+        hass.states.async_set(eid, "on", {"friendly_name": name, "title": None, "installed_version": now, "latest_version": latest})
+
+    async def install(c: ServiceCall) -> None:
+        st = hass.states.get(c.data["entity_id"])
+        hass.states.async_set(c.data["entity_id"], "off", {**st.attributes, "installed_version": st.attributes["latest_version"]})
+
+    hass.services.async_register("update", "install", install)
+    async_mock_service(hass, "homeassistant", "update_entity")
+    restarts = async_mock_service(hass, "homeassistant", "restart")
+    assert [(r["name"], r["waiting"]) for r in updates.hacs_updates(hass)] == [("Console", True), ("Sunrise", True)]
+    done = await updates.update_all(hass, console, "someone")
+    assert done["ok"] and done["restarting"]
+    assert done["updated"] == [{"name": "Console", "from": "v0.17.0", "to": "v0.18.0"}, {"name": "Sunrise", "from": "v0.6.0", "to": "v0.7.0"}]
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=5))
+    await hass.async_block_till_done()
+    assert len(restarts) == 1

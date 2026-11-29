@@ -20,15 +20,17 @@ from homeassistant.helpers import entity_registry as er
 
 from . import wording
 
+# Who makes the update entities: HACS, and from Home Assistant 2026.11 the Marketplace it became.
+STORES = ("hacs", "marketplace")
 INSTALL_WAIT_S = 120.0  # one integration
 RESTART_AFTER_S = 3.0  # so the answer gets out before Home Assistant goes down
 
 
 def hacs_updates(hass: HomeAssistant) -> list[dict[str, Any]]:
-    """Every update entity HACS made: what's installed, what's latest, whether one is waiting."""
+    """Every update entity HACS (or the Marketplace) made: what's installed, what's latest, whether one is waiting."""
     out = []
     for entry in er.async_get(hass).entities.values():
-        if entry.platform != "hacs" or entry.domain != "update":
+        if entry.platform not in STORES or entry.domain != "update":
             continue
         st = hass.states.get(entry.entity_id)
         a = st.attributes if st else {}
