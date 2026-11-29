@@ -287,7 +287,8 @@ class ConsolePanel extends HTMLElement {
         <p class="soft">Off unless you turn it on. While it's on, Console's operator can open this house through Console's site and see what's in it, including the chat history kept on this box, to help you. It turns itself off after 7 days, and everything the operator opens is listed here.</p>
         <p><b>${s.support.on ? `On until ${dayTime(s.support.until)}` : "Off"}</b></p>
         ${admin ? `<div class="row"><button class="act" data-do="support" data-on="${s.support.on ? "0" : "1"}">${s.support.on ? "Turn support mode off" : "Turn support mode on"}</button></div>` : ""}
-        ${(s.support.log || []).length ? `<table>${s.support.log.slice().reverse().map((l) => `<tr><td>${esc(l.what)}</td><td class="soft">${dayTime(l.at)}</td></tr>`).join("")}</table>` : `<p class="soft">Nothing has been done in support mode.</p>`}
+        ${(s.support.log || []).length ? `<table>${s.support.log.slice().sort((a, b) => String(b.at || "").localeCompare(String(a.at || ""))).map((l) => `<tr><td>${esc(l.what)}</td><td class="soft">${dayTime(l.at)}</td></tr>`).join("")}</table>` : `<p class="soft">Nothing has been done in support mode.</p>`}
+        ${s.support.as ? `<p class="soft">${esc(s.support.as)}</p>` : ""}
       </section>
       ${s.unlinked ? `<section><h2>Connect this house to Console again</h2>
         <p class="soft">This house's Console data was erased here, and it has been refusing Console's relay since. Connecting again lets the relay hand it a cloud-agent key the next time it checks in (within two hours, or sooner if Console's operator asks).</p>

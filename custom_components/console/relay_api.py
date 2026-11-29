@@ -143,7 +143,8 @@ class NotifyView(HomeAssistantView):
 
 class SupportView(HomeAssistantView):
     """Support mode, from the relay: a household member turning it on or off at Console's site
-    (`set`), or the operator opening or closing the house (`event`), which is refused unless it's on."""
+    (`set`), the operator opening or closing the house (`event`), which is refused unless it's on, and what
+    the operator did (`event: did`, protocol/tunnel.md, relay 0.17.0), which is never refused."""
 
     url = "/api/console/relay/support"
     name = "api:console:relay:support"
@@ -160,6 +161,8 @@ class SupportView(HomeAssistantView):
         if "set" in body:
             return self.json(data.support.set(bool(body["set"]), "someone in the household, at Console's site"))
         event = body.get("event")
+        if event == "did":  # what the operator did (CON-64): also after support mode was turned off, never refused
+            return self.json({"ok": True, "kept": data.support.did(body.get("lines"))})
         if event not in ("opened", "closed"):
             return self.json_message("Send set or event.", 400)
         if event == "opened" and not data.support.on():

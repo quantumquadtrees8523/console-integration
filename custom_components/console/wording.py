@@ -54,6 +54,19 @@ LEARNED = "I've learned that one: from now on it runs at home, without the cloud
 
 SUPPORT_TITLE = "Support mode is on"
 SUPPORT_EXPIRED = "Turned itself off after 7 days."
+# What Console's operator did in a support session, as the relay reports it (CON-64, console-relay protocol/tunnel.md
+# "did"): names of what was done only, never what was in it.
+SUPPORT_DID = {"page": "Console's operator opened {what}", "action": "Console's operator ran {what}", "change": "Console's operator changed {what}"}
+SUPPORT_DID_TIMES = " ({times} times)"
+SUPPORT_DID_MORE = "Console's operator did more that isn't listed"
+# Whose name Console's operator's changes carry in Home Assistant's own activity and history.
+SUPPORT_AS = {
+    True: "Changes Console's operator makes show in Home Assistant's activity and history as Console support.",
+    False: (
+        "Changes Console's operator makes show in Home Assistant's activity and history under the account Console's hub "
+        "signs in with, not as Console support: the hub has no Console support account yet."
+    ),
+}
 
 
 def support_on(until: datetime) -> str:
