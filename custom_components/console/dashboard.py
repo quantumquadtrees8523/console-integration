@@ -1,6 +1,6 @@
 """Console's Home dashboard: built from the house itself, the same way every time.
 
-One view of sections: the chat card with Console's two off switches under it, then lights (on/off first, room by room), then speakers, then
+One view of sections: the chat card, then lights (on/off first, room by room), then speakers, then
 everything else the owner exposed to Assist. Nothing is guessed and no model is involved: the same
 house gives the same dashboard. A dashboard the household has edited by hand is left alone unless they
 ask for it to be rebuilt.
@@ -100,8 +100,8 @@ def build(hass: HomeAssistant) -> dict[str, Any]:
             "cards": [
                 {"type": "heading", "heading": "Console", "heading_style": "title", "icon": ICON},
                 {"type": "custom:console-chat-card", "title": "", "grid_options": {"columns": "full", "rows": 9}},
-                {"type": "tile", "entity": "switch.console_cloud_access", "name": "Cloud access"},
-                {"type": "tile", "entity": "switch.console_ai", "name": "AI in this house"},
+                # Console's off switches are the household's settings, for an administrator in Console settings
+                # (CON-54): no one-tap house-wide off under everyone's chat.
             ],
         }
     ]

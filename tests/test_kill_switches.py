@@ -106,3 +106,114 @@ async def test_with_cloud_access_off_the_relay_is_refused(hass, console, hass_cl
 
 async def test_the_old_cloud_agent_switch_is_gone(hass, console):
     assert hass.states.get("switch.console_cloud_agent") is None
+
+
+# --- only an administrator changes them (CON-54) ------------------------------------------------------
+
+SWITCHES = ("switch.console_cloud_access", "switch.console_ai", "switch.console_updates", "switch.console_usage_details")
+
+
+async def member(hass):
+    """Kelsey: signed in to Home Assistant as a member (the "Users" group: full control of the house), not an administrator."""
+    user = await hass.auth.async_create_user("Kelsey", group_ids=["system-users"])
+    refresh = await hass.auth.async_create_refresh_token(user, "https://example.com/")
+    return user, hass.auth.async_create_access_token(refresh)
+
+
+async def test_a_member_cant_change_any_of_the_four_switches(hass, console, hass_admin_user):
+    from custom_components.console.switch import AdminOnly
+
+    kelsey, _ = await member(hass)
+    for entity_id in SWITCHES:
+        for service in ("turn_off", "toggle"):
+            with pytest.raises(AdminOnly, match="Only a Home Assistant administrator"):
+                await hass.services.async_call("switch", service, {"entity_id": entity_id}, blocking=True, context=Context(user_id=kelsey.id))
+        assert hass.states.get(entity_id).state == "on", entity_id
+    assert console.cloud_state() != "ai_off" and console.switch("metrics")
+
+    # An administrator can, and an administrator's automation (nobody signed in, not a conversation) can.
+    await hass.services.async_call("switch", "turn_off", {"entity_id": "switch.console_ai"}, blocking=True, context=Context(user_id=hass_admin_user.id))
+    assert console.cloud_state() == "ai_off"
+    await hass.services.async_call("switch", "turn_on", {"entity_id": "switch.console_ai"}, blocking=True, context=Context())
+    assert console.switch("ai")
+
+
+async def test_a_member_is_refused_from_home_assistants_own_pages_too(hass, console, hass_ws_client):
+    _, token = await member(hass)
+    client = await hass_ws_client(hass, token)
+    for i, entity_id in enumerate(SWITCHES, 1):
+        await client.send_json({"id": i, "type": "call_service", "domain": "switch", "service": "turn_off", "target": {"entity_id": entity_id}})
+        answer = await client.receive_json()
+        assert not answer["success"] and "Only a Home Assistant administrator" in answer["error"]["message"]
+        assert hass.states.get(entity_id).state == "on"
+
+
+async def test_the_switches_are_settings_never_offered_to_assist(hass, console):
+    from homeassistant.components.homeassistant.exposed_entities import async_should_expose
+    from homeassistant.helpers import entity_registry as er
+
+    for entity_id in SWITCHES:
+        assert er.async_get(hass).async_get(entity_id).entity_category == "config"
+        assert not async_should_expose(hass, "conversation", entity_id), entity_id
+    assert "switch.console_cloud_access" not in await ask(hass, "what is on")
+
+
+async def test_a_house_that_offered_them_to_assist_has_them_taken_back_once(hass, console):
+    from homeassistant.components.homeassistant.exposed_entities import async_expose_entity, async_should_expose
+
+    for entity_id in SWITCHES:
+        async_expose_entity(hass, "conversation", entity_id, True)  # what 0.16 left behind
+    console.data["switches_unexposed"] = False
+    entry = hass.config_entries.async_entries("console")[0]
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert not any(async_should_expose(hass, "conversation", e) for e in SWITCHES)
+
+    # An administrator who offers one again on purpose is left alone at the next start.
+    async_expose_entity(hass, "conversation", "switch.console_updates", True)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert async_should_expose(hass, "conversation", "switch.console_updates")
+
+
+async def test_even_offered_to_assist_a_voice_speaker_or_a_member_cant_switch_them(hass, console, hass_admin_user):
+    """An administrator offered them to Assist again: a voice speaker (nobody signed in) and a member still can't
+    switch them through Console's agent; the administrator can."""
+    from homeassistant.components.homeassistant.exposed_entities import async_expose_entity
+
+    for entity_id in SWITCHES:
+        async_expose_entity(hass, "conversation", entity_id, True)
+    kelsey, _ = await member(hass)
+    await ask(hass, "turn off cloud access")  # a speaker
+    await ask(hass, "turn off usage details sent to console", Context(user_id=kelsey.id))  # the audit's sentence
+    await ask(hass, "turn off ai in this house", Context(user_id=kelsey.id))
+    assert all(hass.states.get(e).state == "on" for e in SWITCHES)
+    assert console.asking == set()  # the turn's mark goes with the turn
+
+    await ask(hass, "turn off updates from console's site", Context(user_id=hass_admin_user.id))
+    assert hass.states.get("switch.console_updates").state == "off"
+
+
+async def test_a_member_cant_rebuild_the_home_dashboard_or_start_a_suggestions_run(hass, console, hass_admin_user):
+    from homeassistant.exceptions import Unauthorized
+
+    kelsey, _ = await member(hass)
+    for service in ("rebuild_dashboard", "suggest_routines"):
+        with pytest.raises(Unauthorized):
+            await hass.services.async_call("console", service, {}, blocking=True, context=Context(user_id=kelsey.id))
+    await hass.services.async_call("console", "rebuild_dashboard", {"force": True}, blocking=True, context=Context(user_id=hass_admin_user.id))
+
+
+async def test_settings_tell_a_member_only_an_administrator_changes_them(hass, console, hass_ws_client):
+    _, token = await member(hass)
+    client = await hass_ws_client(hass, token)
+    await client.send_json({"id": 1, "type": "console/status"})
+    shown = (await client.receive_json())["result"]
+    assert shown["is_admin"] is False and shown["words"]["switches"] == wording.SWITCHES_PAGE
+    commands = ({"type": "console/metrics/set", "on": False}, {"type": "console/features/set", "feature": "agent", "on": False},
+                {"type": "console/support/set", "on": True}, {"type": "console/update/now"}, {"type": "console/relink"})
+    for i, command in enumerate(commands, 2):
+        await client.send_json({"id": i, **command})
+        refused = await client.receive_json()
+        assert not refused["success"] and refused["error"]["code"] == "unauthorized", command
+    assert console.switch("metrics") and console.feature("agent")

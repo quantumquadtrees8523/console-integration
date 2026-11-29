@@ -78,6 +78,7 @@ def _fresh() -> dict[str, Any]:
         "site": None,  # the relay's address for this household, as the relay last gave it
         "reports": None,  # {"token", "expires_at"}: for sending a report a person tapped Send on (reports.py)
         "unlinked": False,  # the household erased its data here: the relay is refused until they reconnect
+        "switches_unexposed": False,  # the four switches were taken back from Assist (switch.py, once)
         # What kind of thing each request was (topics.py), by month, not yet sent; and the batch being
         # sent, kept unchanged until the relay says it was counted.
         "topics": {"pending": {}, "sending": None},
@@ -106,6 +107,8 @@ class ConsoleData:
         self.earlier: dict[str, list[dict[str, Any]]] = {}
         # Requests whose path the caller knows (the chat card, the suggestions run), by context id, for one turn.
         self.via: dict[str, str] = {}
+        # The context ids of the turns Console's agent is answering right now (switch.may_change reads them).
+        self.asking: set[str] = set()
         # Chats whose message being answered is what went wrong with a reply rated down, for one turn.
         self.complaints: set[str] = set()
         # Bug reports shown to someone and not sent yet (reports.py), and Console's own recent errors for them.
