@@ -169,15 +169,16 @@ def handoff(args: dict[str, Any]) -> str:
 
 SUGGESTIONS_ON_TITLE = "Suggested routines are on"
 SUGGESTIONS_ON = (
-    "Console now listens to the house. Every hour its cloud agent checks what the house heard (a door opened, then "
-    "someone switched a light), and every Monday at 3 AM it looks at how your house is used, and suggests a few "
-    "routines in the chat. A suggestion stays off until it's been tapped twice; then it runs by itself. Every run "
-    "uses some of this month's credits, the hourly ones too: see what they used in [Console settings](/console), "
-    "under Where it went. Turn it off any time under AI features."
+    "Console listens to the house. Every hour it checks at home, for free, whether the house heard something new "
+    "(a door opened, then someone switched a light); only then does its cloud agent look. Every Monday at 3 AM "
+    "the agent reads how your house is used. It suggests a few routines in the chat, each one bringing several "
+    "things together, and your phone hears when one is waiting. A suggestion stays off until it's been tapped "
+    "twice; then it runs by itself. The runs use some of this month's credits: see what they used in "
+    "[Console settings](/console), under Where it went. Turn it off any time under AI features."
 )
 SUGGESTIONS_COST = (
-    "Every run uses some of this month's credits: a little each hour, more on Mondays. None runs while three "
-    "suggested routines are waiting. The Plan tab shows what they used, under Where it went."
+    "A run uses some of this month's credits: a little when the house heard something new, more on Mondays. "
+    "None runs while three suggested routines are waiting. The Plan tab shows what they used, under Where it went."
 )
 SUGGESTIONS_NO_SUNRISE = "Suggested routines need Sunrise, and it isn't installed."
 SUGGESTION_GONE = "That suggestion isn't here any more."
@@ -194,6 +195,8 @@ WHY_ON_ONE = "It's on right now."
 WHY_SCENE = "One of your scenes."
 WHY_USED = "One of the things this house switches most."
 WHY_THING = "Something this house can switch."
+WHY_ROOM_USED = "One of the rooms this house lights most."
+WHY_ROOM = "A whole room at once."
 WHY_ASK = "Ask Console."
 
 
@@ -331,12 +334,13 @@ FEATURES = {
     "suggestions": {
         "name": "Suggested routines",
         "what": (
-            "Console listens to the house. Every hour the cloud agent checks what the house heard (a door opened or "
-            "someone came home, and a light was switched by hand right after), and every Monday at 3 AM it reads "
-            "how the house was used. It suggests up to 3 routines: each is a real automation, switched off, that "
-            "shows as a suggestion in the chat. Tapped twice, it runs by itself from then on."
+            "Console listens to the house. Every hour it checks at home whether the house heard something new (a "
+            "door opened or someone came home, and a light was switched by hand right after); when it did, the cloud "
+            "agent looks. Every Monday at 3 AM it reads how the house was used. It suggests up to 3 routines, each "
+            "bringing several things together: a real automation, switched off, that shows as a suggestion in the "
+            "chat and on your phone. Tapped twice, it runs by itself from then on."
         ),
-        "cost": "Medium: a short request every hour, and one long one a week. Flash only, with thinking off.",
+        "cost": "Low: a short request in the hours the house heard something new, and one long one a week. Flash only, with thinking off.",
         "off": (
             "Off: the chat still has its suggestions, made at home for free. Only the routines the cloud agent "
             "writes stop arriving."
@@ -403,3 +407,91 @@ MUSIC_NOT_ANSWERING = "Music Assistant isn't answering."
 MUSIC_NO_SETUP = "Music Assistant didn't start its Home Assistant setup."
 MUSIC_SETUP_REFUSED = "Music Assistant didn't accept Home Assistant."
 MUSIC_LOGIN_OFF = "Music Assistant connected to Home Assistant, but its Home Assistant login didn't turn on."
+
+
+# --- nudges: what Console tells the phones without being asked (nudges.py) --------------------------
+
+NUDGE_FIX = "Try to fix"
+NUDGE_HOW = "Show me how"
+NUDGE_BACK = "It's answering again. Nothing more to do."
+NUDGE_GONE_TITLE = "That's sorted"
+NUDGE_GONE = "It's answering again, so there's nothing to fix."
+NUDGE_NO_AGENT = (
+    "Console's cloud agent can't be used right now, so I can't look into it from here. Check that it has power and "
+    "is on your Wi-Fi; Console settings says why the agent is paused."
+)
+NUDGE_NO_ANSWER = "I couldn't finish looking into that. Open the chat and ask me again."
+
+
+def nudge_suggested_title(new: int) -> str:
+    return "A routine your house could run" if new == 1 else f"{new} routines your house could run"
+
+
+def nudge_suggested(names: list[str], waiting: int) -> str:
+    listed = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+    more = f" {waiting} are waiting in the chat." if waiting > len(names) else ""
+    return f"From how your house is used: {listed}. Tap to try it once; nothing runs by itself until you say so.{more}"
+
+
+def nudge_problem_title(problem: dict) -> str:
+    if problem.get("kind") == "network":
+        return f"{problem.get('count') or 'Several'} things dropped off at once"
+    return f"{problem.get('name')} stopped answering"
+
+
+def nudge_problem(problem: dict) -> str:
+    minutes = int(problem.get("minutes") or 0)
+    since = f" for {minutes} minutes" if minutes else ""
+    where = f" in the {problem['area']}" if problem.get("area") else ""
+    if problem.get("kind") == "network":
+        return f"{problem.get('name')} all went quiet together{since}. That usually means the Wi-Fi or the router, not the things. I can look into it, or show you what to check."
+    if problem.get("guarded"):
+        return f"It hasn't answered{since}{where}. I don't touch locks, alarms or garage doors by myself: I can show you what to check."
+    return f"It hasn't answered{since}{where}. I can try to bring it back, or show you how."
+
+
+def nudge_back_title(name: str) -> str:
+    return f"{name} is back"
+
+
+def nudge_answer_title(name: str, fix: bool) -> str:
+    return f"{name}: what I found" if fix else f"{name}: what to check"
+
+
+def nudge_prompt(name: str, kind: str, fix: bool) -> str:
+    """What the cloud agent is asked when someone presses a button on a problem's notification."""
+    what = f"Several things stopped answering at once: {name}." if kind == "network" else f"“{name}” has stopped answering."
+    skill = "wifi-diagnosis" if kind == "network" else "device-diagnosis"
+    if fix:
+        do = (
+            "Fix what you can without anyone's hands (reload its integration, wake it, read it back) and change "
+            "nothing else. Never touch a lock, alarm or garage door."
+        )
+        say = "what you found, what you did, and whether it answers now; if it needs hands, the exact steps"
+    else:
+        do = "Change nothing in the house."
+        say = "the steps a person does by hand to bring it back, numbered, at most six, most likely first"
+    return (
+        f"{what} Follow the {skill} skill (get_skill name={skill}). {do} Reply in plain words for a phone "
+        f"notification, under 90 words: {say}."
+    )
+
+
+SETUP_TITLE = "Setting up this house"
+
+
+def setup_checklist(setup: dict, linked: bool, site: str | None) -> str:
+    """The steps a new house goes through, as Home Assistant's notification shows them (Markdown)."""
+    stage = int(setup.get("stage") or 0)
+    tour = "finished" if setup.get("welcome") == "finished" else f"stage {stage} of 4 done" if stage else "not started"
+    rows = [
+        (linked, "This box is online and linked to your account"),
+        (bool(setup.get("claude")), "Claude Code is connected to the house (say “set up my Console box” in Claude Code)"),
+        (setup.get("welcome") == "finished", f"The tour with Claude: {tour}"),
+        (int(setup.get("phones") or 0) > 0, "The Home Assistant app is on a phone, with Console's site as its server"),
+        (int(setup.get("suggestions") or 0) > 0, "First ideas are waiting in the chat"),
+    ]
+    lines = [f"{'✅' if done else '⬜'} {words}" for done, words in rows]
+    where = f"\n\nThe same steps, with the codes and links you need, are on [Console's site]({site}/_console/)." if site else ""
+    return "\n".join(lines) + where + "\n\nThis note updates itself and goes away when the house is set up."
+

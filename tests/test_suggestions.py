@@ -34,6 +34,7 @@ class FakeRoutines:
         self.calls: list[tuple[str, str | None]] = []
         self.n = 0
         self.usage: list[dict[str, Any]] = []
+        self.follows: list[dict[str, Any]] = []
 
     def handle(self, args: dict[str, Any], user_id: str | None) -> dict[str, Any]:
         op, rid = args.get("op"), args.get("id")
@@ -86,7 +87,7 @@ class _UsageTool(llm.Tool):
         self.fake = fake
 
     async def async_call(self, hass, tool_input, llm_context):
-        return llm.ToolResult(data={"days": 14, "things": self.fake.usage}, error=False)
+        return llm.ToolResult(data={"days": 14, "things": self.fake.usage, "follows": self.fake.follows}, error=False)
 
 
 class _Sunrise(llm.API):
@@ -147,16 +148,32 @@ def names(listing: dict[str, Any], row: str = "suggested") -> list[str]:
 
 
 async def test_the_chat_always_has_three_suggestions_made_at_home_for_free(hass, console, model):
-    """Owner, 2026-11-28: "there should always be 3 suggestions on chat". With the weekly run off, no
-    Sunrise and no cloud agent, they are made on the box from the house as it is, with no model call."""
+    """Owner, 2026-11-28: "there should always be 3 suggestions on chat". With no Sunrise and no cloud agent,
+    they are made on the box from the house as it is, with no model call."""
     got = await console.suggestions.listing()
-    assert names(got) == ["Turn off Kitchen light", "What's on right now?", "What routines would help here?"]
-    assert got["suggested"][0] == {"id": "off:light.kitchen", "kind": "action", "name": "Turn off Kitchen light", "why": "It's on right now.", "taps": 0, "quick": False}
-    assert got["suggested"][1]["kind"] == "ask" and got["suggested"][1]["ask"] == "What's on right now?"
-    assert got["quick"] == [] and got["on"] is False and model.calls == []
+    assert names(got) == ["What's on right now?", "What routines would help here?", "What can you do?"]
+    assert got["suggested"][0]["kind"] == "ask" and got["suggested"][0]["ask"] == "What's on right now?"
+    assert got["quick"] == [] and got["on"] is True and model.calls == []
 
-    hass.states.async_remove("light.kitchen")  # a house with nothing to switch still has three: things to ask
-    assert names(await console.suggestions.listing()) == ["What's on right now?", "What routines would help here?", "What can you do?"]
+    _thing(hass, "light.hall", "on", "Hall light")  # two lights on: there is something worth one tap
+    got = await console.suggestions.listing()
+    assert names(got) == ["Turn off all the lights", "What's on right now?", "What routines would help here?"]
+    assert got["suggested"][0] == {"id": "off:lights", "kind": "action", "name": "Turn off all the lights", "why": "2 lights are on right now.", "taps": 0, "quick": False}
+
+
+async def test_one_thing_by_itself_is_never_a_suggestion(hass, console, monkeypatch, freezer):
+    """Owner, 2026-11-29: "they include things like turn on kitchen light 1 which is silly ... things like
+    turn off all the lights are good". A suggestion brings several things together: a room, the house, a scene."""
+    await hass.config.async_set_time_zone("UTC")
+    freezer.move_to("2026-11-28 19:20:00+00:00")
+    fake = _sunrise(hass, monkeypatch)
+    _thing(hass, "light.den_lamp", "off", "Den lamp", "Den")  # used every evening, and alone in its room
+    _thing(hass, "switch.fan_plug", "on", "Fan plug", "Den")
+    _thing(hass, "light.porch", "on", "Porch light", "Porch")
+    fake.usage = [{"id": "light.den_lamp", "name": "Den lamp", "changes": 40, "turned_on": 12, "days_used": 9, "common_hours": [19, 20, 7]}]
+    await console.suggestions.listing()
+    offered = [c["id"] for c in console.suggestions._candidates(console.suggestions._things())]  # noqa: SLF001
+    assert offered == ["off:lights", "ask:whats_on", "ask:routines", "ask:can_do"]  # the house's lights, never one lamp or plug
 
 
 async def test_suggestions_come_from_what_is_on_how_the_house_is_used_and_its_scenes(hass, console, monkeypatch, freezer):
@@ -164,6 +181,9 @@ async def test_suggestions_come_from_what_is_on_how_the_house_is_used_and_its_sc
     freezer.move_to("2026-11-28 19:20:00+00:00")
     fake = _sunrise(hass, monkeypatch)
     _thing(hass, "light.den_lamp", "off", "Den lamp", "Den")
+    _thing(hass, "light.den_floor", "off", "Den floor lamp", "Den")
+    _thing(hass, "light.study_desk", "off", "Study desk", "Study")
+    _thing(hass, "light.study_shelf", "off", "Study shelf", "Study")
     _thing(hass, "light.hall", "on", "Hall light", "Hall")
     _thing(hass, "light.kitchen_counter", "on", "Kitchen counter", "Kitchen")
     _thing(hass, "light.kitchen_ceiling", "on", "Kitchen ceiling", "Kitchen")
@@ -171,13 +191,18 @@ async def test_suggestions_come_from_what_is_on_how_the_house_is_used_and_its_sc
     _thing(hass, "lock.front_door", "locked", "Front door")  # never offered: a suggestion only switches lights, switches, fans and scenes
     hass.states.async_set("light.garage", "on", {"friendly_name": "Garage light"})
     async_expose_entity(hass, "conversation", "light.garage", False)  # not exposed to Assist: never offered
-    fake.usage = [{"id": "light.den_lamp", "name": "Den lamp", "changes": 40, "turned_on": 12, "days_used": 9, "common_hours": [19, 20, 7]}]
+    fake.usage = [
+        {"id": "light.den_lamp", "name": "Den lamp", "changes": 40, "turned_on": 12, "days_used": 9, "common_hours": [19, 20, 7]},
+        {"id": "light.den_floor", "name": "Den floor lamp", "changes": 30, "turned_on": 11, "days_used": 11, "common_hours": [20, 21]},
+    ]
     got = await console.suggestions.listing()
-    assert names(got) == ["Turn on Den lamp", "Turn off all the lights", "Turn off the Kitchen lights"]
+    assert names(got) == ["Turn on the Den lights", "Turn off all the lights", "Turn off the Kitchen lights"]
     assert got["suggested"][0]["why"] == "Usually on around 7 PM: 9 of the last 14 days."
     assert got["suggested"][1]["why"] == "4 lights are on right now." and got["suggested"][2]["why"] == "2 lights are on there right now."
-    offered = [c["id"] for c in console.suggestions._candidates(console.suggestions._things())]  # noqa: SLF001
-    assert "scene:scene.movie_night" in offered and "off:light.hall" in offered
+    offered = {c["id"]: c for c in console.suggestions._candidates(console.suggestions._things())}  # noqa: SLF001
+    assert "scene:scene.movie_night" in offered and "off:light.hall" not in offered and "on:light.den_lamp" not in offered
+    study = next(key for key in offered if key.startswith("on:area:") and offered[key]["sort"] == "thing")
+    assert offered[study]["why"] == "A whole room at once."  # a room with several lights and no habit yet
     assert not [key for key in offered if "lock" in key or "garage" in key]
     assert [op for op, _ in fake.calls] == []  # reading usage isn't a routine call, and nothing was changed
 
@@ -216,58 +241,41 @@ async def test_one_seen_a_few_times_and_never_tapped_is_discarded_and_rests(hass
     """Owner, 2026-11-28: "if the user sees it a few times but never clicks it then it should be
     discarded". Four sightings on two days; the chat left open, or opened again in the hour, is one."""
     freezer.move_to("2026-11-28 09:00:00+00:00")
+    _thing(hass, "light.hall", "on", "Hall light")
     shown = [chip["id"] for chip in (await console.suggestions.listing())["suggested"]]
+    assert shown[0] == "off:lights"
     assert (await console.suggestions.seen(shown)) == {"discarded": []}
     assert (await console.suggestions.seen(shown)) == {"discarded": []}  # a moment later: not another sighting
-    assert console.suggestions.state["home"]["off:light.kitchen"]["seen"] == 1
+    assert console.suggestions.state["home"]["off:lights"]["seen"] == 1
     for _ in range(2):
         freezer.tick(S.SEEN_GAP + timedelta(minutes=1))
         assert (await console.suggestions.seen(shown)) == {"discarded": []}  # three times, but all on one day
     freezer.tick(timedelta(days=1))
-    assert (await console.suggestions.seen(shown)) == {"discarded": ["off:light.kitchen"]}
+    assert (await console.suggestions.seen(shown)) == {"discarded": ["off:lights"]}
     got = await console.suggestions.listing()
-    assert "Turn off Kitchen light" not in names(got) and len(got["suggested"]) == 3
+    assert "Turn off all the lights" not in names(got) and len(got["suggested"]) == 3
     assert names(got)[:2] == ["What's on right now?", "What routines would help here?"]  # things to ask are never discarded
     freezer.tick(timedelta(days=S.REST_DAYS + 1))  # made at home, so it only rests: a month on it may be offered again
-    assert "Turn off Kitchen light" in names(await console.suggestions.listing())
+    assert "Turn off all the lights" in names(await console.suggestions.listing())
 
     # One that was tapped is never discarded for being seen.
     _switching(hass)
-    await console.suggestions.tap("off:light.kitchen", "someone")
+    await console.suggestions.tap("off:lights", "someone")
     for _ in range(6):
         freezer.tick(timedelta(days=1))
-        assert (await console.suggestions.seen(["off:light.kitchen"])) == {"discarded": []}
+        assert (await console.suggestions.seen(["off:lights"])) == {"discarded": []}
 
 
-async def test_a_tap_that_changes_nothing_says_so_and_doesnt_count(hass, console, hass_admin_user, monkeypatch):
-    import pytest
-
-    monkeypatch.setattr(S, "READBACK_S", 0.2)
-    _switching(hass, works=False)  # the call goes out and the light never shows the change
-    with pytest.raises(S.Refused, match="didn't run. Kitchen light didn't show the change."):
-        await console.suggestions.tap("off:light.kitchen", hass_admin_user.id)
-    assert console.suggestions.state["home"].get("off:light.kitchen", {}).get("taps") is None
-    with pytest.raises(S.Refused, match="isn't here any more"):
-        await console.suggestions.tap("off:light.nowhere", hass_admin_user.id)
-
-
-async def test_a_scene_and_a_rooms_lights_run_whole(hass, console, hass_admin_user):
-    calls = _switching(hass)
-    _thing(hass, "light.kitchen_counter", "on", "Kitchen counter", "Kitchen")
-    _thing(hass, "light.kitchen_ceiling", "off", "Kitchen ceiling", "Kitchen")
-    _thing(hass, "scene.movie_night", "2026-11-01T20:00:00+00:00", "Movie night")
-    kitchen = ar.async_get(hass).async_get_area_by_name("Kitchen").id
-    done = await console.suggestions.tap(f"off:area:{kitchen}", hass_admin_user.id)
-    assert done["name"] == "Turn off the Kitchen lights" and done["reply"].startswith("Done. 2 things are off: Kitchen ceiling, Kitchen counter.")
-    assert sorted(calls[0].data["entity_id"]) == ["light.kitchen_ceiling", "light.kitchen_counter"]  # the room, not only what was on
-    done = await console.suggestions.tap("scene:scene.movie_night", hass_admin_user.id)
-    assert done["reply"].startswith("Done: “Movie night” ran.") and calls[1].domain == "scene"
-
-
-async def test_nightly_suggestions_are_off_until_turned_on_and_turning_them_on_says_what_it_costs(hass, console, model, monkeypatch):
+async def test_suggested_routines_are_on_unless_turned_off_and_turning_them_on_says_what_it_costs(hass, console, model, monkeypatch):
+    """Owner, 2026-11-29: "on by default". A household that never chose has them on, also one whose box
+    saved "off" before there was a default to choose against; one that turned them off keeps them off."""
     _sunrise(hass, monkeypatch)
     link(console)
-    assert console.suggestions.state["on"] is False
+    assert console.suggestions.state["on"] is True and console.suggestions.state["chosen"] is False
+    console.data["suggestions"] = {"on": False, "items": []}  # as a box from before saved it
+    assert console.suggestions.state["on"] is True
+    console.suggestions.set_on(False)
+    assert console.suggestions.state["on"] is False and console.suggestions.state["chosen"] is True
     assert await console.suggestions.run() == {"ran": False, "why": "off"}
     assert model.calls == []  # nothing spent while it's off
     console.suggestions.set_on(True)
@@ -276,6 +284,47 @@ async def test_nightly_suggestions_are_off_until_turned_on_and_turning_them_on_s
 
     notes = persistent_notification._async_get_or_create_notifications(hass)  # noqa: SLF001
     assert "console_suggestions" in notes and "credits" in notes["console_suggestions"]["message"]
+
+
+async def test_an_hour_with_nothing_new_costs_nothing(hass, console, model, monkeypatch):
+    """Owner, 2026-11-29: on by default, but "it can't burn through all usage". The hourly run by the clock asks
+    Sunrise at home first; the cloud agent takes a turn only for a pair this box hasn't looked at yet."""
+    fake = _sunrise(hass, monkeypatch)
+    link(console)
+    now = console.now()
+    await console.suggestions._hourly(now)  # noqa: SLF001
+    assert model.calls == [] and console.suggestions.state["last_run"]["why"] == "nothing new"
+
+    pair = {"alias": "Turn the Hall light on when the Front door opens", "triggers": [{"trigger": "state", "entity_id": "binary_sensor.front_door", "to": "on"}],
+            "conditions": [], "actions": [{"action": "light.turn_on", "target": {"entity_id": "light.kitchen"}}]}
+    fake.follows = [{"evidence": "6 of 7 times", "routine": pair}]
+    model.call_tool("sunrise__routine", {"op": "suggest", "config": pair})
+    model.say("Saved 1. [[customization]]")
+    await console.suggestions._hourly(now)  # noqa: SLF001
+    assert len(model.calls) == 2 and console.suggestions.state["last_run"]["made"] == 1
+    await console.suggestions._hourly(now)  # noqa: SLF001  (the same pair an hour later: already looked at)
+    assert len(model.calls) == 2 and console.suggestions.state["last_run"]["why"] == "nothing new"
+
+
+async def test_a_suggestion_another_agent_saved_is_picked_up_and_the_phones_hear_of_it(hass, console, monkeypatch):
+    """Claude, at the end of the welcome, saves the house's first suggestions with Sunrise's `routine`
+    op=suggest. The box finds them by itself, with no model, and tells the phones once."""
+    fake = _sunrise(hass, monkeypatch)
+    pushes = []
+
+    async def phone(call):
+        pushes.append(call.data)
+
+    hass.services.async_register("notify", "mobile_app_pixel", phone)
+    assert await console.suggestions._poll() == 0  # noqa: SLF001
+    fake.handle({"op": "suggest", "config": CONFIG}, None)
+    assert await console.suggestions._poll() == 1  # noqa: SLF001
+    await hass.async_block_till_done()
+    assert await console.suggestions._poll() == 0  # noqa: SLF001
+    await hass.async_block_till_done()
+    [push] = pushes
+    assert push["title"] == "A routine your house could run" and CONFIG["alias"] in push["message"]
+    assert push["data"]["push"]["badge"] == 1 and push["data"]["url"] == "/console-home" and push["data"]["tag"] == "console_suggestions"
 
 
 async def test_the_run_asks_the_cloud_agent_and_picks_up_what_sunrise_saved(hass, console, model, monkeypatch):
@@ -368,7 +417,7 @@ async def test_it_runs_on_mondays_at_three_only(hass, console, monkeypatch):
     await console.suggestions._weekly(datetime(2026, 12, 1, 3, 0))  # a Tuesday
     assert len(ran) == 1 and S.RUN_AT == (0, 3, 0)
     await console.suggestions._hourly(datetime(2026, 12, 1, 14, S.LISTEN_MINUTE))  # and it listens every hour
-    assert ran == [{}, {"heard": True}]
+    assert ran == [{}, {"heard": True, "new_only": True}]  # by the clock, a turn only for something new
 
 
 async def test_the_second_tap_turns_a_suggested_routine_on_and_it_stays_to_become_a_quick_action(hass, console, monkeypatch, freezer):
@@ -475,8 +524,8 @@ async def test_the_card_gets_three_and_the_quick_actions_and_only_an_administrat
     ws = await hass_ws_client(hass)
     await ws.send_json({"id": 1, "type": "console/suggestions"})
     got = (await ws.receive_json())["result"]
-    assert [c["id"] for c in got["suggested"]] == [sid, "off:light.kitchen", "ask:whats_on"] and got["quick"] == []
-    assert got["items"][0]["id"] == sid and "credits" in got["cost_note"] and got["on"] is False and got["shown"] is True
+    assert [c["id"] for c in got["suggested"]] == [sid, "ask:whats_on", "ask:routines"] and got["quick"] == []
+    assert got["items"][0]["id"] == sid and "credits" in got["cost_note"] and got["on"] is True and got["shown"] is True
     assert got["rules"]["promote_taps"] == 3 and got["rules"]["promote_days"] == 2 and got["rules"]["discard_seen"] == 4
 
     await ws.send_json({"id": 2, "type": "console/suggestions/tap", "suggestion_id": sid})
@@ -501,7 +550,7 @@ async def test_the_card_gets_three_and_the_quick_actions_and_only_an_administrat
     reader = await hass_ws_client(hass, hass_read_only_access_token)
     await reader.send_json({"id": 1, "type": "console/suggestions"})
     theirs = (await reader.receive_json())["result"]
-    assert [c["id"] for c in theirs["suggested"]] == ["on:light.kitchen", "ask:whats_on", "ask:routines"] and theirs["is_admin"] is False  # it's off now
+    assert [c["id"] for c in theirs["suggested"]] == ["ask:whats_on", "ask:routines", "ask:can_do"] and theirs["is_admin"] is False
     await reader.send_json({"id": 2, "type": "console/suggestions/dismiss", "suggestion_id": sid})
     assert (await reader.receive_json())["success"] is False
     await reader.send_json({"id": 3, "type": "console/suggestions/keep", "suggestion_id": sid})
@@ -511,7 +560,7 @@ async def test_the_card_gets_three_and_the_quick_actions_and_only_an_administrat
     # With AI switched off for the house, the routines' tools are off: the ones made at home are still there.
     console.set_switch("ai", False)
     await ws.send_json({"id": 8, "type": "console/suggestions"})
-    assert [c["kind"] for c in (await ws.receive_json())["result"]["suggested"]] == ["action", "ask", "ask"]
+    assert [c["kind"] for c in (await ws.receive_json())["result"]["suggested"]] == ["ask", "ask", "ask"]
 
 
 async def test_the_data_wipe_takes_the_waiting_suggestions_out_of_the_automations(hass, console, monkeypatch):

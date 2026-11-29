@@ -100,11 +100,14 @@ The chat always shows **three suggestions**, each a tap that runs something now 
 changed. They're made on this box from the house as it is, with no AI, so they cost nothing and are there
 even when the cloud agent isn't:
 
-1. What this house usually has on at about this hour (from Sunrise's `usage`): "Turn on Den lamp".
-2. What's on right now: "Turn off the Kitchen lights", "Turn off all the lights".
+1. The rooms this house usually has lit at about this hour (from Sunrise's `usage`): "Turn on the Den lights".
+2. What's on right now, when it's more than one thing: "Turn off the Kitchen lights", "Turn off all the lights".
 3. Your own scenes.
-4. A light or switch the house uses most.
+4. A room's lights, when the room has more than one.
 5. Something to ask Console, when there's nothing better, so there are always three.
+
+A suggestion always brings several things together: a room, the whole house, a scene, or a routine that
+joins a signal to a response. One lamp is never a suggestion.
 
 They only ever turn lights, switches, fans and helpers on or off, or run a scene, and only things exposed
 to Assist. Never a lock, alarm, garage door, heating or anything that makes sound.
@@ -118,22 +121,27 @@ to Assist. Never a lock, alarm, garage door, heating or anything that makes soun
 
 ### Suggested routines
 
-An administrator can turn on **Suggested routines** in Console settings, under AI features. It's off
-unless someone turns it on, because each run uses some of the month's credits.
+**Suggested routines** are on unless an administrator turns them off in Console settings, under AI features.
 
 The house uses Console, and Console is guided by Sunrise: each run is one ordinary turn of Console's cloud
 agent following Sunrise's `routines` skill, on `deepseek/deepseek-v4.1-flash` with thinking off, and never
 handed to the stronger model.
 
-- **Every hour** the agent is asked what the house heard and follows the skill's "Listening": Sunrise
-  lists what followed what (a door, window, motion or presence sensor changed, or someone came or went,
-  and a person switched a light, switch, fan or cover by hand within two minutes, on at least 4 different
-  days and 6 times in 10), and the agent saves those as suggestions, or changes nothing.
+- **Every hour** the box asks Sunrise, at home and for free, whether the house heard anything it hasn't
+  looked at yet. Only then is the agent asked what the house heard, following the skill's "Listening":
+  Sunrise lists what followed what (a door, window, motion or presence sensor changed, or someone came or
+  went, and a person switched a light, switch, fan or cover by hand within two minutes, on at least 4
+  different days and 6 times in 10), and the agent saves those as suggestions, or changes nothing. An hour
+  with nothing new costs nothing.
 - **Every Monday at 3 AM** (the house's time) it follows "Suggesting routines" in full, for habits by the
   clock too. Up to 3 wait at a time.
 - The house can ask for a run itself with the `console.suggest_routines` service (an automation, a button).
+- Another agent can add them too: Claude, at the end of the welcome, saves the house's first ideas the same
+  way. The box picks them up within five minutes, with no model.
+- Each new one is **pushed to the household's phones** ("A routine your house could run"), with the number
+  waiting on the app's badge; a tap opens the Home dashboard and its chat.
 - Sunrise saves each one as a real automation, **switched off** and labelled **Suggested**, so it can't
-  fire on its own. It never suggests anything with a lock, alarm, garage door, heating or sound, or
+  fire on its own. It refuses one that doesn't bring at least two things together. It never suggests anything with a lock, alarm, garage door, heating or sound, or
   anything not exposed to Assist.
 - They show first among the chat's suggestions, for administrators (trying one changes the house's
   setup). A tap runs one once. **The second tap lets it run by itself** from then on, with nothing else to
@@ -147,6 +155,29 @@ handed to the stronger model.
   Monday's look at once.
 - Needs Sunrise 0.4.0 or newer (its `routines` skill's "Listening" and its `usage` tool's `follows`).
 
+## When something stops answering
+
+Sunrise watches the house at home, with no AI: a device that stays unreachable, or several dropping at once.
+Console tells the household's phones, once per problem, with two buttons:
+
+- **Try to fix**: one turn of the cloud agent following Sunrise's `device-diagnosis` (or `wifi-diagnosis` when
+  several dropped together). It fixes what it can without anyone's hands and says what it found.
+- **Show me how**: the steps a person does by hand. A lock, alarm or garage door only ever gets this one.
+
+The answer comes back as a push and in Home Assistant's notifications. Watching and telling cost nothing;
+only a tap spends credits. When the thing answers again, the push is taken back and a short one says so.
+Nothing is pushed between 22:00 and 07:00: what would have been is sent once in the morning.
+
+## Setting up a new house
+
+While a house is being set up, Home Assistant's notifications show **Setting up this house**: the steps and
+what's done (linked, Claude connected, how far the welcome got, the app on a phone, first ideas waiting).
+Console's site shows the same steps. The note changes by itself and goes when the house is set up.
+
+When the relay hands this house its key, Console sets Home Assistant's own outside address (Settings →
+System → Network) to Console's site, if it has none: that is the address the Home Assistant app uses away
+from home and the one links in notifications open. An address the household set themselves is left alone.
+
 ## AI features
 
 Console settings has an **AI features** tab: each thing Console does with AI, what it's for, how expensive
@@ -157,7 +188,7 @@ off means, and its own switch for administrators.
 |---|---|---|
 | Cloud agent in chat, voice and Assist | Low per request, most of a month's credits in total | on |
 | Stronger model for hard requests | High per request, rare | on |
-| Suggested routines | Medium: a short run every hour, a long one a week | off |
+| Suggested routines | Low: a short run in the hours the house heard something new, a long one a week | on |
 | Weekly reply style | Medium, once a week per person | on |
 | Suggestions and quick actions in chat | Free | on |
 
@@ -205,8 +236,10 @@ claude plugin marketplace add quantumquadtrees8523/console-integration
 claude plugin install console@console
 ```
 
-It adds three skills: `console:install` (put Console on a box that has Sunrise), `console:connect`
-(connect Claude to the house through Console's relay) and `console:support-mode`.
+It adds four skills: `console:onboard` (take a prepared box from the USB cable to a running house: Wi-Fi,
+linking, connecting Claude, Sunrise's welcome, the Home Assistant app on a phone; say "set up my Console
+box"), `console:install` (put Console on a box that has Sunrise), `console:connect` (connect Claude to the
+house through Console's relay) and `console:support-mode`.
 
 ## Develop
 
