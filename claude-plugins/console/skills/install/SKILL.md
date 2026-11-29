@@ -80,19 +80,26 @@ Check, all of these:
 
 The house reaches the relay through a hub that dials out; nothing in the house listens to the internet.
 
-- **The owner's own box** already runs the hub as the container `console-hub`. Nothing to do.
-- **A new box** needs the hub container and a claim. The hub's source lives in the private
-  `console-relay` repository, so today only Console's operator can build it for a box:
-  ```
-  docker build -t console-hub <console-relay>/hub/console
-  docker run -d --name console-hub --restart unless-stopped --network host \
-    --env-file ~/console-hub.env -v console-hub:/data -e CONSOLE_DATA=/data console-hub
-  docker logs console-hub        # shows an 8-character claim code
-  ```
-  `~/console-hub.env` (mode 600) holds `HA_URL=http://127.0.0.1:8123` and `HA_TOKEN=` a long-lived
-  Home Assistant token of an administrator; the owner creates the token and types it into the file
-  themselves. Then the owner signs in at https://console-home.fly.dev with Google and enters the claim
-  code under **Claim hub**.
+- **A box that already runs the hub** (`docker ps` lists `console-hub`): nothing to install. If
+  `docker logs console-hub` says it isn't claimed yet, go to the claim below.
+- **A box without it** needs the hub container and a claim. The hub comes as a published image; the
+  box needs only Docker, no copy of any code and no GitHub key.
+  1. `~/console-hub.env` (mode 600) holds `HA_URL=http://127.0.0.1:8123` and `HA_TOKEN=` a long-lived
+     Home Assistant token of an administrator. The person creates the token (their profile page in
+     Home Assistant, Security, Long-lived access tokens) and types it into the file themselves.
+  2. Install it. The same two lines update it later:
+     ```
+     docker run --rm --pull always --entrypoint cat ghcr.io/quantumquadtrees8523/console-hub:latest /app/update.sh > ~/console-hub-update.sh
+     nohup sh ~/console-hub-update.sh > /tmp/hub-update.log 2>&1 &
+     ```
+     `cat /tmp/hub-update.log` ends with the version it runs; `docker logs console-hub` starts with
+     `started <version>`.
+- **The claim.** Until someone claims it, the hub shows an 8-letter code: in Home Assistant's
+  notifications ("Link this house to Console", with a link that fills the code in) and in
+  `docker logs console-hub`. Whoever signs in at https://console-home.fly.dev with Google and enters it
+  under **Claim hub** becomes the household's owner, so the person who will live with the house does
+  this, not whoever prepares the box. Preparing a box for someone else: leave it unclaimed, and
+  `console:onboard` takes them through the claim.
 
 Within a few seconds of the hub connecting, the relay hands the box its cloud-agent key. Check:
 `sensor.console_cloud_agent` becomes `ok`. If it stays `not_linked` after a minute, ask the operator
