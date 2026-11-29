@@ -86,7 +86,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             sidebar_icon="mdi:home-heart",
             module_url=PANEL_JS,
             require_admin=False,
-            config={},
+            config={"words": wording.SETTINGS_PAGE},  # with the page itself, so it has them even when Console doesn't answer
         )
 
     # Music Assistant's own app in the sidebar, for admins, wherever Home Assistant knows a Music Assistant.

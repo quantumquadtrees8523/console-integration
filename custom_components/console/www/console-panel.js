@@ -56,6 +56,8 @@ const STYLE = `
 const PATH_NAMES = { chat: "Chat card", voice: "Voice", assist: "Assist in the app", suggestions: "Suggested routines", style: "Weekly reply style", automations: "Automations and scripts",
   suggestion_taps: "Taps on suggestions and quick actions", claude: "Claude and other agents", support: "While support mode was on" };
 const PATH_NOTES = { suggestion_taps: "they run at home", claude: "on your own Claude plan", support: "Console's operator, or anyone's Claude while it was on" };
+// A note's name in words, for a member: its first line without Markdown's #, else the file's name without .md.
+const noteTitle = (name, text) => (String(text || "").split("\n").find((l) => l.trim()) || "").replace(/^#+\s*/, "").trim() || String(name || "").replace(/\.md$/, "").replace(/[-_/]+/g, " ");
 const credits = (n) => `${n} credit${Number(n) === 1 ? "" : "s"}`;
 const esc = (text) => String(text ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const day = (iso) => (iso ? new Date(iso).toLocaleDateString(undefined, { month: "long", day: "numeric" }) : "");
@@ -80,6 +82,15 @@ class ConsolePanel extends HTMLElement {
   set panel(value) { this._panel = value; }
 
   _ws(message) { return this._hass.callWS(message); }
+  // The page's own words (wording.SETTINGS_PAGE), handed over with the panel, so they're here even when Console doesn't answer.
+  get _w() { return (this._panel && this._panel.config && this._panel.config.words) || {}; }
+  // A refusal Console worded for the person is shown as it is; anything else (Home Assistant's own errors, a dropped
+  // connection) is said in plain words, never as the raw message.
+  _plain(error) {
+    const code = error && error.code;
+    if (["refused", "not_confirmed", "unavailable", "not_found", "busy"].includes(code) && error.message) return String(error.message);
+    return code === "unauthorized" ? this._w.admin_only : this._w.failed;
+  }
 
   async _load() {
     try {
@@ -96,7 +107,7 @@ class ConsolePanel extends HTMLElement {
         try { this._features = await this._ws({ type: "console/features" }); } catch (e) { this._features = null; }
         try { this._sugg = await this._ws({ type: "console/suggestions" }); } catch (e) { this._sugg = null; }
       }
-    } catch (error) { this._status = { error: String(error.message || error) }; }
+    } catch (error) { this._status = { error: true }; }
     this._draw();
   }
 
@@ -109,6 +120,7 @@ class ConsolePanel extends HTMLElement {
   _whereItWent() {
     const got = this._paths;
     if (!got) return "";
+    const member = (this._status && this._status.is_admin) ? {} : (this._w.names_member || {});
     const dark = !!(this._hass.themes && this._hass.themes.darkMode);
     const colors = dark ? ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b"] : ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac"];
     const paid = ["chat", "voice", "assist", "suggestions", "style", "automations"];
@@ -121,7 +133,7 @@ class ConsolePanel extends HTMLElement {
       const shown = slices.filter((r) => r.spend_usd > 0);
       pie = shown.map((r) => {
         const share = r.spend_usd / total;
-        const tip = `${PATH_NAMES[r.path]}: ${credits(r.credits)}, ${Math.round(share * 100)}% (${r.turns} request${r.turns === 1 ? "" : "s"})`;
+        const tip = `${(member.claude && r.path === "claude") ? member.claude : PATH_NAMES[r.path]}: ${credits(r.credits)}, ${Math.round(share * 100)}% (${r.turns} request${r.turns === 1 ? "" : "s"})`;
         if (shown.length === 1) return `<circle cx="80" cy="80" r="72" fill="${r.color}"><title>${esc(tip)}</title></circle>`;
         const end = angle + share * 2 * Math.PI;
         const [x1, y1, x2, y2] = [80 + 72 * Math.cos(angle), 80 + 72 * Math.sin(angle), 80 + 72 * Math.cos(end), 80 + 72 * Math.sin(end)];
@@ -135,7 +147,9 @@ class ConsolePanel extends HTMLElement {
       const swatch = slot >= 0 ? `<span class="sw" style="background:${colors[slot]}"></span>` : `<span class="sw free"></span>`;
       const share = slot >= 0 && total > 0 ? ` · ${Math.round((r.spend_usd / total) * 100)}%` : "";
       const right = slot >= 0 ? `${credits(r.credits)}${share}` : "no credits";
-      return `<tr><td>${swatch}${esc(PATH_NAMES[r.path] || r.path)}<div class="soft">${r.turns} request${r.turns === 1 ? "" : "s"}${PATH_NOTES[r.path] ? ` · ${PATH_NOTES[r.path]}` : ""}</div></td><td>${right}</td></tr>`;
+      const name = (member.claude && r.path === "claude") ? member.claude : PATH_NAMES[r.path] || r.path;
+      const note = r.path === "claude" && member.claude ? "" : r.path === "support" && member.support ? member.support : PATH_NOTES[r.path];
+      return `<tr><td>${swatch}${esc(name)}<div class="soft">${r.turns} request${r.turns === 1 ? "" : "s"}${note ? ` · ${esc(note)}` : ""}</div></td><td>${right}</td></tr>`;
     }).join("");
     return `<section>
         <h2>Where it went</h2>
@@ -148,6 +162,7 @@ class ConsolePanel extends HTMLElement {
 
   _plan(s) {
     const plan = s.plan || {}, usage = s.usage || {};
+    const admin = s.is_admin, w = this._w, them = admin ? {} : (w.names_member || {});
     const percent = Math.min(100, s.percent || 0);
     const kind = s.cloud_agent === "over_limit" ? "stop" : s.cloud_agent === "near_limit" ? "warn" : "";
     const more = plan.next ? `${esc(plan.next.name)} is ${esc(plan.next.price)}. To change plans, contact ${esc(plan.contact)}.` : `To change plans, contact ${esc(plan.contact)}.`;
@@ -163,13 +178,14 @@ class ConsolePanel extends HTMLElement {
       </section>
       ${s.site ? `<section>
         <h2>Console's site</h2>
-        <p class="soft">Where this house is reached from away from home, and where you manage hubs, support mode and sign-in.</p>
-        <div class="row"><a href="${esc(s.site)}/_console/" target="_blank" rel="noopener">Open Console's site</a><a href="${esc(s.site)}/" target="_blank" rel="noopener">Open this house through it</a></div>
+        ${admin ? `<p class="soft">Where this house is reached from away from home, and where you manage hubs, support mode and sign-in.</p>
+        <div class="row"><a href="${esc(s.site)}/_console/" target="_blank" rel="noopener">Open Console's site</a><a href="${esc(s.site)}/" target="_blank" rel="noopener">Open this house through it</a></div>` : `<p class="soft">${esc(w.member_site)}</p>
+        <div class="row"><a href="${esc(s.site)}/" target="_blank" rel="noopener">Open this house through it</a></div>`}
       </section>` : ""}
       <section>
         <h2>Cloud agent</h2>
         <p>${STATE_NAMES[s.cloud_agent] || esc(s.cloud_agent)}</p>
-        <p class="soft">When the cloud agent is paused or out of reach, your house still works: lights, routines and plain commands run at home, and Claude is unaffected.</p>
+        <p class="soft">${admin ? "When the cloud agent is paused or out of reach, your house still works: lights, routines and plain commands run at home, and Claude is unaffected." : esc(w.member_cloud_agent)}</p>
       </section>
       ${this._whereItWent()}
       <section>
@@ -177,9 +193,9 @@ class ConsolePanel extends HTMLElement {
         <p class="soft">${usage.turns || 0} requests · ${usage.ok || 0} done · ${usage.failed || 0} not done</p>
         <table>${this._rows(CATEGORY_NAMES, usage.by_category)}</table>
         <h2 style="margin-top:16px">How they were answered</h2>
-        <table>${this._rows(ROUTE_NAMES, usage.by_route)}</table>
+        <table>${this._rows({ ...ROUTE_NAMES, ...(them.other_agent ? { other_agent: them.other_agent } : {}) }, usage.by_route)}</table>
         <h2 style="margin-top:16px">Who answered</h2>
-        <table>${this._rows(AGENT_NAMES, usage.by_agent)}</table>
+        <table>${this._rows({ ...AGENT_NAMES, ...(them.other_agents ? { other_agents: them.other_agents } : {}) }, usage.by_agent)}</table>
       </section>`;
   }
 
@@ -189,38 +205,39 @@ class ConsolePanel extends HTMLElement {
     const admin = s.is_admin;
     if (this._editing) {
       const e = this._editing;
-      return `<section><h2>${esc(e.name)}</h2>
-        <p class="soft">A note the agents keep about this house. Change it and save, or delete it.</p>
+      return `<section><h2>${esc(admin ? e.name : noteTitle(e.name, e.text))}</h2>
+        <p class="soft">${admin ? "A note the agents keep about this house. Change it and save, or delete it." : esc(this._w.member_note)}</p>
         <textarea id="memtext" ${admin ? "" : "readonly"}>${esc(e.text)}</textarea>
         <div class="row">${admin ? `<button class="act" data-do="mem-save">Save</button><button class="act danger" data-do="mem-delete">Delete this note</button>` : ""}<button class="act" data-do="mem-close">Back</button></div>
         <p class="soft">${esc(this._said)}</p></section>`;
     }
     const memory = k.sunrise
-      ? (k.memory.length ? `<table>${k.memory.map((m) => `<tr><td><a href="#" data-do="mem-open" data-name="${esc(m.name)}">${esc(m.name)}</a><div class="soft">${esc(m.first_line || "")}</div></td><td class="soft">${esc(stamp(m.changed))}</td></tr>`).join("")}</table>` : `<p class="soft">Nothing remembered yet.</p>`)
+      ? (k.memory.length ? `<table>${k.memory.map((m) => `<tr><td><a href="#" data-do="mem-open" data-name="${esc(m.name)}">${esc(admin ? m.name : noteTitle(m.name, m.first_line))}</a>${admin ? `<div class="soft">${esc(m.first_line || "")}</div>` : ""}</td><td class="soft">${esc(stamp(m.changed))}</td></tr>`).join("")}</table>` : `<p class="soft">Nothing remembered yet.</p>`)
       : `<p class="soft">Sunrise isn't installed, so there are no notes.</p>`;
-    const presence = k.presence.length ? `<table>${k.presence.map((p) => `<tr><td>${esc(p.name)}</td><td>${esc(p.state === "home" ? "Home" : p.state === "not_home" ? "Away" : p.state)} · since ${dayTime(p.since)}</td></tr>`).join("")}</table>` : `<p class="soft">Home Assistant isn't tracking anyone's presence.</p>`;
+    const presence = k.presence.length ? `<table>${k.presence.map((p) => `<tr><td>${esc(p.name)}</td><td>${esc(p.where || p.state)} · since ${dayTime(p.since)}</td></tr>`).join("")}</table>` : `<p class="soft">Home Assistant isn't tracking anyone's presence.</p>`;
     const learned = k.learned.length ? `<table>${k.learned.map((l) => `<tr><td>“${esc(l.sentence)}”<div class="soft">${esc(l.names || "")} · learned ${day(l.learned_at)} · used ${l.uses || 0} times</div></td><td>${admin ? `<button class="act" data-do="forget" data-id="${esc(l.id)}">Forget</button>` : ""}</td></tr>`).join("")}</table>` : `<p class="soft">None yet. When you ask for the same thing the same way three times, Console teaches it to Home Assistant so it runs at home.</p>`;
     return `
       <section><h2>Notes the agents keep</h2>
-        <p class="soft">Sunrise's memory: what Console's agent and Claude have written down about this house and what you prefer. Kept on this box only. Open a note to read, change or delete it.</p>${memory}</section>
+        <p class="soft">${admin ? "Sunrise's memory: what Console's agent and Claude have written down about this house and what you prefer. Kept on this box only. Open a note to read, change or delete it." : esc(this._w.member_notes)}</p>${memory}</section>
       <section><h2>Who's home</h2>
-        <p class="soft">What Home Assistant thinks right now. To change who is tracked, or how: Settings → People.</p>${presence}
-        <div class="row"><a href="/config/person">Open People</a></div></section>
+        <p class="soft">What Home Assistant thinks right now.${admin ? " To change who is tracked, or how: Settings → People." : ""}</p>${presence}
+        ${admin ? `<div class="row"><a href="/config/person">Open People</a></div>` : ""}</section>
       <section><h2>What you've asked</h2>
         <p class="soft">What you and Console say in the chat card is kept on this box as chats, each with the work behind Console's replies (where a request went, its thinking, the tools it used), so a chat is still there when you open it again. It never leaves the box, and each person signed in to Home Assistant has their own. Yours hold <b>${k.my_chat_messages}</b> message${k.my_chat_messages === 1 ? "" : "s"} (your newest 200 chats are kept). To delete one chat, use Delete under its first comment in the chat card.</p>
         <div class="row"><button class="act danger" data-do="chat-clear" ${k.my_chat_messages ? "" : "disabled"}>Delete my chat history</button></div>
-        <p class="soft" style="margin-top:12px">Home Assistant itself also holds the last few voice requests in memory for its own debug view, until it restarts. Right now it holds <b>${k.assist_runs}</b>.</p>
-        ${admin ? `<div class="row"><button class="act" data-do="assist-clear" ${k.assist_runs ? "" : "disabled"}>Clear them now</button></div>` : ""}</section>
+        ${admin ? `<p class="soft" style="margin-top:12px">Home Assistant itself also holds the last few voice requests in memory for its own debug view, until it restarts. Right now it holds <b>${k.assist_runs}</b>.</p>
+        <div class="row"><button class="act" data-do="assist-clear" ${k.assist_runs ? "" : "disabled"}>Clear them now</button></div>` : ""}</section>
       <section><h2>Learned sentences</h2>
         <p class="soft">Phrasings this household says often, taught to Home Assistant's own agent so they run at home without the cloud.</p>${learned}</section>
-      <section><h2>What is sent out</h2>
+      <section><h2>What is sent out</h2>${admin ? `
         <p class="soft">Once in a while Console sends these things to Console's relay, and nothing else: no messages, no device names, no rooms, no times of day.</p>
         <p class="soft"><b>1. This month's totals for this house.</b> This is exactly what is sent (<code>spend_usd</code> is in dollars: 0.12 there is 12 credits):</p>
         <pre>${esc(JSON.stringify(k.usage, null, 2))}</pre>
         <p class="soft"><b>2. What kind of thing each request was</b>, as a label from a fixed list, such as <code>lights.on_off</code> or <code>automations.create</code>. Console works the label out from what was done, not from your words. The relay adds these counts to one total for all houses together and does not keep them for this house. These are the counts on this box waiting to be sent:</p>
         <pre>${esc(JSON.stringify(k.topics || {}, null, 2))}</pre>
         ${this._metricsHtml(s)}
-        <p class="soft">To erase these counts along with everything else Console keeps, use General → Erase Console and Sunrise data.</p></section>
+        <p class="soft">To erase these counts along with everything else Console keeps, use General → Erase Console and Sunrise data.</p>` : `
+        <p class="soft">${esc(this._w.member_sent_out)}</p>`}</section>
       <p class="soft">${esc(this._said)}</p>`;
   }
 
@@ -247,20 +264,20 @@ class ConsolePanel extends HTMLElement {
     const sw = (s.words || {}).switches || {};
     return `
       <section><h2>Home dashboard</h2>
-        <p class="soft">Console builds the Home dashboard from your house: the chat, then lights, speakers and the rest of what you've exposed to Assist. It keeps it up to date until you edit it by hand.</p>
+        <p class="soft">${admin ? "Console builds the Home dashboard from your house: the chat, then lights, speakers and the rest of what you've exposed to Assist. It keeps it up to date until you edit it by hand." : esc(this._w.member_home)}</p>
         <div class="row"><a href="${esc((s.dashboard || {}).url || "/console-home")}">Open Home</a>${admin ? `<button class="act" data-do="rebuild">Rebuild it from the house</button>` : ""}</div>
         <p class="soft">${esc(this._said)}</p></section>
       <section><h2>Off switches</h2>
-        <p class="soft">These two switch everything off at once. To switch off one use of AI and keep the rest, see the AI features tab.</p>
+        ${admin ? `<p class="soft">These two switch everything off at once. To switch off one use of AI and keep the rest, see the AI features tab.</p>` : ""}
         <p><b>Cloud access: ${s.switches.cloud ? "on" : "off"}</b></p>
-        <p class="soft">Off: this house is off Console's relay. Nothing reaches it from outside: no opening it away from home, no Claude through the connector, no access for Console's operator. And Console sends nothing out: its cloud agent is off, no key is renewed, no usage totals are reported. Plain commands still work. <b>It can only be turned back on from inside the house</b>, on your home network. It is not a firewall: other things on this box that use the internet by themselves (Home Assistant Cloud, a music service, HACS) carry on.</p>
+        ${admin ? `<p class="soft">Off: this house is off Console's relay. Nothing reaches it from outside: no opening it away from home, no Claude through the connector, no access for Console's operator. And Console sends nothing out: its cloud agent is off, no key is renewed, no usage totals are reported. Plain commands still work. <b>It can only be turned back on from inside the house</b>, on your home network. It is not a firewall: other things on this box that use the internet by themselves (Home Assistant Cloud, a music service, HACS) carry on.</p>` : ""}
         ${admin ? `<div class="row"><button class="act ${s.switches.cloud ? "danger" : ""}" data-do="switch" data-entity="switch.console_cloud_access" data-on="${s.switches.cloud ? "0" : "1"}">${s.switches.cloud ? "Turn cloud access off" : "Turn cloud access on"}</button></div>` : ""}
         <p style="margin-top:14px"><b>AI in this house: ${s.switches.ai ? "on" : "off"}</b></p>
-        <p class="soft">Off: no AI agent can read or change anything in this house through its tools. That means Console's cloud agent, Claude through the connector, and any other AI set up in Home Assistant. Only Home Assistant's own sentence matching answers, so plain commands still work. Two limits: an add-on that reloads is covered again within 15 seconds, and something holding a Home Assistant password or token of its own is not stopped by this switch.</p>
+        ${admin ? `<p class="soft">Off: no AI agent can read or change anything in this house through its tools. That means Console's cloud agent, Claude through the connector, and any other AI set up in Home Assistant. Only Home Assistant's own sentence matching answers, so plain commands still work. Two limits: an add-on that reloads is covered again within 15 seconds, and something holding a Home Assistant password or token of its own is not stopped by this switch.</p>` : ""}
         ${admin ? `<div class="row"><button class="act ${s.switches.ai ? "danger" : ""}" data-do="switch" data-entity="switch.console_ai" data-on="${s.switches.ai ? "0" : "1"}">${s.switches.ai ? "Turn all AI off" : "Turn AI back on"}</button></div>` : ""}
         <p class="soft">${esc(admin ? sw.where : sw.admin_only)}</p>
       </section>
-      <section><h2>Connect Claude</h2>
+      ${admin ? `<section><h2>Connect Claude</h2>
         <p class="soft">Claude can work on this house with the same tools as the chat, plus the things the chat can't do (a browser, the router's pages, a shell). ${s.site ? `In a terminal, add this house to Claude Code:` : "This house isn't linked to Console's site yet."}</p>
         ${s.site ? `<pre>claude mcp add --transport http --scope user console ${esc(s.site)}/api/mcp/sunrise</pre>
         <p class="soft">Then, inside Claude Code, type <code>/mcp</code>, pick <b>console</b> and choose <b>Authenticate</b>. A browser opens: sign in with Google if it asks, then with your Home Assistant username and password. (Newer versions of Claude Code can also do this step from the terminal: <code>claude mcp login console</code>.)</p>
@@ -282,15 +299,15 @@ class ConsolePanel extends HTMLElement {
         <p class="soft">${esc(this._updateSaid || "")}</p>
         <p style="margin-top:14px"><b>Updates from Console's site: ${s.switches.updates ? "on" : "off"}</b></p>
         <p class="soft">On: Console's operator can do the same from Console's site, so this house gets fixes without anyone here pressing anything. Each update is listed under Support mode below. Off: only someone here can update.</p>
-        ${admin ? `<div class="row"><button class="act" data-do="switch" data-entity="switch.console_updates" data-on="${s.switches.updates ? "0" : "1"}">${s.switches.updates ? "Turn updates from Console's site off" : "Turn updates from Console's site on"}</button></div>` : ""}
-      </section>
+        <div class="row"><button class="act" data-do="switch" data-entity="switch.console_updates" data-on="${s.switches.updates ? "0" : "1"}">${s.switches.updates ? "Turn updates from Console's site off" : "Turn updates from Console's site on"}</button></div>
+      </section>` : ""}
       <section><h2>Support mode</h2>
-        <p class="soft">Off unless you turn it on. While it's on, Console's operator can open this house through Console's site and see what's in it, including the chat history kept on this box, to help you. It turns itself off after 7 days, and everything the operator opens is listed here.</p>
+        <p class="soft">${admin ? "Off unless you turn it on. While it's on, Console's operator can open this house through Console's site and see what's in it, including the chat history kept on this box, to help you. It turns itself off after 7 days, and everything the operator opens is listed here." : esc(this._w.member_support)}</p>
         <p><b>${s.support.on ? `On until ${dayTime(s.support.until)}` : "Off"}</b></p>
         ${admin ? `<div class="row"><button class="act" data-do="support" data-on="${s.support.on ? "0" : "1"}">${s.support.on ? "Turn support mode off" : "Turn support mode on"}</button></div>` : ""}
         ${(s.support.log || []).length ? `<table>${s.support.log.slice().reverse().map((l) => `<tr><td>${esc(l.what)}</td><td class="soft">${dayTime(l.at)}</td></tr>`).join("")}</table>` : `<p class="soft">Nothing has been done in support mode.</p>`}
       </section>
-      ${s.unlinked ? `<section><h2>Connect this house to Console again</h2>
+      ${s.unlinked && admin ? `<section><h2>Connect this house to Console again</h2>
         <p class="soft">This house's Console data was erased here, and it has been refusing Console's relay since. Connecting again lets the relay hand it a cloud-agent key the next time it checks in (within two hours, or sooner if Console's operator asks).</p>
         ${admin ? `<div class="row"><button class="act" data-do="relink">Connect again</button></div>` : ""}</section>` : ""}
       ${admin ? `<section><h2>Erase Console and Sunrise data</h2>
@@ -300,7 +317,7 @@ class ConsolePanel extends HTMLElement {
       <section><h2>Factory reset Home Assistant</h2>
         <p class="soft">Erases everything in Home Assistant on this box: every device, room, dashboard, automation, user and setting, and all of Console's and Sunrise's data. Home Assistant restarts as a new install and asks you to create an account. Only the installed add-on integrations (so Console and Sunrise can be set up again) and the backups folder are kept. <b>This can't be undone.</b> To go ahead, type <b>factory reset</b>.</p>
         <div class="row"><input type="text" id="wipe-factory" placeholder="factory reset" autocomplete="off" style="max-width:220px"><button class="act danger" data-do="wipe" data-level="factory">Factory reset Home Assistant</button></div>
-      </section>` : `<section><p class="soft">Erasing data and factory reset are for Home Assistant administrators.</p></section>`}
+      </section>` : ""}
       <p class="soft">${esc(this._wipeSaid || "")}</p>`;
   }
 
@@ -364,20 +381,26 @@ class ConsolePanel extends HTMLElement {
     const s = this._status;
     if (!s) return;
     const root = this.shadowRoot;
-    if (s.error) { root.innerHTML = `<style>${STYLE}</style><header>${TITLE}</header><main><section><h2>Console didn't answer</h2><p class="soft">${esc(s.error)}</p></section></main>`; return; }
+    const header = `<header><span id="menu"></span><span>${TITLE}</span><span id="bug" style="margin-left:auto"></span></header>`;
+    if (s.error) { root.innerHTML = `<style>${STYLE}</style>${header}<main><section><h2>${esc(this._w.didnt_answer_title)}</h2><p class="soft">${esc(this._w.didnt_answer)}</p></section></main>`; this._chrome(root); return; }
     const body = this._tab === "plan" ? this._plan(s) : this._tab === "knows" ? this._knowsTab(s) : this._tab === "features" ? this._featuresTab(s) : this._settings(s);
     root.innerHTML = `<style>${STYLE}</style>
-      <header><span id="menu"></span><span>${TITLE}</span><span id="bug" style="margin-left:auto"></span></header>
+      ${header}
       <nav>${TABS.map(([key, name]) => `<button data-tab="${key}" class="${key === this._tab ? "on" : ""}">${name}</button>`).join("")}</nav>
       <main>${s.support && s.support.on ? `<div class="note on">Support mode is on until ${dayTime(s.support.until)}. Console's operator can open this house.</div>` : ""}${body}
         <p class="soft" style="text-align:center">Console ${esc(s.version)}${s.sunrise ? " · with Sunrise" : " · Sunrise isn't installed"}</p>
       </main>`;
-    const menu = document.createElement("ha-menu-button");   // opens the sidebar on phones and narrow windows
+    this._chrome(root);
+    root.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => { this._tab = b.dataset.tab; this._said = ""; this._editing = null; this._code = null; this._load(); }));
+    root.querySelectorAll("[data-do]").forEach((el) => el.addEventListener("click", (event) => { event.preventDefault(); this._do(el.dataset.do, el.dataset); }));
+  }
+
+  // The header's menu button (opens the sidebar on phones and narrow windows) and the bug button, on every view.
+  _chrome(root) {
+    const menu = document.createElement("ha-menu-button");
     menu.hass = this._hass; menu.narrow = this._narrow;
     root.getElementById("menu").appendChild(menu);
     REPORT.then((report) => { const slot = root.getElementById("bug"); if (slot && !slot.firstChild) slot.appendChild(report.bugButton(() => this._hass, () => `settings_${this._tab === "settings" ? "general" : this._tab}`)); }).catch(() => {});
-    root.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => { this._tab = b.dataset.tab; this._said = ""; this._editing = null; this._code = null; this._load(); }));
-    root.querySelectorAll("[data-do]").forEach((el) => el.addEventListener("click", (event) => { event.preventDefault(); this._do(el.dataset.do, el.dataset); }));
   }
 
   async _do(what, at) {
@@ -430,7 +453,7 @@ class ConsolePanel extends HTMLElement {
         this._wipeSaid = at.level === "factory" ? "Home Assistant is restarting as a new install. This page will stop answering." : "Erased. Console and Sunrise have started again with nothing remembered, and this house is no longer connected to Console.";
         if (r.restarting) return this._draw();
       }
-    } catch (error) { if (what.startsWith("code-") || what === "backup-now") this._backupSaid = String(error.message || error); else if (what === "wipe" || what === "relink") this._wipeSaid = String(error.message || error); else if (what.startsWith("sugg-")) this._suggSaid = String(error.message || error); else this._said = String(error.message || error); }
+    } catch (error) { const said = this._plain(error); if (what.startsWith("code-") || what === "backup-now") this._backupSaid = said; else if (what === "wipe" || what === "relink") this._wipeSaid = said; else if (what.startsWith("sugg-")) this._suggSaid = said; else this._said = said; }
     await this._load();
   }
 }
