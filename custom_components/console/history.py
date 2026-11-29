@@ -52,10 +52,13 @@ class ChatHistory:
     def __init__(self, hass: HomeAssistant) -> None:
         self._store: Store[dict[str, Any]] = Store(hass, 1, "console_chat", private=True)
         self.people: dict[str, list[dict[str, Any]]] = {}  # user id -> threads, oldest first
+        self.welcomed: set[str] = set()  # the people the chat card has offered the welcome to (CON-61)
 
     async def async_load(self) -> None:
-        stored = (await self._store.async_load() or {}).get("people", {})
+        kept_all = await self._store.async_load() or {}
+        stored = kept_all.get("people", {})
         self.people = {user_id: self._threads(kept) for user_id, kept in stored.items()}
+        self.welcomed = set(kept_all.get("welcomed") or [])
 
     @staticmethod
     def _threads(kept: Any) -> list[dict[str, Any]]:
@@ -68,7 +71,12 @@ class ChatHistory:
         return [{"id": new_id(), "title": EARLIER, "made": kept[0].get("at"), "at": kept[-1].get("at"), "messages": kept[-KEEP:]}]
 
     def _save(self) -> None:
-        self._store.async_delay_save(lambda: {"people": self.people}, 3)
+        self._store.async_delay_save(lambda: {"people": self.people, "welcomed": sorted(self.welcomed)}, 3)
+
+    def welcome(self, user_id: str) -> None:
+        """The chat card offered this person the welcome: it won't open with the offer for them again."""
+        self.welcomed.add(user_id)
+        self._save()
 
     # --- threads ----------------------------------------------------------------------------------
 
@@ -178,5 +186,6 @@ class ChatHistory:
     async def async_erase(self) -> int:
         gone = self.total()
         self.people = {}
+        self.welcomed = set()
         await self._store.async_remove()
         return gone

@@ -312,24 +312,27 @@ class ConsoleChatCard extends HTMLElement {
   _drawHello() {
     if (!this._hello.isConnected) return;
     this._hello.replaceChildren();
+    // What to open with comes from the box, for this person (CON-61): the welcome only for an administrator once the
+    // cloud agent works, once each; otherwise a hello (a member's own). The words are wording.WELCOME_CARD.
     const welcome = this._welcome || {};
-    if (welcome.available && !welcome.offered && !welcome.done) {
-      const offer = el("div", "msg", "Welcome. I'm Console, this home's agent. Want me to show you around? I'll learn your rooms and devices, add anything that's waiting, and set up one routine with you. It takes a few minutes and you can stop any time.");
+    const w = welcome.words || {};
+    if (welcome.offer) {
+      const offer = el("div", "msg", w.offer || "");
       offer.style.cssText = "background: var(--secondary-background-color); color: var(--primary-text-color); margin-bottom: 10px;";
       this._hello.appendChild(offer);
-    } else {
-      this._hello.appendChild(el("div", "", "Ask for anything in your home: “turn off the kitchen lights”, “play jazz in the kitchen”, “add a dashboard for the kids' room”. Or tap a suggestion below."));
+    } else if (w.hello) {
+      this._hello.appendChild(el("div", "", w.hello));
     }
-    if (!(welcome.available && !welcome.done)) return;
+    if (!(welcome.offer || welcome.resume)) return;
     const chips = el("div", "chips");
     chips.style.marginTop = "10px";
-    const offers = [[welcome.state === "started" ? "Pick up the welcome" : "Show me around", "Show me around."]];
-    if (!welcome.offered) offers.push(["Not now", null]);
+    const offers = [[welcome.state === "started" ? w.pick_up : w.show_me_around, w.ask]];
+    if (welcome.offer) offers.push([w.not_now, null]);
     for (const [label, text] of offers) {
       const chip = el("button", "chip", label);
       chip.type = "button";
       chip.addEventListener("click", () => {
-        if (!welcome.offered) { welcome.offered = true; this._ws({ type: "console/onboarding/offered" }).catch(() => {}); }
+        if (welcome.offer) { welcome.offer = false; welcome.resume = true; this._ws({ type: "console/onboarding/offered" }).catch(() => {}); }
         if (text) this._send(text); else this._drawHello();
       });
       chips.appendChild(chip);

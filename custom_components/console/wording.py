@@ -144,6 +144,28 @@ def handoff(args: dict[str, Any]) -> str:
     )
 
 
+# The chat card's opening (CON-61): the welcome is offered to an administrator once the cloud agent works; a
+# member gets a hello of their own (the welcome's steps need an administrator).
+WELCOME_CARD = {
+    "offer": (
+        "Welcome. I'm Console, this home's agent. Want me to show you around? I'll learn your rooms and devices, add "
+        "anything that's waiting, and set up one routine with you. It takes a few minutes and you can stop any time."
+    ),
+    "hello": (
+        "Ask for anything in your home: “turn off the kitchen lights”, “play jazz in the kitchen”, “add a dashboard "
+        "for the kids' room”. Or tap a suggestion below."
+    ),
+    "hello_member": (
+        "Hi, I'm Console, this home's assistant. Ask me for anything in the house: “turn off the kitchen lights”, "
+        "“is the back door locked?”, “play jazz in the kitchen”. Or tap a suggestion below."
+    ),
+    "show_me_around": "Show me around",
+    "pick_up": "Pick up the welcome",
+    "not_now": "Not now",
+    "ask": "Show me around.",
+}
+
+
 # --- suggestions and quick actions (suggestions.py) -------------------------------------------------
 
 SUGGESTIONS_ON_TITLE = "Suggested routines are on"

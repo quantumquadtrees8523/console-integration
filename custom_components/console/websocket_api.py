@@ -78,16 +78,15 @@ async def ws_status(hass: HomeAssistant, connection: websocket_api.ActiveConnect
     data = hass.data[DOMAIN]
     answer = status(hass, data) | {"is_admin": connection.user.is_admin}
     answer["onboarding"] = await knows.onboarding(hass, data)
+    answer["onboarding"] |= knows.welcome_for(data, connection.user, answer["onboarding"])  # this person's (CON-61)
     connection.send_result(msg["id"], answer)
 
 
 @websocket_api.websocket_command({vol.Required("type"): "console/onboarding/offered"})
 @callback
 def ws_onboarding_offered(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
-    """The chat card has offered the welcome once: it won't open with the offer again."""
-    data = hass.data[DOMAIN]
-    data.data["onboarding"]["offered"] = True
-    data.changed()
+    """The chat card has offered this person the welcome: it won't open with the offer for them again."""
+    hass.data[DOMAIN].history.welcome(connection.user.id)
     connection.send_result(msg["id"], {"ok": True})
 
 
