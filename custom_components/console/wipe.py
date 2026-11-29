@@ -2,11 +2,14 @@
 
 1. Erase Console and Sunrise data: Console's store (the inference key, the plan, this month's counts,
    learned sentences, support mode, suggested routines: the ones still waiting are removed from the automations), everyone's chat history and Sunrise's data folder (its memory, its history, edited skills).
-   The house's link to Console's relay is cut: the relay is refused until someone connects it again.
-   Home Assistant itself, its devices, dashboards and automations are untouched.
+   The relay's handovers are refused until someone presses Connect again (no cloud-agent key, no usage
+   details, no reports), but the house can still be opened through Console's site: the hub's tunnel is the
+   hub's, not Console's. Home Assistant itself, its devices, dashboards and automations are untouched.
 2. Factory reset Home Assistant: everything in Home Assistant's configuration folder except the
    installed custom integrations and the backups folder. Home Assistant restarts as a new install.
-   It can't be undone (a backup in the backups folder can be restored by hand afterwards).
+   It can't be undone (a backup in the backups folder can be restored by hand afterwards). Its users and
+   tokens go too, the hub's included, so the site can't reach the house until it is set up again at home;
+   the page says so before anyone types the words (wording.WIPE_PAGE, CON-69).
 """
 
 from __future__ import annotations
