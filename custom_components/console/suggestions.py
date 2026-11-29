@@ -435,6 +435,19 @@ class Suggestions:
                       "auto_taps": AUTO_TAPS},
         }
 
+    def renamed(self, renamed: dict[str, str]) -> None:
+        """Entity ids that were renamed (dashboard.Follower, CON-65): a suggestion or quick action made at home keeps
+        its taps and its place under its thing's new id."""
+        moved = False
+        for table in (self.state["home"], self.state["rest"]):
+            for key in list(table):
+                what, _, rest = key.partition(":")
+                if rest in renamed:
+                    table[f"{what}:{renamed[rest]}"] = table.pop(key)
+                    moved = True
+        if moved:
+            self.data.changed()
+
     def _count(self, what: str) -> None:
         if what != "tapped":  # a tap is counted with how it went (tap, below)
             metrics.event(self.data, what)

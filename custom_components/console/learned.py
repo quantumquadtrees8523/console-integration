@@ -69,6 +69,18 @@ class Learned:
         except Exception:  # noqa: BLE001 (a sentence the matcher can't parse is skipped, not fatal)
             _LOGGER.warning("Console: a learned sentence couldn't be registered and was skipped")
 
+    def renamed(self, renamed: dict[str, str]) -> None:
+        """Entity ids that were renamed (dashboard.Follower, CON-65): a learned sentence goes on switching the same
+        things under their new ids."""
+        moved = False
+        for item in self.items:
+            ids = [renamed.get(eid, eid) for eid in item.get("entity_ids") or []]
+            if ids != item.get("entity_ids"):
+                item["entity_ids"] = ids
+                moved = True
+        if moved:
+            self.data.changed()
+
     async def _run(self, item: dict[str, Any], context: Context | None) -> str:
         domain, _, service = item["action"].partition(".")
         await self.hass.services.async_call(

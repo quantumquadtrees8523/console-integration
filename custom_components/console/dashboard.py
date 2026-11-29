@@ -15,10 +15,12 @@ import secrets
 from typing import Any
 
 from homeassistant.components import frontend
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.helpers.debounce import Debouncer
 from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er
 from homeassistant.util import dt as dt_util
 
+FOLLOW_S = 5  # how long the house is let settle after a rename or a new device before the dashboard follows it
 URL_PATH = "console-home"
 TITLE = "Home"
 ICON = "mdi:home-heart"
@@ -241,6 +243,110 @@ async def ensure(hass: HomeAssistant, data, *, force: bool = False, make_default
         kept["default_set"] = True
     data.changed()
     return {"ok": True, "did": did, "url": f"/{URL_PATH}", "sections": len(config["views"][0]["sections"])}
+
+
+def _swap(node: Any, renamed: dict[str, str]) -> tuple[Any, int]:
+    """The same config with every string that is exactly a renamed entity id swapped for its new id."""
+    if isinstance(node, str):
+        return (renamed[node], 1) if node in renamed else (node, 0)
+    if isinstance(node, list):
+        done = [_swap(item, renamed) for item in node]
+        return [item for item, _ in done], sum(n for _, n in done)
+    if isinstance(node, dict):
+        done = {key: _swap(value, renamed) for key, value in node.items()}
+        return {key: value for key, (value, _) in done.items()}, sum(n for _, n in done.values())
+    return node, 0
+
+
+def settle(renamed: dict[str, str]) -> dict[str, str]:
+    """Renames as old id -> the id it ends up with (a -> b, then b -> c, is a -> c and b -> c)."""
+    final = {}
+    for old in renamed:
+        new, seen = renamed[old], {old}
+        while new in renamed and new not in seen:
+            seen.add(new)
+            new = renamed[new]
+        if new != old:
+            final[old] = new
+    return final
+
+
+async def rename(hass: HomeAssistant, data, renamed: dict[str, str]) -> int:
+    """Rewrite renamed entity ids in place in the dashboards Console looks after (CON-65): the Home dashboard
+    when it has been edited by hand (an untouched one is simply rebuilt), and the ones made through the `dashboard`
+    tool. Returns how many ids were rewritten."""
+    from homeassistant.components.lovelace.const import LOVELACE_DATA  # noqa: PLC0415
+
+    lovelace = hass.data.get(LOVELACE_DATA)
+    if lovelace is None or not renamed:
+        return 0
+    kept = data.data.get("dashboard") or {}
+    paths = [*(data.data.get("made") or {})]
+    if URL_PATH in lovelace.dashboards:
+        paths.append(URL_PATH)
+    swapped = 0
+    for path in paths:
+        board = lovelace.dashboards.get(path)
+        if board is None or getattr(board, "mode", "storage") != "storage":
+            continue
+        current = await _load(board)
+        if current is None or (path == URL_PATH and digest(current) == kept.get("written")):
+            continue  # nothing there, or the untouched Home dashboard: ensure() builds it again from the house
+        config, count = _swap(current, renamed)
+        if count:
+            await board.async_save(config)
+            swapped += count
+    if swapped:
+        data.changed()
+    return swapped
+
+
+class Follower:
+    """Keeps Console's dashboards in step with the house (CON-65). After a rename, a new or removed thing, or a
+    change to what's exposed to Assist, and once the house has settled for FOLLOW_S: renamed ids are rewritten in
+    place (in a hand-edited Home dashboard, the dashboards Console made, the quick actions and learned sentences),
+    then the Home dashboard is built again if nobody has edited it by hand."""
+
+    def __init__(self, hass: HomeAssistant, data) -> None:
+        self.hass = hass
+        self.data = data
+        self.renamed: dict[str, str] = {}
+        self._debouncer = Debouncer(hass, _LOGGER, cooldown=FOLLOW_S, immediate=False, function=self._follow)
+
+    @callback
+    def start(self):
+        from homeassistant.components.homeassistant.exposed_entities import async_listen_entity_updates  # noqa: PLC0415
+
+        stops = [
+            self.hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, self._registry),
+            async_listen_entity_updates(self.hass, "conversation", self._debouncer.async_schedule_call),
+        ]
+
+        @callback
+        def stop() -> None:
+            for unsubscribe in stops:
+                unsubscribe()
+            self._debouncer.async_cancel()
+
+        return stop
+
+    @callback
+    def _registry(self, event: Event) -> None:
+        if event.data.get("action") == "update" and (old := event.data.get("old_entity_id")):
+            self.renamed[old] = event.data["entity_id"]
+        self._debouncer.async_schedule_call()
+
+    async def _follow(self) -> None:
+        renamed, self.renamed = settle(self.renamed), {}
+        try:
+            if renamed:
+                await rename(self.hass, self.data, renamed)
+                for part in (getattr(self.data, "suggestions", None), getattr(self.data, "learned", None)):
+                    if part is not None:
+                        part.renamed(renamed)
+            await ensure(self.hass, self.data, make_default=False)
+        except Exception:  # noqa: BLE001 (a dashboard that can't follow mustn't stop Console)
+            _LOGGER.exception("Console: the Home dashboard couldn't follow a change in the house")
 
 
 async def remove(hass: HomeAssistant, data) -> None:
