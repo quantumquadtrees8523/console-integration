@@ -104,7 +104,7 @@ async def test_what_the_chat_cannot_do_is_handed_to_claude_code(hass, console, m
     model.call_tool("console_handoff", {
         "asked": "Fix the Wi-Fi channel on my router",
         "why": "it needs the router's own settings page",
-        "found": "Kitchen Ceiling 1 drops off 2.4 GHz every few hours; token eyJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJhYmMifQ.abcdefghijklmnop was in the log",
+        "found": "The hallway light drops off 2.4 GHz every few hours; token eyJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJhYmMifQ.abcdefghijklmnop was in the log",
         "next": "Open the router's page, sign in with me, and move 2.4 GHz to channel 1, 6 or 11.",
     })
     _, events = await chat(hass, hass_ws_client, "can you change my router's wifi channel")
