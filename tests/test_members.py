@@ -60,7 +60,10 @@ async def lamp(hass):
 
 
 async def kelsey(hass):
+    if not [u for u in await hass.auth.async_get_users() if not u.system_generated]:
+        await hass.auth.async_create_user("Chris", group_ids=["system-admin"])  # the first person made is the owner
     user = await hass.auth.async_create_user("Kelsey Moore", group_ids=["system-users"])
+    assert not user.is_admin
     refresh = await hass.auth.async_create_refresh_token(user, "https://example.com/")
     return user, hass.auth.async_create_access_token(refresh)
 
@@ -131,3 +134,22 @@ async def test_the_weekly_style_run_writes_each_persons_own_note(hass, console, 
     assert (await console.style.run())["people"] == 2
     assert "compare with reply-style.md and" in asked[hass_owner_user.id]
     assert "compare with reply-style-kelsey.md and" in asked[user.id]
+
+
+async def test_a_members_tap_on_a_suggested_routine_is_refused_in_plain_words(hass, console, monkeypatch):
+    """Trying a suggested routine changes the setup, which stays an administrator's: the chat never offers one to a
+    member, and a tap that arrives anyway is told so plainly, without asking Sunrise."""
+    from custom_components.console import suggestions, wording
+
+    from .test_suggestions import CONFIG, _sunrise as fake_sunrise
+
+    fake = fake_sunrise(hass, monkeypatch)
+    fake.handle({"op": "suggest", "config": CONFIG}, None)
+    await console.suggestions.reconcile()
+    sid = console.suggestions.state["items"][0]["id"]
+    user, _ = await kelsey(hass)
+    assert all(c["id"] != sid for c in (await console.suggestions.listing(admin=False))["suggested"])
+    calls = len(fake.calls)
+    with pytest.raises(suggestions.Refused, match=wording.SUGGESTION_ADMIN_ONLY):
+        await console.suggestions.tap(sid, user.id)
+    assert len(fake.calls) == calls and fake.rows[sid]["on"] is False
