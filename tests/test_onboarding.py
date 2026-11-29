@@ -19,18 +19,63 @@ class _Store:
         return self.files
 
 
-async def test_a_new_house_is_offered_the_welcome_once(hass, console, hass_ws_client, monkeypatch):
+async def status(hass, hass_ws_client, token=None) -> dict:
+    ws = await hass_ws_client(hass, token) if token else await hass_ws_client(hass)
+    await ws.send_json({"id": 1, "type": "console/status"})
+    return (await ws.receive_json())["result"]["onboarding"], ws
+
+
+async def test_an_administrator_is_offered_the_welcome_once_the_cloud_agent_works(hass, console, hass_ws_client, monkeypatch):
+    """CON-61: never under a "not connected" banner, where Show me around could only fail."""
+    from custom_components.console import wording
+
     store = _Store()
     monkeypatch.setattr(knows, "sunrise_store", lambda hass: store)
-    ws = await hass_ws_client(hass)
-    await ws.send_json({"id": 1, "type": "console/status"})
-    first = (await ws.receive_json())["result"]["onboarding"]
-    assert first == {"available": True, "offered": False, "state": "new", "progress": "", "done": False}
+    first, _ = await status(hass, hass_ws_client)
+    assert first["available"] is True and first["state"] == "new" and first["done"] is False
+    assert first["offer"] is False and first["resume"] is False  # not linked yet: no offer
+    assert first["words"]["hello"] == wording.WELCOME_CARD["hello"]
 
+    link(console)
+    now, ws = await status(hass, hass_ws_client)
+    assert now["offer"] is True and now["offered"] is False and now["words"]["offer"] == wording.WELCOME_CARD["offer"]
     await ws.send_json({"id": 2, "type": "console/onboarding/offered"})
     assert (await ws.receive_json())["success"] is True
     await ws.send_json({"id": 3, "type": "console/status"})
-    assert (await ws.receive_json())["result"]["onboarding"]["offered"] is True
+    after = (await ws.receive_json())["result"]["onboarding"]
+    assert after["offer"] is False and after["offered"] is True and after["resume"] is True  # Show me around stays
+
+
+async def test_the_offer_is_per_person_and_a_member_gets_a_hello_of_their_own(hass, console, hass_ws_client, hass_admin_user, monkeypatch):
+    from custom_components.console import wording
+
+    monkeypatch.setattr(knows, "sunrise_store", lambda hass: _Store())
+    link(console)
+    kelsey = await hass.auth.async_create_user("Kelsey", group_ids=["system-users"])
+    token = hass.auth.async_create_access_token(await hass.auth.async_create_refresh_token(kelsey, "https://example.com/"))
+    member, ws = await status(hass, hass_ws_client, token)
+    assert member["offer"] is False and member["resume"] is False
+    assert member["words"]["hello"] == wording.WELCOME_CARD["hello_member"] and "dashboard" not in member["words"]["hello"]
+
+    # Kelsey's "Not now" (or anything she taps) doesn't use up Chris's offer.
+    await ws.send_json({"id": 2, "type": "console/onboarding/offered"})
+    assert (await ws.receive_json())["success"] is True
+    chris, _ = await status(hass, hass_ws_client)
+    assert chris["offer"] is True
+    assert console.history.welcomed == {kelsey.id}
+
+    # The flag is on the box with the chat history, and goes with it when the data is erased.
+    await console.history.async_erase()
+    assert console.history.welcomed == set()
+
+
+async def test_with_the_cloud_agent_switched_off_there_is_no_offer(hass, console, hass_ws_client, monkeypatch):
+    from custom_components.console import features
+
+    monkeypatch.setattr(knows, "sunrise_store", lambda hass: _Store())
+    link(console)
+    features.set_on(console, features.AGENT, False)
+    assert (await status(hass, hass_ws_client))[0]["offer"] is False
 
 
 async def test_progress_is_read_from_sunrises_own_note(hass, console, monkeypatch):

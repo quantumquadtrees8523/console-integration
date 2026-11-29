@@ -14,6 +14,7 @@ from typing import Any
 
 from homeassistant.core import HomeAssistant
 
+from . import wording
 from .state import ConsoleData
 
 AUTHOR = "user"
@@ -93,6 +94,22 @@ async def memory_delete(hass: HomeAssistant, name: str) -> None:
     if store is None:
         raise ValueError("Sunrise isn't installed, so there's no memory to change.")
     await hass.async_add_executor_job(lambda: store.memory_delete(name, author=AUTHOR, reason=REASON))
+
+
+def welcome_for(data: ConsoleData, user, onboarding: dict[str, Any]) -> dict[str, Any]:
+    """What the chat card offers this person (CON-61). The welcome's steps (adding devices, naming things, a
+    routine) need an administrator and the cloud agent, so it is offered to an administrator once the cloud agent
+    works, once per person; a member gets a short hello of their own."""
+    admin = bool(user and user.is_admin)
+    ready = data.cloud_state() in ("ok", "near_limit") and data.feature("agent")
+    offered = bool(user and user.id in data.history.welcomed)
+    open_to = onboarding["available"] and admin and ready and not onboarding["done"]
+    return {
+        "offered": offered,
+        "offer": open_to and not offered,  # open with the welcome, and Show me around / Not now
+        "resume": open_to and offered,  # a Show me around (or Pick up the welcome) chip under the hello
+        "words": wording.WELCOME_CARD | {"hello": wording.WELCOME_CARD["hello" if admin else "hello_member"]},
+    }
 
 
 async def onboarding(hass: HomeAssistant, data: ConsoleData) -> dict[str, Any]:
