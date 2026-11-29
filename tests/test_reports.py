@@ -11,6 +11,7 @@ import json
 from homeassistant.core import Context
 
 from custom_components.console import conversation, features, metrics, reports, wording
+from custom_components.console.const import VERSION
 
 from .conftest import link
 from .test_chat import chat
@@ -60,7 +61,7 @@ async def test_a_complaint_without_a_yes_sends_nothing(hass, console, model, lig
     assert draft["title"] == "Complaint: It turned off the kitchen, I meant the hallway."
     text = draft["text"]
     for part in ("It turned off the kitchen, I meant the hallway.", "make it dark for Priya's surprise party", "The kitchen light is off.",
-                 "Home Assistant action TurnOff", "`light.kitchen` (Kitchen light): on", "Console 0.16.0", "Route: flash"):
+                 "Home Assistant action TurnOff", "`light.kitchen` (Kitchen light): on", f"Console {VERSION}", "Route: flash"):
         assert part in text, part
     tool = [m for m in model.calls[-1]["messages"] if m["role"] == "tool"][-1]
     assert json.loads(tool["content"])["data"]["sent"] is False
