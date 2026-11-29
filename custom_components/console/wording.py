@@ -9,6 +9,27 @@ from typing import Any
 
 PANEL_TITLE = "Console settings"  # the page in Home Assistant's sidebar
 
+# The Home dashboard's cards (dashboard.py writes these into their config; www/console.js draws them).
+HOME_LIGHTS = "Lights"
+HOME_SPEAKERS = "Music and speakers"
+HOME_CLIMATE = "Climate"
+HOME_THINGS = "Doors, shades and switches"
+NO_ROOM = "No room yet"
+OFF_SWITCHES_TITLE = "Off switches"
+# What each off switch means right now, in a sentence, under its name.
+OFF_SWITCHES = {
+    "switch.console_cloud_access": {
+        "name": "Cloud access",
+        "on": "This house can be opened from Console's site, and Console's cloud agent can answer.",
+        "off": "Cut off from Console's relay. Plain commands still work. It can only be turned back on from inside the house.",
+    },
+    "switch.console_ai": {
+        "name": "AI in this house",
+        "on": "Console, Claude and other agents can read and change things here.",
+        "off": "No AI agent can read or change anything here. Plain commands still work.",
+    },
+}
+
 
 def _more(plan: dict[str, Any]) -> str:
     contact = plan.get("contact") or "Surya"

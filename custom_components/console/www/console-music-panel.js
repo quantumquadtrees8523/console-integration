@@ -12,7 +12,9 @@ function heldToken(raw) {
   }
 }
 
-const STYLE = `
+import { PAGE, PAGE_AFTER, follow } from "./console-hearth.js";
+
+const STYLE = PAGE + `
   :host { display: flex; flex-direction: column; height: 100vh; background: var(--primary-background-color); color: var(--primary-text-color); font-family: var(--paper-font-body1_-_font-family, Roboto, sans-serif); }
   header { display: flex; align-items: center; height: 56px; padding: 0 12px; gap: 12px; flex: none; background: var(--app-header-background-color, var(--primary-color)); color: var(--app-header-text-color, #fff); font-size: 20px; }
   header button { background: none; border: 0; color: inherit; cursor: pointer; padding: 8px; display: none; }
@@ -24,7 +26,7 @@ const STYLE = `
   .center { margin: 48px auto; max-width: 520px; padding: 0 24px; line-height: 22px; }
   button.act { font: inherit; font-size: 14px; padding: 7px 14px; border-radius: 18px; border: 1px solid var(--divider-color); background: none; color: var(--primary-color); cursor: pointer; }
   button.act[disabled] { opacity: .5; cursor: default; }
-`;
+` + PAGE_AFTER;
 
 class ConsoleMusicPanel extends HTMLElement {
   constructor() {
@@ -40,6 +42,7 @@ class ConsoleMusicPanel extends HTMLElement {
 
   set hass(hass) {
     this._hass = hass;
+    follow(this, hass);
     if (!this._started) { this._started = true; this._open(); }
   }
 

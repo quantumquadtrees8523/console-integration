@@ -337,10 +337,10 @@ async def test_the_card_is_also_a_dashboard_resource_for_the_phone_apps(hass, co
     from custom_components.console import dashboard
 
     urls = [item["url"] for item in hass.data[LOVELACE_DATA].resources.async_items()]
-    assert len(urls) == 1 and urls[0].startswith("/console_static/console-chat-card.js?v=")
+    assert len(urls) == 2 and urls[0].startswith("/console_static/console-chat-card.js?v=") and urls[1].startswith("/console_static/console.js?v=")
     assert await dashboard.ensure_resource(hass, urls[0]) == "unchanged"
     assert await dashboard.ensure_resource(hass, "/console_static/console-chat-card.js?v=9.9.9") == "updated"
-    assert len(hass.data[LOVELACE_DATA].resources.async_items()) == 1
+    assert len(hass.data[LOVELACE_DATA].resources.async_items()) == 2
 
 
 def test_usage_is_counted_in_credits_one_cent_each():

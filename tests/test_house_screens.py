@@ -27,12 +27,17 @@ async def test_the_home_dashboard_is_built_from_the_house_and_made_the_default(h
     done = await dashboard.ensure(hass, console)
     assert done["ok"] and done["did"] in ("created", "rebuilt") and done["url"] == "/console-home"
     config = await hass.data[LOVELACE_DATA].dashboards["console-home"].async_load(False)
-    sections = config["views"][0]["sections"]
-    assert sections[0]["cards"][1]["type"] == "custom:console-chat-card"
-    assert [c["entity"] for c in sections[0]["cards"][2:]] == ["switch.console_cloud_access", "switch.console_ai"]
-    assert [s["cards"][0]["heading"] for s in sections] == ["Console", "Lights", "Music and speakers"]
-    tiles = [c["entity"] for s in sections for c in s["cards"] if c["type"] == "tile"]
-    assert "light.desk" in tiles and "light.kitchen" in tiles and "light.hidden" not in tiles
+    view = config["views"][0]
+    assert view["theme"] == "Console"
+    cards = {c["type"].removeprefix("custom:console-").removesuffix("-card"): c for s in view["sections"] for c in s["cards"]}
+    assert list(cards) == ["greeting", "chat", "off-switches", "lights", "speakers"]  # no card for what the house doesn't have
+    assert [s["entity"] for s in cards["off-switches"]["switches"]] == ["switch.console_cloud_access", "switch.console_ai"]
+    assert all(s["name"] and s["on"] and s["off"] for s in cards["off-switches"]["switches"])
+    shown = [e for room in cards["lights"]["rooms"] for e in room["entities"]]
+    assert "light.desk" in shown and "light.kitchen" in shown and "light.hidden" not in shown
+    assert cards["greeting"]["lights"] == sorted(shown)
+    assert cards["speakers"]["rooms"] == [{"name": "No room yet", "entities": ["media_player.kitchen"]}]
+    assert dashboard.check(hass, config)["ok"]  # every card it names has its dashboard resource
     system = await frontend.async_system_store(hass)
     assert system.data["core"]["default_panel"] == "console-home"
     assert dashboard.build(hass) == dashboard.build(hass)  # the same house gives the same dashboard
@@ -170,3 +175,54 @@ async def test_another_agents_tool_calls_are_counted_as_its_turns(hass, console)
     assert month["by_category"]["status"] == 1 and month["by_category"]["troubleshooting"] == 1
     assert month["ok"] == 1 and month["failed"] == 1
     assert console.others.scan(now + 700) == 0
+
+
+async def test_the_home_dashboard_groups_by_room_and_gives_each_kind_its_card(hass, console):
+    from homeassistant.helpers import area_registry as ar, entity_registry as er
+
+    office = ar.async_get(hass).async_create("Office")
+    registry = er.async_get(hass)
+    for domain, name in (("light", "lamp"), ("lock", "front"), ("cover", "shade"), ("climate", "hall"), ("scene", "movie")):
+        entry = registry.async_get_or_create(domain, "test", name, suggested_object_id=name)
+        if domain == "light":
+            registry.async_update_entity(entry.entity_id, area_id=office.id)
+        hass.states.async_set(entry.entity_id, "on", {"friendly_name": name.title()})
+        async_expose_entity(hass, "conversation", entry.entity_id, True)
+    hass.states.async_set("person.sam", "home", {"friendly_name": "Sam"})
+    hass.states.async_set("weather.home", "cloudy", {"temperature": 53})
+    view = dashboard.build(hass)["views"][0]
+    cards = {c["type"].removeprefix("custom:console-").removesuffix("-card"): c for s in view["sections"] for c in s["cards"]}
+    assert list(cards) == ["greeting", "scenes", "chat", "off-switches", "lights", "climate", "things"]
+    assert {"name": "Office", "entities": ["light.lamp"]} in cards["lights"]["rooms"]
+    assert cards["lights"]["rooms"][-1]["name"] == "No room yet"
+    assert cards["greeting"]["people"] == ["person.sam"] and cards["greeting"]["weather"] == "weather.home" and cards["greeting"]["locks"] == ["lock.front"]
+    assert cards["things"]["entities"][:2] == ["lock.front", "cover.shade"] and cards["climate"]["entities"] == ["climate.hall"]
+    assert cards["scenes"]["entities"] == ["scene.movie"]
+
+
+async def test_consoles_theme_is_there_and_comes_back_after_a_reload(hass, console):
+    from homeassistant.components.frontend import DATA_THEMES
+    from homeassistant.const import EVENT_THEMES_UPDATED
+
+    from custom_components.console import theme
+
+    assert set(hass.data[DATA_THEMES][theme.NAME]["modes"]) == {"light", "dark"}
+    frontend.THEME_SCHEMA(hass.data[DATA_THEMES][theme.NAME])  # Home Assistant's own check of a theme
+    hass.data[DATA_THEMES] = {}  # what a reload of themes from YAML does
+    hass.bus.async_fire(EVENT_THEMES_UPDATED)
+    await hass.async_block_till_done()
+    assert theme.NAME in hass.data[DATA_THEMES]
+
+
+async def test_the_home_cards_and_their_fonts_are_served_from_the_box(hass, console, hass_client):
+    client = await hass_client()
+    urls = dashboard._resource_urls(hass)
+    assert any(u.startswith("/console_static/console.js?v=") for u in urls) and any("console-chat-card.js" in u for u in urls)
+    cards = await (await client.get("/console_static/console.js")).text()
+    for tag in ("greeting", "scenes", "lights", "speakers", "climate", "things", "off-switches"):
+        assert f'register("console-{tag}-card"' in cards
+    look = await (await client.get("/console_static/console-hearth.js")).text()
+    assert "http://" not in look and "https://" not in look  # nothing is fetched from anywhere else
+    for font in ("fraunces-latin-opsz-normal", "fraunces-latin-opsz-italic", "figtree-latin-wght-normal"):
+        assert f"fonts/{font}.woff2" in look
+        assert (await client.get(f"/console_static/fonts/{font}.woff2")).status == 200

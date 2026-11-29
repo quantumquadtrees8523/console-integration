@@ -8,6 +8,9 @@ Console is the opinionated way to run a home on [Home Assistant](https://www.hom
   household's cloud agent with Sunrise's tools.
 - **A chat card** for your dashboards (`custom:console-chat-card`): one feed of your chats, each a thread you
   can reply in, with the work behind Console's replies; three suggestions to tap; and quick actions for the ones you keep using.
+- **Home, in Console's own look**: a dashboard built from your house in Console's cards (the greeting and
+  weather, scenes, lights by room, music and speakers, climate, doors/shades/switches, the two off
+  switches), with a `Console` theme behind them. See "The Home dashboard's cards" below.
 - **Console settings** in the sidebar: your plan, this month's usage, exactly what is sent out, and a
   switch for each AI feature with what it tends to cost.
 - **Music Assistant** in the sidebar, for admins, when Home Assistant has a Music Assistant: its own app
@@ -61,6 +64,35 @@ under it (when, **Reply**).
 - A turn runs on the box whoever is watching. If the card reloads, the phone sleeps or the connection
   drops, the reply still lands in its chat, and a card that opens the feed meanwhile picks the turn up as
   it happens. One message is always one turn: nothing is sent again when the connection comes back.
+
+## The Home dashboard's cards
+
+Console builds **Home** (`/console-home`) from the things you've exposed to Assist, the same way every
+time, and keeps it up to date until someone edits it by hand (**Rebuild it from the house** in Console
+settings puts it back). It is an ordinary Home Assistant dashboard made of ordinary custom cards, so
+Home Assistant's own editor, sidebar and apps all work with it:
+
+| Card | Shows |
+|---|---|
+| `custom:console-greeting-card` | The day, a greeting, one line about the house (who's home, lights on, doors), the weather and five days ahead |
+| `custom:console-scenes-card` | Your scenes and scripts, one tap each |
+| `custom:console-chat-card` | The chat (below) |
+| `custom:console-off-switches-card` | Cloud access and AI in this house, each with a sentence saying what it means right now |
+| `custom:console-lights-card` | Lights by room: on and off, brightness, colour or white, **All off** |
+| `custom:console-speakers-card` | Speakers by room: what's playing, play and pause, next and previous, volume |
+| `custom:console-climate-card` | Each thermostat: the target, warmer and cooler, its modes |
+| `custom:console-things-card` | Locks, shades, switches, fans. Unlocking a lock, or opening a garage door or gate, asks first |
+
+- Every card takes its things from its config (`rooms: [{name, entities}]` or `entities: [...]`), so they
+  can be added to any dashboard from Home Assistant's card picker. A kind of thing the house doesn't have
+  gets no card on Home.
+- Something Home Assistant can't reach says **Can't reach** and can't be pressed. Something named in a
+  card that isn't in the house says so instead of leaving a gap.
+- The look has a day and an evening version and follows Home Assistant's light and dark mode. The
+  `Console` theme is used by Home's own view only; pick it in your Home Assistant profile to give the
+  rest of Home Assistant the same colours.
+- The two typefaces (Fraunces and Figtree, both under the SIL Open Font License) are served from the box.
+  Nothing is loaded from the internet.
 
 ## Suggestions and quick actions
 

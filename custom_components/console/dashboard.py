@@ -1,6 +1,6 @@
 """Console's Home dashboard: built from the house itself, the same way every time.
 
-One view of sections: the chat card with Console's two off switches under it, then lights (on/off first, room by room), then speakers, then
+One view of sections in Console's own cards: the greeting, the chat card with Console's two off switches under it, then lights (room by room), then speakers, then
 everything else the owner exposed to Assist. Nothing is guessed and no model is involved: the same
 house gives the same dashboard. A dashboard the household has edited by hand is left alone unless they
 ask for it to be rebuilt.
@@ -18,6 +18,8 @@ from homeassistant.components import frontend
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er
 from homeassistant.util import dt as dt_util
+
+from . import theme, wording
 
 URL_PATH = "console-home"
 TITLE = "Home"
@@ -66,7 +68,8 @@ def _tile(entity_id: str, domain: str) -> dict[str, Any]:
 
 
 def _group_sections(hass: HomeAssistant, entity_ids: list[str], by_room: bool) -> list[dict[str, Any]]:
-    """Sections of tiles for these things: lights first, then speakers, climate and the rest."""
+    """Sections of stock tiles for these things: lights first, then speakers, climate and the rest. A
+    dashboard made for a few rooms (`make`) is built this way."""
     sections = []
     for title, icon, domains in GROUPS:
         found = [
@@ -92,21 +95,67 @@ def _exposed_things(hass: HomeAssistant) -> list[str]:
     return [s.entity_id for s in hass.states.async_all(domains) if s.entity_id not in OWN and _exposed(hass, s.entity_id)]
 
 
+FULL = {"columns": "full"}  # a card as wide as its section
+
+
+def _sorted(hass: HomeAssistant, entity_ids: list[str]) -> list[str]:
+    return sorted(entity_ids, key=lambda eid: ((hass.states.get(eid).name if hass.states.get(eid) else eid).lower(), eid))
+
+
+def _by_room(hass: HomeAssistant, entity_ids: list[str]) -> list[dict[str, Any]]:
+    """These things as rooms, in the rooms' alphabetical order, the ones with no room last."""
+    found: dict[str, list[str]] = {}
+    for eid in _sorted(hass, entity_ids):
+        found.setdefault(_area_name(hass, eid) or "~", []).append(eid)
+    return [{"name": wording.NO_ROOM if area == "~" else area, "entities": found[area]} for area in sorted(found)]
+
+
 def build(hass: HomeAssistant) -> dict[str, Any]:
-    """The Home dashboard's config for this house right now."""
+    """The Home dashboard's config for this house right now, in Console's own cards (www/console.js):
+    the greeting and the scenes across the top, the chat and the two off switches, the lights and
+    speakers room by room, then climate and the doors, shades and switches. A kind of thing this house
+    doesn't have gets no card."""
+    things = _exposed_things(hass)
+
+    def of(*domains: str) -> list[str]:
+        return [eid for eid in things if eid.partition(".")[0] in domains]
+
+    people = sorted(s.entity_id for s in hass.states.async_all("person"))
+    weather = sorted(s.entity_id for s in hass.states.async_all("weather"))
+    greeting: dict[str, Any] = {"type": "custom:console-greeting-card", "people": people, "lights": sorted(of("light")), "locks": sorted(of("lock")), "grid_options": FULL}
+    if weather:
+        greeting["weather"] = weather[0]
+    top = [greeting]
+    if scenes := _sorted(hass, of("scene", "script")):
+        top.append({"type": "custom:console-scenes-card", "entities": scenes, "grid_options": FULL})
     sections: list[dict[str, Any]] = [
+        {"type": "grid", "column_span": 3, "cards": top},
         {
             "type": "grid",
             "cards": [
-                {"type": "heading", "heading": "Console", "heading_style": "title", "icon": ICON},
                 {"type": "custom:console-chat-card", "title": "", "grid_options": {"columns": "full", "rows": 9}},
-                {"type": "tile", "entity": "switch.console_cloud_access", "name": "Cloud access"},
-                {"type": "tile", "entity": "switch.console_ai", "name": "AI in this house"},
+                {
+                    "type": "custom:console-off-switches-card",
+                    "title": wording.OFF_SWITCHES_TITLE,
+                    "switches": [{"entity": entity, **words} for entity, words in wording.OFF_SWITCHES.items()],
+                    "grid_options": FULL,
+                },
             ],
-        }
+        },
     ]
-    sections += _group_sections(hass, _exposed_things(hass), by_room=True)
-    return {"views": [{"type": "sections", "title": TITLE, "path": "home", "icon": ICON, "max_columns": 3, "sections": sections}]}
+    main: list[dict[str, Any]] = []
+    if lights := of("light"):
+        main.append({"type": "custom:console-lights-card", "title": wording.HOME_LIGHTS, "rooms": _by_room(hass, lights), "grid_options": FULL})
+    if speakers := of("media_player"):
+        main.append({"type": "custom:console-speakers-card", "title": wording.HOME_SPEAKERS, "rooms": _by_room(hass, speakers), "grid_options": FULL})
+    if main:
+        sections.append({"type": "grid", "column_span": 2, "cards": main})
+    if climate := _sorted(hass, of("climate")):
+        sections.append({"type": "grid", "cards": [{"type": "custom:console-climate-card", "title": wording.HOME_CLIMATE, "entities": climate, "grid_options": FULL}]})
+    if rest := [eid for domain in ("lock", "cover", "switch", "input_boolean", "fan", "humidifier") for eid in _sorted(hass, of(domain))]:
+        sections.append({"type": "grid", "cards": [{"type": "custom:console-things-card", "title": wording.HOME_THINGS, "entities": rest, "grid_options": FULL}]})
+    view = {"type": "sections", "title": TITLE, "path": "home", "icon": ICON, "theme": theme.NAME, "max_columns": 3, "dense_section_placement": True, "sections": sections}
+    return {"views": [view]}
 
 
 class Refused(ValueError):
