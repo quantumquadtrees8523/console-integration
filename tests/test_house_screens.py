@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 import time
 
 from pytest_homeassistant_custom_component.common import async_mock_service
@@ -29,7 +30,7 @@ async def test_the_home_dashboard_is_built_from_the_house_and_made_the_default(h
     config = await hass.data[LOVELACE_DATA].dashboards["console-home"].async_load(False)
     sections = config["views"][0]["sections"]
     assert sections[0]["cards"][1]["type"] == "custom:console-chat-card"
-    assert [c["entity"] for c in sections[0]["cards"][2:]] == ["switch.console_cloud_access", "switch.console_ai"]
+    assert len(sections[0]["cards"]) == 2  # no house-wide off switch under everyone's chat (CON-54)
     assert [s["cards"][0]["heading"] for s in sections] == ["Console", "Lights", "Music and speakers"]
     tiles = [c["entity"] for s in sections for c in s["cards"] if c["type"] == "tile"]
     assert "light.desk" in tiles and "light.kitchen" in tiles and "light.hidden" not in tiles
@@ -170,3 +171,40 @@ async def test_another_agents_tool_calls_are_counted_as_its_turns(hass, console)
     assert month["by_category"]["status"] == 1 and month["by_category"]["troubleshooting"] == 1
     assert month["ok"] == 1 and month["failed"] == 1
     assert console.others.scan(now + 700) == 0
+
+
+# --- what a member sees in Console settings (CON-58) --------------------------------------------------
+
+
+async def test_settings_get_their_words_with_the_page_even_when_console_doesnt_answer(hass, console):
+    panel = hass.data[frontend.DATA_PANELS]["console"]
+    assert panel.config["words"] == wording.SETTINGS_PAGE
+    page = (Path(dashboard.__file__).parent / "www" / "console-panel.js").read_text()
+    # No raw error reaches the page: Home Assistant's own messages become plain words; Console's own refusals stay.
+    assert "String(error.message || error)" not in page and "esc(s.error)" not in page
+    assert "this._w.didnt_answer" in page and "this._plain(error)" in page and "this._w.failed" in page
+
+
+async def test_a_member_is_shown_the_short_version_of_settings(hass, console):
+    page = (Path(dashboard.__file__).parent / "www" / "console-panel.js").read_text()
+    general = page[page.index("  _settings(s) {"):page.index("  // AI features: each use")]
+    knows = page[page.index("  _knowsTab(s) {"):page.index("  _settings(s) {")]
+    # Builder sections are inside an administrator's branch: Connect Claude through the updates, the wipes.
+    builder = general[general.index("${admin ? `<section><h2>Connect Claude</h2>"):general.index("<section><h2>Support mode</h2>")]
+    for part in ("claude mcp add", "Copies go to", "switch.console_updates", "Update now"):
+        assert part in builder, part
+    assert "${admin ? `<section><h2>Erase Console and Sunrise data</h2>" in general
+    assert "${s.unlinked && admin ? " in general
+    # What's sent out: the exact bytes and the JSON for administrators; a member reads it in words.
+    sent = knows[knows.index("<h2>What is sent out</h2>"):]
+    assert sent.index("${admin ? `") < sent.index("JSON.stringify(k.usage") < sent.index("this._w.member_sent_out")
+    assert "${esc(p.where || p.state)}" in knows and "noteTitle(" in knows
+
+
+async def test_presence_is_said_in_words(hass, console, hass_ws_client):
+    for entity_id, state in (("person.chris", "home"), ("person.kelsey", "not_home"), ("person.guest", "unknown"), ("person.sam", "Work")):
+        hass.states.async_set(entity_id, state, {"friendly_name": entity_id.split(".")[1].title()})
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": "console/knows"})
+    where = {p["entity_id"]: p["where"] for p in (await client.receive_json())["result"]["presence"]}
+    assert where == {"person.chris": "Home", "person.kelsey": "Away", "person.guest": "Not known", "person.sam": "Work"}

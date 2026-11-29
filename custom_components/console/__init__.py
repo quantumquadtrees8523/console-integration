@@ -9,12 +9,15 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
+import probatio as vol
+
 from homeassistant.components import frontend, panel_custom
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, Platform
 from homeassistant.core import CoreState, HomeAssistant, ServiceCall
-from homeassistant.helpers import llm
+from homeassistant.helpers import config_validation as cv, llm
+from homeassistant.helpers.service import async_register_admin_service
 
 from . import dashboard, music_app, relay_api, reports, tools, websocket_api, wording
 from .const import DOMAIN, PANEL_URL, STATIC_URL, VERSION
@@ -83,7 +86,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             sidebar_icon="mdi:home-heart",
             module_url=PANEL_JS,
             require_admin=False,
-            config={},
+            config={"words": wording.SETTINGS_PAGE},  # with the page itself, so it has them even when Console doesn't answer
         )
 
     # Music Assistant's own app in the sidebar, for admins, wherever Home Assistant knows a Music Assistant.
@@ -125,13 +128,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     async def rebuild(call: ServiceCall) -> None:
         await dashboard.ensure(hass, data, force=bool(call.data.get("force", True)))
 
-    hass.services.async_register(DOMAIN, "rebuild_dashboard", rebuild)
+    # Both change the whole household (the Home dashboard; a run that spends credits): administrators only (CON-54).
+    async_register_admin_service(hass, DOMAIN, "rebuild_dashboard", rebuild, vol.Schema({vol.Optional("force", default=True): cv.boolean}))
 
     async def suggest_routines(call: ServiceCall) -> None:
         """The house asks Console to look for routines now (suggestions.py): what it heard, or the whole house."""
         await data.suggestions.run(heard=bool(call.data.get("heard", True)))
 
-    hass.services.async_register(DOMAIN, "suggest_routines", suggest_routines)
+    async_register_admin_service(hass, DOMAIN, "suggest_routines", suggest_routines, vol.Schema({vol.Optional("heard", default=True): cv.boolean}))
     return True
 
 

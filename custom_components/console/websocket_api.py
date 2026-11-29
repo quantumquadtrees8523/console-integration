@@ -77,7 +77,7 @@ def async_setup(hass: HomeAssistant) -> None:
 @websocket_api.async_response
 async def ws_status(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     data = hass.data[DOMAIN]
-    answer = status(hass, data) | {"is_admin": connection.user.is_admin}
+    answer = status(hass, data) | {"is_admin": connection.user.is_admin, "words": {"switches": wording.SWITCHES_PAGE}}
     answer["onboarding"] = await knows.onboarding(hass, data)
     connection.send_result(msg["id"], answer)
 

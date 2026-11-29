@@ -14,6 +14,7 @@ from typing import Any
 
 from homeassistant.core import HomeAssistant
 
+from . import wording
 from .state import ConsoleData
 
 AUTHOR = "user"
@@ -57,6 +58,7 @@ async def everything(hass: HomeAssistant, data: ConsoleData) -> dict[str, Any]:
             "entity_id": state.entity_id,
             "name": state.name,
             "state": state.state,
+            "where": wording.presence_name(state.state),
             "since": state.last_changed.isoformat(),
         }
         for state in hass.states.async_all("person")

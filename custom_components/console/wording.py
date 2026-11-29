@@ -147,6 +147,64 @@ AGENT_OFF_REPLY = (
     "I couldn't do that one: Console's cloud agent is switched off under AI features, so I can only do plain "
     "commands like \u201cturn off the kitchen lights\u201d."
 )
+SWITCH_ADMIN_ONLY = "Only a Home Assistant administrator can change Console's switches for this house."
+SWITCHES_PAGE = {  # Console settings → General → Off switches (CON-54)
+    "admin_only": "Only a Home Assistant administrator can turn these on or off.",
+    "where": (
+        "Both are also switches in Home Assistant, for an administrator's automations. Assist and voice "
+        "speakers can't change them."
+    ),
+}
+# Console settings: the words the page needs even when Console doesn't answer (they reach it with the panel
+# itself), and the short version a member sees (CON-58). A member isn't shown builder tooling: no terminal
+# commands, entity ids, raw errors or the exact bytes that are sent.
+SETTINGS_PAGE = {
+    "didnt_answer_title": "Console didn't answer",
+    "didnt_answer": (
+        "Console settings couldn't load just now. Try again in a minute. If it keeps happening, tap the bug "
+        "button at the top to tell Surya."
+    ),
+    "failed": "That didn't work, and nothing changed. Try again in a moment.",
+    "admin_only": "Only a Home Assistant administrator can do that.",
+    "member_home": "The Home dashboard has the chat, then the house's lights, speakers and everything else.",
+    "member_site": "Open this house from away from home through Console's site.",
+    "member_cloud_agent": (
+        "When the cloud agent is paused or out of reach, your house still works: lights, routines and plain "
+        "commands run at home."
+    ),
+    "member_sent_out": (
+        "Once in a while Console sends Console's relay this house's totals for the month (how many requests, how "
+        "they were answered, the credits used) and a count of what kind of thing each request was, from a fixed "
+        "list. Never messages, device names, rooms, people or times of day. A Home Assistant administrator can "
+        "see exactly what is sent, on this page."
+    ),
+    "member_note": "A note the agents keep about this house.",
+    "member_notes": "What Console's agent has written down about this house and what you prefer. Kept on this box only.",
+    "member_support": (
+        "While support mode is on, Console's operator can open this house through Console's site to help, including "
+        "the chat history kept on this box. A Home Assistant administrator turns it on, and it turns itself off "
+        "after 7 days. Everything the operator opens is listed here."
+    ),
+    "names_member": {  # where the Plan tab names Claude, a member reads this instead
+        "other_agent": "Another AI agent",
+        "other_agents": "Other AI agents",
+        "claude": "Other AI agents",
+        "support": "Console's operator, or another AI agent while it was on",
+    },
+}
+PRESENCE = {"home": "Home", "not_home": "Away"}
+PRESENCE_UNKNOWN = "Not known"
+
+
+def presence_name(state: str) -> str:
+    """Where Home Assistant thinks a person is, in words: home, away, a zone's own name, or not known."""
+    if state in PRESENCE:
+        return PRESENCE[state]
+    if state in ("unknown", "unavailable", ""):
+        return PRESENCE_UNKNOWN
+    return state  # a zone the household named (Work, School)
+
+
 AI_OFF_TOOLS = "AI is turned off for this house, in Console settings in Home Assistant. No AI agent can use its tools until someone there turns it back on."
 
 
