@@ -9,6 +9,9 @@ from typing import Any
 
 PANEL_TITLE = "Console settings"  # the page in Home Assistant's sidebar
 
+# Where the cloud agent's requests go (CON-77): said wherever the chat, its features or what is kept are described.
+PROVIDER = "OpenRouter, an AI provider, which passes it to DeepSeek's models"
+
 
 def _more(plan: dict[str, Any]) -> str:
     contact = plan.get("contact") or "Surya"
@@ -268,6 +271,20 @@ TAP_STEP = ("Ran at home", "A tap on a suggestion: no AI, no internet.")
 CHAT_BUSY = "Console is still answering in this chat. Wait for it to finish, or start a new chat."
 
 
+# Console settings → What the house knows about you → What you've asked (CON-77): true about where a chat goes.
+CHAT_KEPT = (
+    "What you and Console say in the chat card is kept on this box as chats, each with the work behind Console's "
+    "replies (where a request went, its thinking, the tools it used), so a chat is still there when you open it again. "
+    "Each person signed in to Home Assistant has their own. When the cloud agent answers, that request goes from this "
+    "box to OpenRouter, an AI provider, which passes it to DeepSeek's models, with this chat's recent messages. It "
+    "doesn't go through Console's relay."
+)
+CHAT_WHERE = (
+    "When the cloud agent answers, what you ask and this chat's recent messages go to OpenRouter, an AI provider, and "
+    "DeepSeek's models. The chats themselves are kept on this box."
+)
+
+
 # The chat card's opening (CON-61): the welcome is offered to an administrator once the cloud agent works; a
 # member gets a hello of their own (the welcome's steps need an administrator).
 WELCOME_CARD = {
@@ -283,6 +300,7 @@ WELCOME_CARD = {
         "Hi, I'm Console, this home's assistant. Ask me for anything in the house: “turn off the kitchen lights”, "
         "“is the back door locked?”, “play jazz in the kitchen”. Or tap a suggestion below."
     ),
+    "where": CHAT_WHERE,  # said under the opening, before a person's first chat (CON-77)
     "show_me_around": "Show me around",
     "pick_up": "Pick up the welcome",
     "not_now": "Not now",
@@ -313,6 +331,11 @@ FEATURES = {
             "Off: only plain commands are answered. Anything else gets a reply saying the cloud agent is switched "
             "off. Claude through the connector isn't affected."
         ),
+        "sent": (
+            f"Each request it answers goes from this box to {PROVIDER}: what was asked, this chat's recent "
+            "messages, the things you've exposed to Assist with their state, and what its tools found. It doesn't "
+            "go through Console's relay."
+        ),
     },
     "pro": {
         "name": "Stronger model for hard requests",
@@ -328,6 +351,7 @@ FEATURES = {
             "Off: the first model handles everything by itself. A request it can't finish ends with a plain "
             "“I didn't finish that” instead of being tried again."
         ),
+        "sent": f"The same as the cloud agent's: the request goes from this box to {PROVIDER} (its stronger model).",
     },
     "suggestions": {
         "name": "Suggested routines",
@@ -342,6 +366,10 @@ FEATURES = {
             "Off: the chat still has its suggestions, made at home for free. Only the routines the cloud agent "
             "writes stop arriving."
         ),
+        "sent": (
+            f"Each run goes from this box to {PROVIDER}: the things you've exposed to Assist with their state, and "
+            "how the house was used (what was switched, and when). No chat."
+        ),
     },
     "style": {
         "name": "Weekly reply style",
@@ -354,6 +382,7 @@ FEATURES = {
             "own messages."
         ),
         "off": "Off: the note it already has is still followed. It just isn't updated.",
+        "sent": f"Each person's run goes from this box to {PROVIDER} with up to 200 of that person's own chat messages.",
     },
     "reports": {
         "name": "Complaints and feature requests to Surya",
@@ -365,6 +394,10 @@ FEATURES = {
         ),
         "cost": "Low: a short reply or two in the chat, like any other request.",
         "off": "Off: the agent doesn't offer to write anything up, and nothing can be sent from the chat.",
+        "sent": (
+            "Writing it up is a cloud-agent request like any other. The report itself goes only when you tap Send: "
+            "Console's relay files exactly what you were shown for Surya, and keeps nothing."
+        ),
     },
     "chips": {
         "name": "Suggestions and quick actions in chat",
@@ -374,6 +407,7 @@ FEATURES = {
         ),
         "cost": "Free. They're made at home with no AI, and a tap runs at home.",
         "off": "Off: the chat shows no suggestions and no quick actions. Nothing is forgotten; they're back when this is on.",
+        "sent": "Nothing: they're made and run on this box.",
     },
 }
 

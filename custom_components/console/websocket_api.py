@@ -96,6 +96,7 @@ async def ws_knows(hass: HomeAssistant, connection: websocket_api.ActiveConnecti
     """What the house knows about the people in it."""
     answer = await knows.everything(hass, hass.data[DOMAIN])
     answer["my_chat_messages"] = hass.data[DOMAIN].history.count(connection.user.id)
+    answer["chat_kept"] = wording.CHAT_KEPT  # where a chat is kept, and where the cloud agent's requests go (CON-77)
     connection.send_result(msg["id"], answer)
 
 

@@ -323,6 +323,7 @@ class ConsoleChatCard extends HTMLElement {
     } else if (w.hello) {
       this._hello.appendChild(el("div", "", w.hello));
     }
+    if (w.where) { const where = el("div", "", w.where); where.style.cssText = "margin-top: 8px; font-size: 12.5px; opacity: .8;"; this._hello.appendChild(where); }   // CON-77
     if (!(welcome.offer || welcome.resume)) return;
     const chips = el("div", "chips");
     chips.style.marginTop = "10px";
