@@ -16,7 +16,7 @@ from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, Platform
 from homeassistant.core import CoreState, HomeAssistant, ServiceCall
 from homeassistant.helpers import llm
 
-from . import dashboard, music_app, relay_api, tools, websocket_api, wording
+from . import dashboard, music_app, relay_api, theme, tools, websocket_api, wording
 from .const import DOMAIN, PANEL_URL, STATIC_URL, VERSION
 from .alerts import UsageAlerts
 from .guard import AiGuard
@@ -31,6 +31,8 @@ from .support import Support
 _LOGGER = logging.getLogger(__name__)
 PLATFORMS = [Platform.CONVERSATION, Platform.SENSOR, Platform.SWITCH]
 CARD_URL = f"{STATIC_URL}/console-chat-card.js?v={VERSION}"
+HOME_CARDS_URL = f"{STATIC_URL}/console.js?v={VERSION}"  # the Home dashboard's cards, in one file
+RESOURCES = (CARD_URL, HOME_CARDS_URL)
 PANEL_JS = f"{STATIC_URL}/console-panel.js?v={VERSION}"
 MUSIC_PANEL_JS = f"{STATIC_URL}/console-music-panel.js?v={VERSION}"
 
@@ -56,8 +58,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         # The card is loaded as a dashboard resource, the way other custom cards are: Home Assistant loads
         # those after its own start-up. Only where dashboards keep their resources in YAML (nothing to
         # register it in) is it added to the page's start-up list instead.
-        if (await dashboard.ensure_resource(hass, CARD_URL)).startswith("dashboards here"):
-            frontend.add_extra_js_url(hass, CARD_URL)
+        for url in RESOURCES:
+            if (await dashboard.ensure_resource(hass, url)).startswith("dashboards here"):
+                frontend.add_extra_js_url(hass, url)
         for view in (
             relay_api.ConfigView,
             relay_api.StatusView,
@@ -95,6 +98,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             config={"title": wording.MUSIC_PANEL_TITLE, "words": wording.MUSIC_PANEL_WORDS},
         )
 
+    entry.async_on_unload(theme.async_setup(hass))
     entry.async_on_unload(llm.async_register_api(hass, tools.ConsoleAPI(hass)))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     data.learned.start()
@@ -108,7 +112,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     async def build_dashboard(_event=None) -> None:
         """Once the house's things are all loaded: make the Home dashboard, or bring it up to date."""
         try:
-            await dashboard.ensure_resource(hass, CARD_URL)
+            for url in RESOURCES:
+                await dashboard.ensure_resource(hass, url)
             await dashboard.ensure(hass, data)
         except Exception:  # noqa: BLE001 (a dashboard that can't be built mustn't stop Console)
             _LOGGER.exception("Console: the Home dashboard couldn't be built")

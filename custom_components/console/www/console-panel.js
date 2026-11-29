@@ -7,7 +7,9 @@ const STATE_NAMES = { ok: "Working", near_limit: "Working, allowance running low
 const TABS = [["plan", "Plan and usage"], ["knows", "What the house knows about you"], ["features", "AI features"], ["settings", "General"]];
 const TITLE = "Console settings";
 
-const STYLE = `
+import { PAGE, PAGE_AFTER, follow } from "./console-hearth.js";
+
+const STYLE = PAGE + `
   :host { display: block; background: var(--primary-background-color); min-height: 100vh; color: var(--primary-text-color); font-family: var(--paper-font-body1_-_font-family, Roboto, sans-serif); }
   header { display: flex; align-items: center; height: 56px; padding: 0 12px; background: var(--app-header-background-color, var(--primary-color)); color: var(--app-header-text-color, #fff); font-size: 20px; gap: 12px; }
   nav { display: flex; gap: 4px; padding: 0 12px; background: var(--app-header-background-color, var(--primary-color)); overflow-x: auto; }
@@ -50,7 +52,7 @@ const STYLE = `
   .facts td:first-child { width: 150px; color: var(--secondary-text-color); padding-right: 12px; }
   .facts td:last-child { text-align: left; white-space: normal; }
   @media (max-width: 600px) { .facts td { display: block; width: auto !important; padding: 6px 0 0; } .facts td:last-child { border-top: 0; padding: 2px 0 8px; } }
-`;
+` + PAGE_AFTER;
 
 const PATH_NAMES = { chat: "Chat card", voice: "Voice", assist: "Assist in the app", suggestions: "Suggested routines", style: "Weekly reply style", automations: "Automations and scripts",
   suggestion_taps: "Taps on suggestions and quick actions", claude: "Claude and other agents", support: "While support mode was on" };
@@ -71,6 +73,7 @@ class ConsolePanel extends HTMLElement {
   set hass(hass) {
     const first = !this._hass;
     this._hass = hass;
+    follow(this, hass);
     const sensor = hass.states["sensor.console_cloud_agent"];
     const key = sensor ? sensor.state + sensor.attributes.percent_used + (sensor.attributes.support || "") + sensor.attributes.banner_kind : "";
     if (first || key !== this._key) { this._key = key; this._load(); }
