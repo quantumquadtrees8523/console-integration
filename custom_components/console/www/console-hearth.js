@@ -130,7 +130,7 @@ export const esc = (text) => String(text ?? "").replace(/[&<>"']/g, (c) => ({ "&
 export const icon = (name) => `<ha-icon icon="mdi:${esc(name)}" aria-hidden="true"></ha-icon>`;
 export const unreachable = (st) => !st || st.state === "unavailable" || st.state === "unknown";
 export const nameOf = (st, id) => (st && st.attributes.friendly_name) || id;
-// "Kitchen Ceiling 1" under the heading Kitchen reads as "Ceiling 1".
+// "Kitchen Pendant" under the heading Kitchen reads as "Pendant".
 export const shortName = (name, room) => {
   if (room && name.toLowerCase().startsWith(room.toLowerCase() + " ") && name.length > room.length + 1) return name.slice(room.length + 1);
   return name;
