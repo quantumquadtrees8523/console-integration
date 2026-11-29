@@ -32,7 +32,7 @@ def test_nothing_that_ships_names_the_first_house() -> None:
 
 
 def test_the_check_knows_that_house_from_a_plain_example() -> None:
-    for text in ("at 192.168.1.215", "100.116.67.31", "Office Desk Lamp", "Kitchen Ceiling 2", "Living Room Light Left",
+    for text in ("at 192.168.1.250", "100.116.1.2", "Office Desk Lamp", "Kitchen Ceiling 2", "Living Room Light Left",
                  "a Beelink box", "the CR1000B's page", "mynetworksettings.com", "/opt/console/console-home"):
         assert FIRST_HOUSE.search(text), text
     for text in ("Kitchen light", "the kitchen ceiling light", "192.168.1.1", "10.0.0.215", "~/console-hub.env",
