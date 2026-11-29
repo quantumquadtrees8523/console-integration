@@ -47,6 +47,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     data.alerts = UsageAlerts(hass, data)
     data.history = ChatHistory(hass)
     await data.history.async_load()
+    data.history.mend()  # a chat Home Assistant stopped in the middle of gets a plain reply (CON-62)
     data.errors = reports.RecentErrors()  # Console's own recent errors, in memory, for the bug button
     logging.getLogger(__package__).addHandler(data.errors)
     entry.async_on_unload(lambda: logging.getLogger(__package__).removeHandler(data.errors))

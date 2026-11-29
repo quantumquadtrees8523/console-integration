@@ -57,7 +57,7 @@ async def test_a_chat_that_was_answered_is_left_as_it_was(hass, console):
                                                                      {"at": "2026-11-28T10:00:01+00:00", "who": "console", "text": "Hello."}]}]}})
     await history.async_load()
     assert [m["who"] for m in history.people["u1"][0]["messages"]] == ["you", "console"]
-    assert history._mend() == 0  # noqa: SLF001
+    assert history.mend() == 0
 
 
 def test_the_card_offers_try_again_and_says_failed_taps_plainly():
