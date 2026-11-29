@@ -19,6 +19,7 @@ from homeassistant.helpers import llm
 from . import dashboard, music_app, relay_api, theme, tools, websocket_api, wording
 from .const import DOMAIN, PANEL_URL, STATIC_URL, VERSION
 from .alerts import UsageAlerts
+from .nudges import Nudges
 from .guard import AiGuard
 from .history import ChatHistory
 from .learned import Learned
@@ -47,6 +48,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     data.suggestions = Suggestions(hass, data)
     data.style = Style(hass, data)
     data.alerts = UsageAlerts(hass, data)
+    data.nudges = Nudges(hass, data)
     data.history = ChatHistory(hass)
     await data.history.async_load()
     hass.data[DOMAIN] = data
@@ -108,6 +110,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     data.suggestions.start()
     data.style.start()
     data.alerts.start()
+    data.nudges.start()
 
     async def build_dashboard(_event=None) -> None:
         """Once the house's things are all loaded: make the Home dashboard, or bring it up to date."""
@@ -147,6 +150,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         data.suggestions.stop()
         data.style.stop()
         data.alerts.stop()
+        data.nudges.stop()
         hass.services.async_remove(DOMAIN, "rebuild_dashboard")
         frontend.async_remove_panel(hass, PANEL_URL)
         if music_app.PANEL_URL in hass.data.get(frontend.DATA_PANELS, {}):

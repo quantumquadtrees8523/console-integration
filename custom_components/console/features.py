@@ -32,7 +32,7 @@ AGENT, PRO, WEEKLY, STYLE, CHIPS = "agent", "pro", "suggestions", "style", "chip
 FEATURES = (
     Feature(AGENT, True, "low", (PATH_CHAT, PATH_VOICE, PATH_ASSIST, PATH_AUTOMATIONS)),
     Feature(PRO, True, "high"),
-    Feature(WEEKLY, False, "medium", (PATH_SUGGESTIONS,)),
+    Feature(WEEKLY, True, "low", (PATH_SUGGESTIONS,)),
     Feature(STYLE, True, "medium", (PATH_STYLE,)),
     Feature(CHIPS, True, "none", (PATH_TAPS,)),
 )

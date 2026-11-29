@@ -5,11 +5,16 @@ Where a suggestion comes from, best first:
 
 1. A routine the cloud agent suggested (the runs below): a real Home Assistant automation that
    Sunrise saved switched off and labelled "Suggested" (Sunrise's `routine` op=suggest).
-2. What this house usually does at about this hour, from Sunrise's `usage` ("Turn on the Den lamp").
-3. What is on right now ("Turn off the Kitchen lights").
+2. The rooms this house usually has lit at about this hour, from Sunrise's `usage` ("Turn on the Den lights").
+3. What is on right now, when it is more than one thing ("Turn off the Kitchen lights", "Turn off all the lights").
 4. The household's own scenes.
-5. A light or switch the house uses most.
+5. A room's lights, when the room has more than one.
 6. Something to ask Console, so there are always SHOWN.
+
+A suggestion always brings several things together (owner, 2026-11-29: "turn on kitchen light 1 ... is silly.
+automations should bring together multiple devices"): a room, the whole house, a scene, or a routine that
+joins a signal to a response. One lamp is never a suggestion; a quick action a household already earned on
+one thing stays theirs.
 
 2 to 6 are made on this box from the house as it is, with no AI: they cost nothing and are there with
 the weekly run off, the cloud agent paused or Sunrise missing. They only ever switch lights, switches,
@@ -31,16 +36,20 @@ What happens to one:
   From then on it is an ordinary routine on its own trigger, Sunrise's `undo` still takes it back, and it
   stays in the list here: taps keep counting, and it becomes a quick action like anything else.
 
-The runs are an AI feature, off unless an administrator turns it on, because each run spends some of the
-month's credits; what they spent shows on the Plan tab under "Where it went". The house uses Console, and
+The runs are an AI feature, on unless an administrator turns it off (owner, 2026-11-29: "on by default"); what
+they spent shows on the Plan tab under "Where it went". The hourly one asks Sunrise first, at home, whether the
+house heard anything new, and only then spends a turn on it. The house uses Console, and
 Console is guided by Sunrise: each run is one ordinary turn of Console's agent following Sunrise's `routines`
 skill, on Flash with thinking off and never the stronger model (conversation.py).
 
-- Every hour (LISTEN_MINUTE past) the agent is asked what the house heard and follows the skill's "Listening":
+- Every hour (LISTEN_MINUTE past), when Sunrise's `usage` lists a pair this box hasn't looked at yet, the agent
+  is asked what the house heard and follows the skill's "Listening":
   Sunrise's `usage` lists what followed what (a door, motion sensor or person changed, and someone switched a
   thing by hand right after, often enough), and the agent saves those as suggestions, or changes nothing.
 - Every Monday at 3 AM it follows "Suggesting routines" in full, for habits by the clock too.
 - The house can ask for either itself with the `console.suggest_routines` service.
+- Every POLL_MINUTES the box looks for suggestions another agent saved (Claude, at the end of the welcome): a
+  new one is picked up, shown, and the household's phones are told (nudges.py). No model is involved.
 Console keeps, per suggestion: what it is, when it was seen and tapped, and how often. Nothing a person
 said. Only counts leave the box.
 """
@@ -56,7 +65,7 @@ from typing import Any
 
 from homeassistant.core import Context, HomeAssistant, State, callback
 from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er, llm
-from homeassistant.helpers.event import async_track_time_change
+from homeassistant.helpers.event import async_track_time_change, async_track_time_interval
 from homeassistant.util import dt as dt_util
 
 from . import wording
@@ -77,6 +86,8 @@ MAX_LIVE = 3  # suggested routines waiting at a time
 EXPIRE_DAYS = 7
 RUN_AT = (0, 3, 0)  # Monday (weekday 0), 3:00 local time, when the house is quiet
 LISTEN_MINUTE = 17  # every hour at this minute: what did the house hear?
+POLL_MINUTES = 5  # how often the box looks for suggestions another agent saved
+HEARD_KEPT = 300  # pairs the hourly listen has already looked at
 AUTO_TAPS = 2  # tapped this often, a suggested routine runs by itself
 NEVER_KEPT = 200
 DAYS_KEPT = 5
@@ -105,7 +116,8 @@ LISTEN_PROMPT = (
 
 
 def fresh() -> dict[str, Any]:
-    return {"on": False, "items": [], "home": {}, "rest": {}, "never": [], "kept": [], "last_run": None, "counts": {}}
+    return {"on": True, "chosen": False, "items": [], "home": {}, "rest": {}, "never": [], "kept": [], "last_run": None, "counts": {},
+            "heard": []}
 
 
 def fingerprint(config: dict[str, Any]) -> str:
@@ -182,6 +194,8 @@ class Suggestions:
     @property
     def state(self) -> dict[str, Any]:
         stored = self.data.data.setdefault("suggestions", fresh())
+        if "chosen" not in stored:
+            stored["on"] = True  # saved before suggestions were on by default, and nobody had a say in it being off
         for key, value in fresh().items():
             stored.setdefault(key, value)
         return stored
@@ -191,6 +205,7 @@ class Suggestions:
         self._stop = [
             async_track_time_change(self.hass, self._weekly, hour=RUN_AT[1], minute=RUN_AT[2], second=0),
             async_track_time_change(self.hass, self._hourly, minute=LISTEN_MINUTE, second=0),
+            async_track_time_interval(self.hass, self._poll, timedelta(minutes=POLL_MINUTES)),
         ]
 
     @callback
@@ -201,9 +216,32 @@ class Suggestions:
 
     async def _hourly(self, now: datetime) -> None:
         try:
-            await self.run(heard=True)
+            await self.run(heard=True, new_only=True)
         except Exception:  # noqa: BLE001 (a failed hour mustn't stop the next one)
             _LOGGER.exception("Console: the hourly listen failed")
+
+    async def _poll(self, _now: datetime | None = None) -> int:
+        """Pick up suggestions another agent saved, and tell the phones about the new ones."""
+        if self.running or not self._sunrise():
+            return 0
+        try:
+            new = await self.reconcile()
+        except Exception:  # noqa: BLE001 (Sunrise busy or AI off: the next look will do)
+            return 0
+        if new:
+            self._tell(new)
+        return new
+
+    def _tell(self, new: int) -> None:
+        """New suggested routines are waiting: the household's phones hear of it (nudges.py)."""
+        nudges = getattr(self.data, "nudges", None)
+        if nudges is not None and new > 0:
+            names = [i["name"] for i in self.state["items"] if not i.get("quick") and not i.get("auto")][-new:]
+            nudges.suggested(names, self.waiting())
+
+    def waiting(self) -> int:
+        """Suggested routines nobody has taken up yet."""
+        return sum(1 for i in self.state["items"] if not i.get("quick") and not i.get("auto"))
 
     async def _weekly(self, now: datetime) -> None:
         if now.weekday() != RUN_AT[0]:
@@ -221,6 +259,7 @@ class Suggestions:
 
     def set_on(self, on: bool) -> dict[str, Any]:
         self.state["on"] = bool(on)
+        self.state["chosen"] = True
         self.data.changed()
         if on:
             self.hass.async_create_task(
@@ -339,40 +378,38 @@ class Suggestions:
             if not any(c["id"] == key for c in out):
                 out.append({"id": key, "sort": sort, "rank": rank, "why": why})
 
-        # What this house usually has on at about this hour, and is off now.
+        by_room: dict[str, list[dict[str, Any]]] = {}
         for thing in things:
-            used = self._usage.get(thing["id"]) or {}
-            days = int(used.get("days_used") or 0)
-            near = any(abs(hour - int(h)) in (0, 1, 23) for h in used.get("common_hours") or [])
-            if thing["domain"] in SWITCHED and not thing["on"] and near and days >= 3:
-                add(f"on:{thing['id']}", "habit", 80 + min(days, USAGE_DAYS), wording.why_habit(hour, days, USAGE_DAYS))
-        # What is on right now.
-        rooms: dict[str, list[dict[str, Any]]] = {}
-        for thing in lights_on:
-            rooms.setdefault(thing["area_id"] or "", []).append(thing)
-        if len(lights_on) >= 2 and len(rooms) >= 2:
+            if thing["domain"] == "light" and thing["area_id"]:
+                by_room.setdefault(thing["area_id"], []).append(thing)
+        several = {area_id: lights for area_id, lights in by_room.items() if len(lights) > 1}
+        # The rooms this house usually has lit at about this hour, and that are dark now.
+        for area_id, lights in several.items():
+            if any(t["on"] for t in lights):
+                continue
+            usual = []
+            for thing in lights:
+                used = self._usage.get(thing["id"]) or {}
+                if any(abs(hour - int(h)) in (0, 1, 23) for h in used.get("common_hours") or []):
+                    usual.append(int(used.get("days_used") or 0))
+            if len(usual) > 1 and min(usual) >= 3:
+                add(f"on:area:{area_id}", "habit", 80 + min(min(usual), USAGE_DAYS), wording.why_habit(hour, min(usual), USAGE_DAYS))
+        # What is on right now, when it is more than one thing.
+        if len(lights_on) >= 2:
             add("off:lights", "off", 70, wording.why_on(len(lights_on)))
-        for area_id, lit in rooms.items():
-            if area_id and len(lit) > 1:
+        for area_id, lights in several.items():
+            lit = [t for t in lights if t["on"]]
+            if len(lit) > 1:
                 add(f"off:area:{area_id}", "off", 60 + min(len(lit), 9), wording.why_on(len(lit), lit[0]["area"]))
-            else:
-                for thing in lit:
-                    add(f"off:{thing['id']}", "off", 58, wording.WHY_ON_ONE)
-        for thing in things:
-            if thing["domain"] in ("switch", "fan") and thing["on"]:
-                add(f"off:{thing['id']}", "off", 55, wording.WHY_ON_ONE)
         # The household's own scenes.
         for thing in things:
             if thing["domain"] == "scene":
                 add(f"scene:{thing['id']}", "scene", 40, wording.WHY_SCENE)
-        # What the house switches most and is off now; with no usage to go on, its lights.
-        most = sorted(
-            (t for t in things if t["domain"] in SWITCHED and not t["on"]),
-            key=lambda t: (-int((self._usage.get(t["id"]) or {}).get("changes") or 0), t["domain"] != "light", t["name"]),
-        )
-        for place, thing in enumerate(most[:6]):
-            used = bool((self._usage.get(thing["id"]) or {}).get("changes"))
-            add(f"on:{thing['id']}", "thing", 20 - place, wording.WHY_USED if used else wording.WHY_THING)
+        # A room's lights, the most used rooms first.
+        dark = [(area_id, lights) for area_id, lights in several.items() if not any(t["on"] for t in lights)]
+        changes = lambda lights: sum(int((self._usage.get(t["id"]) or {}).get("changes") or 0) for t in lights)  # noqa: E731
+        for place, (area_id, lights) in enumerate(sorted(dark, key=lambda room: (-changes(room[1]), room[1][0]["area"]))[:6]):
+            add(f"on:area:{area_id}", "thing", 20 - place, wording.WHY_ROOM_USED if changes(lights) else wording.WHY_ROOM)
         # Something to ask, so there are always enough.
         for place, slug in enumerate(wording.ASKS):
             add(f"ask:{slug}", "ask", 5 - place, wording.WHY_ASK)
@@ -461,10 +498,11 @@ class Suggestions:
 
     # --- the runs --------------------------------------------------------------------------------
 
-    async def run(self, *, force: bool = False, heard: bool = False) -> dict[str, Any]:
+    async def run(self, *, force: bool = False, heard: bool = False, new_only: bool = False) -> dict[str, Any]:
         """Tidy up, then one turn of the cloud agent, guided by Sunrise's routines skill, for new suggested
         routines up to MAX_LIVE: what the house heard (`heard`, the hourly run) or how the house is used as a
-        whole (Monday's)."""
+        whole (Monday's). With `new_only` (the hourly run by the clock) the turn is taken only when Sunrise
+        lists a pair this box hasn't looked at yet: an hour with nothing new costs nothing."""
         state = self.state
         if not state["on"] and not force:
             return {"ran": False, "why": "off"}
@@ -477,9 +515,11 @@ class Suggestions:
         try:
             await self.reconcile()
             await self.expire()
-            room = MAX_LIVE - sum(1 for i in state["items"] if not i.get("quick") and not i.get("auto"))
+            room = MAX_LIVE - self.waiting()
             if room <= 0:
                 return self._ran(False, "full")
+            if new_only and not await self._heard_something_new():
+                return self._ran(False, "nothing new")
             from homeassistant.components import conversation  # noqa: PLC0415
 
             before = self.data.spend_usd
@@ -495,9 +535,27 @@ class Suggestions:
             finally:
                 self.data.via.pop(context.id, None)
             made = await self.reconcile()
+            self._tell(made)
             return self._ran(True, None, made=made, cost=round(self.data.spend_usd - before, 6))
         finally:
             self.running = False
+
+    async def _heard_something_new(self) -> bool:
+        """Asked at home, with no model: does Sunrise's `usage` list a pair (a sensor or a person, and what
+        someone then switched by hand) that this box hasn't looked at yet? Each pair is looked at once: the
+        turn that follows either suggests it or has a reason not to."""
+        try:
+            follows = (await self._tool("usage", {"days": USAGE_DAYS})).get("follows") or []
+        except Refused:
+            return False
+        marks = [fingerprint(row.get("routine") or {}) for row in follows if isinstance(row, dict)]
+        state = self.state
+        known = set(state["heard"]) | {n["fingerprint"] for n in state["never"]} | {i["fingerprint"] for i in state["items"]}
+        new = [mark for mark in marks if mark not in known]
+        if new:
+            state["heard"] = (state["heard"] + new)[-HEARD_KEPT:]
+            self.data.changed()
+        return bool(new)
 
     def _ran(self, ran: bool, why: str | None, made: int = 0, cost: float = 0.0) -> dict[str, Any]:
         self.state["last_run"] = {"at": self.data.now().isoformat(), "ran": ran, "why": why, "made": made, "cost_usd": cost}
