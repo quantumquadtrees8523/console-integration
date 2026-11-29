@@ -191,7 +191,7 @@ async def test_a_member_is_shown_the_short_version_of_settings(hass, console):
     knows = page[page.index("  _knowsTab(s) {"):page.index("  _settings(s) {")]
     # Builder sections are inside an administrator's branch: Connect Claude through the updates, the wipes.
     builder = general[general.index("${admin ? `<section><h2>Connect Claude</h2>"):general.index("<section><h2>Support mode</h2>")]
-    for part in ("claude mcp add", "Copies go to", "switch.console_updates", "Update now"):
+    for part in ("claude mcp add", "Backups and your recovery code", "switch.console_updates", "Update now"):
         assert part in builder, part
     assert "${admin ? `<section><h2>Erase Console and Sunrise data</h2>" in general
     assert "${s.unlinked && admin ? " in general
