@@ -192,6 +192,8 @@ class Turn:
     label: str | None = None
     model_calls: int = 0
     user_id: str | None = None  # the signed-in person, for a chat card's turn
+    member: bool = False  # signed in, not an administrator: replies name no Claude and no admin-only pages (CON-60)
+    admin: str | None = None  # the household's administrator, by name, for a member's handoff
     thread_id: str | None = None
     seen: list[str] = field(default_factory=list)  # the house's things the turn touched or read
 
@@ -349,11 +351,15 @@ class ConsoleAgent(conversation.ConversationEntity):
         if local is not None:
             return local
 
+        asker = user_input.context.user_id if user_input.context is not None else None
+        user = await self.hass.auth.async_get_user(asker) if asker else None
+        member = user is not None and not user.is_admin
+        over_limit = wording.OVER_LIMIT_REPLY_MEMBER if member else wording.OVER_LIMIT_REPLY
         state = self.data.cloud_state()
         blocked = {
             "ai_off": (wording.AI_OFF_REPLY, "AI is turned off for this house"),
             "cloud_off": (wording.CLOUD_OFF_REPLY, "Cloud access is turned off for this house"),
-            "over_limit": (wording.OVER_LIMIT_REPLY, "This month's allowance is used up"),
+            "over_limit": (over_limit, "This month's allowance is used up"),
         }
         if state in blocked:
             words, why = blocked[state]
@@ -374,7 +380,7 @@ class ConsoleAgent(conversation.ConversationEntity):
                 user_input.as_llm_context(DOMAIN),
                 [LLM_API_SUNRISE if sunrise else LLM_API_ASSIST, tools.API_ID],
                 PROMPT,
-                COMPLAINT_TURN if complaint else user_input.extra_system_prompt,
+                "\n\n".join(p for p in (COMPLAINT_TURN if complaint else user_input.extra_system_prompt, wording.MEMBER_TURN if member else None) if p) or None,
             )
         except conversation.ConverseError as error:
             return error.as_conversation_result()
@@ -388,7 +394,9 @@ class ConsoleAgent(conversation.ConversationEntity):
         unattended = PATH.get() == PATH_SUGGESTIONS
         if unattended:
             route, effort = ROUTE_FULL, EFFORT_FAST
-        turn = Turn(route=route, text=user_input.text)
+        turn = Turn(route=route, text=user_input.text, member=member)
+        if member:
+            turn.admin = next((u.name for u in await self.hass.auth.async_get_users() if u.is_owner and u.name), None)
         if PATH.get() == PATH_CHAT and user_input.context is not None and user_input.context.user_id:
             turn.user_id, turn.thread_id = user_input.context.user_id, chat_log.conversation_id
         trail.step(
@@ -422,7 +430,8 @@ class ConsoleAgent(conversation.ConversationEntity):
                 await self._run(chat_log, inference, MODEL_PRO, EFFORT_FULL, turn, trail, escalate=False)
         except HandedOff as handed:
             del chat_log.content[keep:]
-            trail.step("Handed to Claude Code", "This needs something the chat's tools can't do.")
+            trail.step(*(("Handed to the household's administrator", "This needs something the chat's tools can't do.") if turn.member
+                         else ("Handed to Claude Code", "This needs something the chat's tools can't do.")))
             return self._say(
                 user_input, chat_log, handed.reply, turn.route, "other", True, trail, turn, topic="handoff.other"
             )
@@ -431,7 +440,7 @@ class ConsoleAgent(conversation.ConversationEntity):
             del chat_log.content[keep:]
             trail.reset()
             trail.step("The cloud agent stopped", "This month's allowance is used up")
-            return self._say(user_input, chat_log, wording.OVER_LIMIT_REPLY, ROUTE_FALLBACK, "other", False)
+            return self._say(user_input, chat_log, over_limit, ROUTE_FALLBACK, "other", False)
         except openrouter.KeyRejected:
             del chat_log.content[keep:]
             trail.reset()
@@ -617,7 +626,8 @@ class ConsoleAgent(conversation.ConversationEntity):
                 if function.get("name") == ESCALATE:
                     raise Escalate
                 if function.get("name") == HANDOFF:
-                    raise HandedOff(wording.handoff(args if isinstance(args, dict) else {}))
+                    asked = args if isinstance(args, dict) else {}
+                    raise HandedOff(wording.handoff_member(asked, turn.admin) if turn.member else wording.handoff(asked))
                 calls.append(llm.ToolInput(id=call["id"], tool_name=function["name"], tool_args=args))
                 turn.calls.append((function["name"], args if isinstance(args, dict) else {}))
             # A report draft is answered here, not by an LLM API: the person sees it, nothing is sent.

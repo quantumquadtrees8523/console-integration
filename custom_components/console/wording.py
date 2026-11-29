@@ -40,6 +40,13 @@ OVER_LIMIT_REPLY = (
     "Plain commands like “turn off the kitchen lights” still work, and so does Claude."
 )
 
+# The same, in the chat of someone who isn't a Home Assistant administrator: no Claude, no Claude Code, no
+# Home Assistant pages they can't open (CON-60).
+OVER_LIMIT_REPLY_MEMBER = (
+    "I couldn't do that one: Console's cloud agent is paused because this month's allowance is used up. "
+    "Plain commands like “turn off the kitchen lights” still work."
+)
+
 NOT_LINKED_REPLY = (
     "I couldn't do that one: I can't reach Console's cloud agent right now. Plain commands like "
     "“turn off the kitchen lights” still work."
@@ -142,6 +149,22 @@ def handoff(args: dict[str, Any]) -> str:
         "```text\n" + "\n".join(block) + "\n```\n\n"
         "If Claude Code isn't connected to this house yet, Console settings has the steps."
     )
+
+
+def handoff_member(args: dict[str, Any], admin: str | None) -> str:
+    """A handoff in the chat of someone who isn't an administrator: who can do it, and nothing to paste."""
+    why = _clean(args.get("why"))
+    reason = f" ({why})" if why else ""
+    who = f"{admin}, the household's Home Assistant administrator," if admin else "The household's Home Assistant administrator"
+    return f"I can't do that from this chat{reason}. {who} can do it from a computer at home: ask them, and say what you asked me for."
+
+
+# What the agent is told when the person asking is signed in but isn't an administrator (CON-60).
+MEMBER_TURN = (
+    "The person asking isn't a Home Assistant administrator. Never send them to Home Assistant's Settings pages, "
+    "and never mention Claude or Claude Code: when something needs setting up or changing in Home Assistant, say "
+    "in one sentence that the household's administrator can do it."
+)
 
 
 # --- suggestions and quick actions (suggestions.py) -------------------------------------------------
