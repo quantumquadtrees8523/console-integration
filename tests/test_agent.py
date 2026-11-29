@@ -94,7 +94,7 @@ async def test_at_eighty_percent_the_banner_names_the_next_tier(hass, console, m
     sensor = hass.states.get("sensor.console_cloud_agent")
     assert sensor.state == "near_limit" and sensor.attributes["banner_kind"] == "warn"
     assert sensor.attributes["banner"] == (
-        "You've used 80% of this month's Console agent allowance. Need more? Standard is $6.50 a month: contact Surya."
+        "You've used 80% of this month's Console agent allowance. Need more? Standard is $6.50 a month."
     )
     model.say("Still here. [[other]]")
     assert await ask(hass, "are you still answering questions today") == "Still here."
@@ -112,10 +112,11 @@ async def test_at_the_cap_the_cloud_agent_stops_and_the_house_still_works(hass, 
     assert model.calls == [] and len(lights_off) == 1
 
 
-async def test_the_top_tier_is_told_to_contact_surya(hass, console):
+async def test_the_top_tier_is_asked_whether_it_needs_more(hass, console):
+    """The banner's own link reaches Surya (CON-57), so the words don't send anyone to "contact" him."""
     link(console, cap=5.0, tier="pro", tier_name="Pro", next=None, contact="Surya")
     console.add_spend(4.5)
-    assert wording.near_limit(90, console.plan).endswith("Need more? Contact Surya.")
+    assert wording.near_limit(90, console.plan).endswith("Need more?")
 
 
 async def test_when_the_provider_says_the_key_is_spent_the_agent_stops(hass, console, model):

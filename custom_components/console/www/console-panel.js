@@ -150,7 +150,7 @@ class ConsolePanel extends HTMLElement {
     const plan = s.plan || {}, usage = s.usage || {};
     const percent = Math.min(100, s.percent || 0);
     const kind = s.cloud_agent === "over_limit" ? "stop" : s.cloud_agent === "near_limit" ? "warn" : "";
-    const more = plan.next ? `${esc(plan.next.name)} is ${esc(plan.next.price)}. To change plans, contact ${esc(plan.contact)}.` : `To change plans, contact ${esc(plan.contact)}.`;
+    const more = plan.next ? `${esc(plan.next.name)} is ${esc(plan.next.price)}.` : "";
     return `
       ${s.banner ? `<div class="note">${esc(s.banner.text)}</div>` : ""}
       <section>
@@ -160,6 +160,7 @@ class ConsolePanel extends HTMLElement {
         <p class="soft">${s.percent}% used this month (${s.credits.used} of ${credits(s.credits.allowed)}). Starts again on ${utcDay(s.resets)}.</p>
         <p class="soft">One credit is one cent of AI use. A plain request costs about a twentieth of a credit; a long one that takes several steps can cost a few tenths.</p>
         <p class="soft">${more}</p>
+        <div class="row" id="ask-surya"></div>
       </section>
       ${s.site ? `<section>
         <h2>Console's site</h2>
@@ -374,6 +375,7 @@ class ConsolePanel extends HTMLElement {
     const menu = document.createElement("ha-menu-button");   // opens the sidebar on phones and narrow windows
     menu.hass = this._hass; menu.narrow = this._narrow;
     root.getElementById("menu").appendChild(menu);
+    REPORT.then((report) => { const slot = root.getElementById("ask-surya"); if (slot && !slot.firstChild) slot.appendChild(report.askSuryaButton(() => this._hass)); }).catch(() => {});   // CON-57
     REPORT.then((report) => { const slot = root.getElementById("bug"); if (slot && !slot.firstChild) slot.appendChild(report.bugButton(() => this._hass, () => `settings_${this._tab === "settings" ? "general" : this._tab}`)); }).catch(() => {});
     root.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => { this._tab = b.dataset.tab; this._said = ""; this._editing = null; this._code = null; this._load(); }));
     root.querySelectorAll("[data-do]").forEach((el) => el.addEventListener("click", (event) => { event.preventDefault(); this._do(el.dataset.do, el.dataset); }));
