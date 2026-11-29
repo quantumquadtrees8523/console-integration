@@ -76,7 +76,8 @@ def _fresh() -> dict[str, Any]:
         # sent, kept unchanged until the relay says it was counted.
         "topics": {"pending": {}, "sending": None},
         # suggestions.py
-        "suggestions": {"on": False, "items": [], "home": {}, "rest": {}, "never": [], "kept": [], "last_run": None, "counts": {}},
+        "suggestions": {"on": True, "chosen": False, "items": [], "home": {}, "rest": {}, "never": [], "kept": [], "last_run": None,
+                        "counts": {}, "heard": []},
         "style": {"on": True, "last_run": None},  # style.py
         "features": {},  # features.py: the AI features switched away from their defaults
     }
@@ -125,10 +126,12 @@ class ConsoleData:
         switches = dict(self.data.get("switches") or {})
         features = dict(self.data.get("features") or {})
         style_on = bool((self.data.get("style") or {}).get("on", True))
+        suggested = {k: v for k, v in (self.data.get("suggestions") or {}).items() if k in ("on", "chosen")}
         self.data = _fresh()
         self.data["switches"].update(switches)
         self.data["features"] = features
         self.data["style"]["on"] = style_on
+        self.data["suggestions"].update(suggested)  # turned off by someone here: still off, still their choice
         await self._store.async_remove()
         for listener in list(self._listeners):
             listener()

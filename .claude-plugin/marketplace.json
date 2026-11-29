@@ -10,7 +10,7 @@
     {
       "name": "console",
       "source": "./claude-plugins/console",
-      "description": "Install Console on a Home Assistant box that already has Sunrise, connect Claude Code to the house through Console's relay, and turn support mode on or off. Needs the connect-to-box plugin from the Sunrise marketplace."
+      "description": "Set up a Console box from the USB cable to a running house (onboard), install Console on a Home Assistant box that already has Sunrise, connect Claude Code to the house through Console's relay, and turn support mode on or off. Installing on a box needs the connect-to-box plugin from the Sunrise marketplace; onboarding a prepared box needs nothing else."
     }
   ]
 }

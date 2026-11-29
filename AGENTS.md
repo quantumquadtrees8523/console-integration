@@ -24,9 +24,13 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
 - A chat turn runs on the box whoever is listening. The card never sends a message twice: it subscribes
   with `resubscribe: false`, and after a reconnect reads the thread and watches a running turn
   (`console/chat/watch`).
-- The chat always offers three suggestions (`suggestions.py`), made at home with no AI unless the weekly
-  run added routines. Three taps on two days makes one a quick action; four sightings on two days with no
-  tap discards it. Only lights, switches, fans, helpers and scenes exposed to Assist.
+- The chat always offers three suggestions (`suggestions.py`), made at home with no AI unless a run added
+  routines. Each brings several things together (a room, the house, a scene, a routine): one lamp is never a
+  suggestion. Three taps on two days makes one a quick action; four sightings on two days with no tap
+  discards it. Only lights, switches, fans, helpers and scenes exposed to Assist.
+- What Console tells the phones without being asked is in `nudges.py`: a suggested routine waiting, a
+  problem Sunrise's `watch` heard (with Try to fix and Show me how), quiet hours, and the setup checklist.
+  Watching and telling never call a model; only a person's tap does.
 - Each use of the cloud agent is an AI feature with its own switch and its cost in words (`features.py`,
   the AI features tab). A new one gets a row there. `cloud_state()` is what the relay is told: a feature
   switch never changes it.
