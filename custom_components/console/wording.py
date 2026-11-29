@@ -356,6 +356,51 @@ FEATURES = {
 }
 
 
+# --- backups and the recovery code (backups.py, Console settings → General; CON-63) -----------------------
+
+BACKUPS_ON_TITLE = "Backups are on"
+
+
+def backups_on(keep: int) -> str:
+    return (
+        f"Console turned on Home Assistant's backups: this box backs itself up every day and keeps the newest {keep}, "
+        "each locked with a recovery code. A Home Assistant administrator should save that code somewhere that isn't "
+        "this box (Console settings → General → Show my recovery code): without it, a backup can't be opened."
+    )
+
+
+BACKUP_PLACES = {"cloud.cloud": "Home Assistant Cloud"}
+BACKUPS_PAGE = {
+    "this_box": "this box",
+    "locked_title": "Backups are locked with your recovery code",
+    "not_locked_title": "Backups on this box aren't encrypted yet",
+    "open_here_title": "Backups on this box aren't encrypted",
+    "locked": (
+        "Every backup made since your recovery code existed, Sunrise's checkpoints included, is locked with it, and so "
+        "is any copy that leaves this box. A backup made before then stays as it was, unencrypted. Console's relay never "
+        "keeps the code, and a locked backup can't be opened without it: not by Console's operator, not by anyone. Keep "
+        "it somewhere safe that isn't this box. To restore on a new Home Assistant you need two things only: the backup "
+        "file and this code."
+    ),
+    "not_locked": (
+        "Anyone who can read a backup file from this box can open it. Make your recovery code to lock every backup from "
+        "now on, Sunrise's checkpoints included."
+    ),
+    "open_here": (
+        "You have a recovery code, but Home Assistant is set to keep backups on this box unencrypted (Settings → System → "
+        "Backups → Locations → This system), so anyone who can read one of those files can open it."
+    ),
+    "where": "Kept on: {places}.",
+    "automatic_on": "Automatic backups are on: every day, keeping the newest {keep}.",
+    "automatic_some_days": "Automatic backups are on, on the days chosen under Settings → System → Backups.",
+    "automatic_off": "Automatic backups are off: turn them on under Settings → System → Backups.",
+    "save_code": (
+        "Console turned backups on for this house and made your recovery code. Save it now, with Show or Download: "
+        "without it, a backup can't be opened."
+    ),
+}
+
+
 # --- usage notifications (alerts.py) --------------------------------------------------------------
 
 USAGE_TITLE_NEAR = "80% of this month's Console credits used"

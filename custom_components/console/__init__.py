@@ -16,7 +16,7 @@ from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, Platform
 from homeassistant.core import CoreState, HomeAssistant, ServiceCall
 from homeassistant.helpers import llm
 
-from . import dashboard, music_app, relay_api, reports, tools, websocket_api, wording
+from . import backups, dashboard, music_app, relay_api, reports, tools, websocket_api, wording
 from .const import DOMAIN, PANEL_URL, STATIC_URL, VERSION
 from .alerts import UsageAlerts
 from .guard import AiGuard
@@ -108,6 +108,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     data.suggestions.start()
     data.style.start()
     data.alerts.start()
+
+    async def backups_by_default(_event=None) -> None:
+        """Once Home Assistant's backups are loaded: turn them on, once, for a house that hasn't (CON-63)."""
+        try:
+            await backups.on_by_default(hass, data)
+        except Exception:  # noqa: BLE001 (backups that can't be turned on mustn't stop Console)
+            _LOGGER.exception("Console: backups couldn't be turned on")
+
+    if hass.state is CoreState.running:
+        entry.async_create_background_task(hass, backups_by_default(), "console backups")
+    else:
+        entry.async_on_unload(hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, backups_by_default))
 
     async def build_dashboard(_event=None) -> None:
         """Once the house's things are all loaded: make the Home dashboard, or bring it up to date."""

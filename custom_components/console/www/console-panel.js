@@ -267,9 +267,7 @@ class ConsolePanel extends HTMLElement {
       </section>
       <section><h2>Backups and your recovery code</h2>
         ${this._backup && this._backup.available ? `
-        <p><b>${this._backup.encrypted ? "Backups are encrypted with your recovery code" : "No recovery code yet"}</b></p>
-        <p class="soft">Every Home Assistant backup from this box, including any copy that leaves it, is locked with your recovery code. Console's relay never keeps the code, and a backup can't be opened without it: not by Console's operator, not by anyone. Keep it somewhere safe that isn't this box. To restore on a new Home Assistant you need two things only: the backup file and this code.</p>
-        <p class="soft">Copies go to: ${esc((this._backup.copies_go_to || []).join(", "))}. ${this._backup.automatic ? "Automatic backups are on." : "Automatic backups are off: turn them on under Settings → System → Backups."}</p>
+        ${this._backupHtml()}
         ${admin ? `<div class="row"><button class="act" data-do="code-show">${this._backup.encrypted ? "Show my recovery code" : "Make my recovery code"}</button><button class="act" data-do="code-download">Download recovery code</button><button class="act" data-do="backup-now">Back up now</button></div>` : ""}
         ${this._code ? `<pre id="code">${esc(this._code)}</pre>` : ""}
         <p class="soft">${esc(this._backupSaid || "")}</p>` : `<p class="soft">Home Assistant's backups aren't set up on this box.</p>`}
@@ -301,6 +299,17 @@ class ConsolePanel extends HTMLElement {
         <div class="row"><input type="text" id="wipe-factory" placeholder="factory reset" autocomplete="off" style="max-width:220px"><button class="act danger" data-do="wipe" data-level="factory">Factory reset Home Assistant</button></div>
       </section>` : `<section><p class="soft">Erasing data and factory reset are for Home Assistant administrators.</p></section>`}
       <p class="soft">${esc(this._wipeSaid || "")}</p>`;
+  }
+
+  // Backups (backups.status, CON-63): only what is true right now, in words from the box (wording.BACKUPS_PAGE).
+  _backupHtml() {
+    const b = this._backup, w = b.words || {};
+    const state = b.locked ? "locked" : b.open_here ? "open_here" : "not_locked";
+    const auto = !b.automatic ? w.automatic_off : b.every === "daily" ? String(w.automatic_on || "").replace("{keep}", b.keep || "") : w.automatic_some_days;
+    return `${b.save_code ? `<div class="note on">${esc(w.save_code)}</div>` : ""}
+        <p><b>${esc(w[`${state}_title`])}</b></p>
+        <p class="soft">${esc(w[state])}</p>
+        <p class="soft">${esc(String(w.where || "").replace("{places}", (b.places || []).join(", ")))} ${esc(auto)}</p>`;
   }
 
   // AI features: each use of Console's cloud agent, what it's for, what it tends to cost, what this house
