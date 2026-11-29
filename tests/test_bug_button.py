@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 
 from custom_components.console import metrics, reports, wording
+from custom_components.console.const import VERSION
 
 from .test_reports import TOKEN, URL, ready, ws
 
@@ -51,7 +52,7 @@ async def test_a_bug_report_is_shown_first_and_carries_no_message_text(hass, con
     shown = (await ws(client, {"type": "console/report/bug", "page": "settings_plan", "note": "The pie chart is empty."}))["result"]
     assert shown["title"] == "Bug: The pie chart is empty."
     text = shown["text"]
-    for part in ("> The pie chart is empty.", "the Plan tab (`settings_plan`)", "Console 0.16.0",
+    for part in ("> The pie chart is empty.", "the Plan tab (`settings_plan`)", f"Console {VERSION}",
                  "`console.conversation`: Console: a chat turn failed (%s)", "`console.conversation`: Console: the local agent failed (TimeoutError)"):
         assert part in text, part
     for secret in ("Priya", "surprise", "zanzibar", "quokka"):

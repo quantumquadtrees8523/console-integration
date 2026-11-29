@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 
 from custom_components.console import reports
+from custom_components.console.const import VERSION
 
 from .test_chat import chat
 from .test_reports import TOKEN, URL, ready, ws
@@ -64,5 +65,5 @@ async def test_the_house_goes_with_it_only_when_they_ask(hass, console, model, l
     model.say("Written up, with your house added. [[other]]")
     _, events = await chat(hass, hass_ws_client, "send that idea about the washing machine, and add what my house looks like", client, thread_id=first["thread_id"])
     text = [e for e in events if e["kind"] == "report"][0]["report"]["text"]
-    assert "**The house now, which they chose to add**" in text and "Console 0.16.0" in text
+    assert "**The house now, which they chose to add**" in text and f"Console {VERSION}" in text
     assert "`light.kitchen` (Kitchen light): on" in text

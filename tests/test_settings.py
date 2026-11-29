@@ -138,3 +138,13 @@ async def test_a_factory_reset_wipes_only_as_home_assistant_closes(hass, console
     hass.bus.async_fire(EVENT_HOMEASSISTANT_CLOSE)
     await hass.async_block_till_done()
     assert wiped == [Path(hass.config.config_dir)]
+
+
+def test_the_manifest_and_const_carry_the_same_version():
+    """The release workflow publishes the manifest's version and checks const.py against it."""
+    import json
+
+    from custom_components.console.const import VERSION
+
+    manifest = Path(__file__).parent.parent / "custom_components/console/manifest.json"
+    assert json.loads(manifest.read_text())["version"] == VERSION
