@@ -161,6 +161,7 @@ SUGGESTIONS_COST = (
 SUGGESTIONS_NO_SUNRISE = "Suggested routines need Sunrise, and it isn't installed."
 SUGGESTION_GONE = "That suggestion isn't here any more."
 SUGGESTION_DIDNT_RUN = "That suggestion didn't run. Nothing changed."
+SUGGESTION_ADMIN_ONLY = "A suggested routine is set up by the household's Home Assistant administrator. Nothing changed."
 
 # Something to ask Console: what fills the chat's suggestions when the house has nothing better to offer.
 ASKS = {

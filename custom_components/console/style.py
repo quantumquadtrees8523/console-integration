@@ -4,7 +4,9 @@ them (short when they're short, casual when they're casual).
 The work is Sunrise's `match-my-style` skill. This module only fires it: on Sunday morning, for each
 signed-in person with enough chat to go on, one turn of Console's own agent *as that person*, so the
 `chat_history` tool (tools.py) hands it that person's own messages and nobody else's. The skill writes
-the result to Sunrise's memory (`reply-style.md`), whose first line every later turn sees.
+the result to Sunrise's memory, whose first line every later turn sees: `reply-style.md` for the house's
+owner, `reply-style-<first name>.md` for everyone else (`note_for`). A member may write only their own
+note (Sunrise's access rule, CON-51), so each run is told which one is theirs.
 
 What a person said stays where it always was: the chat card's history file on this box, read in that
 person's own turn exactly as the earlier messages on their screen already are. Console's store keeps
@@ -16,6 +18,7 @@ from __future__ import annotations
 
 from datetime import datetime
 import logging
+import re
 from typing import Any
 
 from homeassistant.core import Context, HomeAssistant, callback
@@ -32,9 +35,19 @@ SKILL = "match-my-style"
 RUN_PROMPT = (
     f"Weekly run of the {SKILL} skill for me. Follow it exactly (get_skill name={SKILL}), its section "
     "\"Weekly run\" included: read my own messages with the chat_history tool (Console's), compare with "
-    "reply-style.md and update it only if my style really moved, then add a dated line to log.md. Nobody is "
+    "{note} and update it only if my style really moved, then add a dated line to log.md. Nobody is "
     "waiting on this: don't change anything in the house. Reply with one line: what changed, or \"no change\"."
 )
+
+
+def note_for(user) -> str:
+    """A person's own reply-style note, by the skill's naming (Sunrise's access.memory_owner): the house's
+    owner keeps reply-style.md, anyone else reply-style-<first name>.md."""
+    if user is not None and user.is_owner:
+        return "reply-style.md"
+    words = ((user.name if user else "") or "").split()
+    first = re.sub(r"[^a-z0-9]", "", words[0].lower()) if words else ""
+    return f"reply-style-{first or 'yourname'}.md"
 
 
 def fresh() -> dict[str, Any]:
@@ -102,9 +115,10 @@ class Style:
             for user_id in who:
                 context = Context(user_id=user_id)
                 self.data.via[context.id] = PATH_STYLE
+                note = note_for(await self.hass.auth.async_get_user(user_id))
                 try:
                     await conversation.async_converse(
-                        self.hass, RUN_PROMPT, None, context, self.hass.config.language, agent_id="conversation.console"
+                        self.hass, RUN_PROMPT.format(note=note), None, context, self.hass.config.language, agent_id="conversation.console"
                     )
                     done += 1
                 except Exception:  # noqa: BLE001 (one person's run mustn't stop the next person's)

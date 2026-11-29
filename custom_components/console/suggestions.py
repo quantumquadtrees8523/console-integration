@@ -648,6 +648,11 @@ class Suggestions:
         began = time.monotonic()
         item = self._item(sid)
         if item is not None:
+            # Trying a suggested routine changes the house's setup, which Sunrise keeps for administrators (CON-51):
+            # a member's tap is told so in plain words before anything is asked of Sunrise.
+            user = await self.hass.auth.async_get_user(user_id) if user_id else None
+            if not (user and user.is_admin):
+                raise Refused(wording.SUGGESTION_ADMIN_ONLY)
             tried = await self._routine({"op": "try", "id": sid}, user_id)
             if tried.get("error") or not tried.get("ran"):
                 raise Refused(str(tried.get("error") or tried.get("why") or wording.SUGGESTION_DIDNT_RUN))
