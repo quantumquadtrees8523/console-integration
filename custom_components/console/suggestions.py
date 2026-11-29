@@ -249,7 +249,12 @@ class Suggestions:
             api = await llm.async_get_api(self.hass, LLM_API_SUNRISE, ctx)
         except Exception as error:  # noqa: BLE001 (Sunrise missing, or AI turned off)
             raise Refused(str(error) or wording.SUGGESTIONS_NO_SUNRISE) from error
-        result = await api.async_call_tool(llm.ToolInput(tool_name=name, tool_args=args))
+        started = time.time()
+        try:
+            result = await api.async_call_tool(llm.ToolInput(tool_name=name, tool_args=args))
+        finally:  # Console's own call, not another agent's turn (others.py, CON-56)
+            if getattr(self.data, "others", None) is not None:
+                self.data.others.mark_own(started, time.time(), {name})
         data = getattr(result, "data", result)
         return data if isinstance(data, dict) else {}
 
