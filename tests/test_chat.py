@@ -467,3 +467,12 @@ async def test_the_card_keeps_one_turn_one_message_and_shows_a_feed_of_chats_to_
     assert 'el("span", "who"' in script and '"Reply"' in script  # drawn as comments: a name on each, Reply under it
     assert '"console/chat/threads"' not in script  # no switcher: the feed is the one history
     assert '"console/suggestions/seen"' in script and "_drawSuggested" in script and "_drawQuick" in script
+
+
+async def test_a_chats_opening_message_does_not_borrow_the_feeds_centred_strip(hass, console, hass_client):
+    """The feed's "Load earlier chats" strip is `.top` and centred. A chat's ask once sat in a holder of the
+    same name, so it was pushed to the middle and its replies looked like they came before it."""
+    client = await hass_client()
+    script = await (await client.get("/console_static/console-chat-card.js")).text()
+    assert 'top = el("div", "ask")' in script and 'el("div", "top")' not in script
+    assert script.count('class="top"') == 1  # the feed's strip, and only that
