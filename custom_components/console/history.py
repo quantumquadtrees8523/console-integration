@@ -28,6 +28,8 @@ from typing import Any
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
 
+from . import wording
+
 KEEP = 200  # messages in one thread
 THREADS = 200  # threads per person: in a feed, every new ask is a thread
 OPENING = 2  # a chat's opening, shown in the feed: what was asked and the reply to it
@@ -56,6 +58,25 @@ class ChatHistory:
     async def async_load(self) -> None:
         stored = (await self._store.async_load() or {}).get("people", {})
         self.people = {user_id: self._threads(kept) for user_id, kept in stored.items()}
+        self._mend()
+
+    def _mend(self) -> int:
+        """A chat whose last message is the person's, read as the box starts, was being answered when Home
+        Assistant stopped (an update, a crash, a power cut): nothing is answering it now. It gets a reply that says
+        so, carrying their words for a Try again (CON-62). Returns how many chats were mended."""
+        now = datetime.now(UTC).isoformat()
+        mended = 0
+        for threads in self.people.values():
+            for thread in threads:
+                last = thread["messages"][-1] if thread["messages"] else None
+                if last and last.get("who") == "you":
+                    thread["messages"].append({"at": now, "who": "console", "text": wording.TURN_INTERRUPTED, "failed": True,
+                                               "retry": last.get("text")})
+                    thread["at"] = now
+                    mended += 1
+        if mended:
+            self._save()
+        return mended
 
     @staticmethod
     def _threads(kept: Any) -> list[dict[str, Any]]:

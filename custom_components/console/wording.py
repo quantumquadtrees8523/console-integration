@@ -49,6 +49,13 @@ MODEL_FAILED_REPLY = (
     "Something went wrong on my side and I didn't finish that. Nothing else changed. Try again in a moment."
 )
 
+# A chat turn Home Assistant stopped in the middle of (CON-62), and a tap on a suggestion that failed for a reason
+# Console didn't word.
+TURN_INTERRUPTED = (
+    "I didn't finish that: Home Assistant restarted while I was answering. Part of it may already be done, so check "
+    "before you try again."
+)
+
 LEARNED = "I've learned that one: from now on it runs at home, without the cloud."
 
 
@@ -568,6 +575,8 @@ REPORT_CARD = {
     "dont": "Don't send",
     "sending": "Sending…",
     "dropped": "Not sent.",
+    "retry": "Try again",  # under a reply Home Assistant's restart cut short (CON-62)
+    "tap_failed": "That didn't run, and nothing changed. Try again in a moment.",
     "title": "Title",
     "up": "Good reply",
     "down": "Bad reply",
