@@ -103,6 +103,7 @@ class ConsolePanel extends HTMLElement {
       // Which of Console's screens was opened, counted once per visit to a tab (usage details: a fixed name, nothing else).
       if (this._seenTab !== this._tab) { this._seenTab = this._tab; this._ws({ type: "console/metrics/seen", screen: "settings_" + (this._tab === "settings" ? "general" : this._tab) }).catch(() => {}); }
       if (this._tab === "settings") this._backup = await this._ws({ type: "console/backup/status" });
+      if (this._tab === "settings" && !this._wipeWords) { try { this._wipeWords = (await this._ws({ type: "console/wipe/words" })).words; } catch (e) { this._wipeWords = null; } }
       if (this._tab === "features") {
         try { this._features = await this._ws({ type: "console/features" }); } catch (e) { this._features = null; }
         try { this._sugg = await this._ws({ type: "console/suggestions" }); } catch (e) { this._sugg = null; }
@@ -259,6 +260,9 @@ class ConsolePanel extends HTMLElement {
         <p class="soft">${esc(w.erase)}</p>`;
   }
 
+  // The wipes' and Connect again's words (wording.WIPE_PAGE, CON-69).
+  get _ww() { return this._wipeWords || {}; }
+
   _settings(s) {
     const admin = s.is_admin;
     const sw = (s.words || {}).switches || {};
@@ -308,14 +312,15 @@ class ConsolePanel extends HTMLElement {
         ${(s.support.log || []).length ? `<table>${s.support.log.slice().reverse().map((l) => `<tr><td>${esc(l.what)}</td><td class="soft">${dayTime(l.at)}</td></tr>`).join("")}</table>` : `<p class="soft">Nothing has been done in support mode.</p>`}
       </section>
       ${s.unlinked && admin ? `<section><h2>Connect this house to Console again</h2>
-        <p class="soft">This house's Console data was erased here, and it has been refusing Console's relay since. Connecting again lets the relay hand it a cloud-agent key the next time it checks in (within two hours, or sooner if Console's operator asks).</p>
+        <p class="soft">${esc(this._ww.relink)}</p>
         ${admin ? `<div class="row"><button class="act" data-do="relink">Connect again</button></div>` : ""}</section>` : ""}
       ${admin ? `<section><h2>Erase Console and Sunrise data</h2>
-        <p class="soft">Erases what Console and Sunrise keep on this box: everyone's chat history, the agents' notes (Sunrise's memory, its history and any skills you edited), learned sentences, this month's counts, the cloud-agent key and plan, and this house's link to Console's relay. Your devices, dashboards, automations and Home Assistant itself are not touched. To go ahead, type <b>erase my data</b>.</p>
+        <p class="soft">${esc(this._ww.erase)} ${esc(this._ww.type)} <b>erase my data</b>.</p>
         <div class="row"><input type="text" id="wipe-data" placeholder="erase my data" autocomplete="off" style="max-width:220px"><button class="act danger" data-do="wipe" data-level="data">Erase Console and Sunrise data</button></div>
       </section>
       <section><h2>Factory reset Home Assistant</h2>
-        <p class="soft">Erases everything in Home Assistant on this box: every device, room, dashboard, automation, user and setting, and all of Console's and Sunrise's data. Home Assistant restarts as a new install and asks you to create an account. Only the installed add-on integrations (so Console and Sunrise can be set up again) and the backups folder are kept. <b>This can't be undone.</b> To go ahead, type <b>factory reset</b>.</p>
+        <p class="soft">${esc(this._ww.factory)}</p>
+        <p class="soft"><b>${esc(this._ww.factory_after)}</b> ${esc(this._ww.type)} <b>factory reset</b>.</p>
         <div class="row"><input type="text" id="wipe-factory" placeholder="factory reset" autocomplete="off" style="max-width:220px"><button class="act danger" data-do="wipe" data-level="factory">Factory reset Home Assistant</button></div>
       </section>` : ""}
       <p class="soft">${esc(this._wipeSaid || "")}</p>`;
@@ -446,11 +451,11 @@ class ConsolePanel extends HTMLElement {
       }
       else if (what === "sugg-run") { this._suggSaid = "Looking at the house…"; this._draw(); const r = await this._ws({ type: "console/suggestions/run" }); this._suggSaid = r.ran ? `${r.made} new suggestion${r.made === 1 ? "" : "s"}.` : `Skipped: ${r.why}.`; }
       else if (what === "sugg-dismiss") { const r = await this._ws({ type: "console/suggestions/dismiss", suggestion_id: at.id }); this._suggSaid = r.reply; }
-      else if (what === "relink") { await this._ws({ type: "console/relink" }); this._wipeSaid = "Connected again. The cloud agent comes back when the relay next checks in."; }
+      else if (what === "relink") { await this._ws({ type: "console/relink" }); this._wipeSaid = (this._wipeWords || {}).relinked || ""; }
       else if (what === "wipe") {
         const typed = this.shadowRoot.getElementById(`wipe-${at.level}`).value;
         const r = await this._ws({ type: "console/wipe", level: at.level, confirm: typed });
-        this._wipeSaid = at.level === "factory" ? "Home Assistant is restarting as a new install. This page will stop answering." : "Erased. Console and Sunrise have started again with nothing remembered, and this house is no longer connected to Console.";
+        this._wipeSaid = (this._wipeWords || {})[at.level === "factory" ? "factory_done" : "erased"] || "";
         if (r.restarting) return this._draw();
       }
     } catch (error) { const said = this._plain(error); if (what.startsWith("code-") || what === "backup-now") this._backupSaid = said; else if (what === "wipe" || what === "relink") this._wipeSaid = said; else if (what.startsWith("sugg-")) this._suggSaid = said; else this._said = said; }

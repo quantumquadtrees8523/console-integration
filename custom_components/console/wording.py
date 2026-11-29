@@ -79,8 +79,47 @@ UPDATES_OFF = "Updates from Console's site are turned off for this house."
 
 
 UNLINKED = (
-    "This house isn't connected to Console. Its data was erased here. Connect it again in Console settings."
+    "Console's cloud agent is off: this house's Console data was erased here. Press Connect again in Console settings "
+    "to turn it back on. You can still open the house through Console's site."
 )
+
+# The two wipes in Console settings → General (CON-69): what each erases, what happens after, what to do next.
+WIPE_PAGE = {
+    "type": "To go ahead, type",
+    "erase": (
+        "Erases what Console and Sunrise keep on this box: everyone's chat history, the agents' notes (Sunrise's "
+        "memory, its history and any skills you edited), learned sentences, this month's counts, and the cloud-agent "
+        "key and plan. Your devices, dashboards, automations and Home Assistant itself are not touched. Afterwards "
+        "you can still open this house through Console's site, but Console's cloud agent, usage details and reports "
+        "to Surya stay off until you press Connect again here."
+    ),
+    "erased": (
+        "Erased. Console and Sunrise have started again with nothing remembered. You can still open this house through "
+        "Console's site. Console's cloud agent stays off until you press Connect again."
+    ),
+    "factory": (
+        "Erases everything in Home Assistant on this box: every device, room, dashboard, automation, user and setting, "
+        "and all of Console's and Sunrise's data. Home Assistant restarts as a new install and asks for a new account. "
+        "Only the integrations installed through HACS or by hand (so Sunrise and Console can be set up again) and the "
+        "backups folder are kept. This can't be undone."
+    ),
+    "factory_after": (
+        "Afterwards this house can't be reached through Console's site, even if the site still shows its hub as "
+        "connected: the hub's sign-in to Home Assistant is erased too. Setting the box up again needs someone at a "
+        "computer at home: make the new account, give the hub a new Home Assistant token, sign HACS in again, then "
+        "add Sunrise and Console. Tell Surya before you do this, so he can help."
+    ),
+    "factory_done": (
+        "Home Assistant is restarting as a new install, and this page will stop answering. To use Console again, the "
+        "box has to be set up again at home: a new account, the hub's token, HACS, Sunrise and Console."
+    ),
+    "relink": (
+        "This house's Console data was erased here, so it has been turning down the cloud-agent key Console's relay "
+        "offers. You can still open the house through Console's site. Connecting again lets the relay hand it a key "
+        "the next time it checks in (within two hours, or sooner if Console's operator asks)."
+    ),
+    "relinked": "Connected again. The cloud agent comes back when the relay next checks in.",
+}
 
 
 CLOUD_OFF = (

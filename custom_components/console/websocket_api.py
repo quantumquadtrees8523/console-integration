@@ -39,6 +39,7 @@ def async_setup(hass: HomeAssistant) -> None:
         ws_support_set,
         ws_wipe,
         ws_relink,
+        ws_wipe_words,
         ws_backup_status,
         ws_backup_code,
         ws_backup_now,
@@ -187,6 +188,13 @@ async def ws_wipe(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
         connection.send_error(msg["id"], "not_confirmed", str(error))
         return
     connection.send_result(msg["id"], done)
+
+
+@websocket_api.websocket_command({vol.Required("type"): "console/wipe/words"})
+@callback
+def ws_wipe_words(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """What Console settings says about the two wipes and connecting again: what happens after, and what to do."""
+    connection.send_result(msg["id"], {"words": wording.WIPE_PAGE})
 
 
 @websocket_api.websocket_command({vol.Required("type"): "console/relink"})
