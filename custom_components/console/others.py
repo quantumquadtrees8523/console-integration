@@ -1,6 +1,11 @@
 """Turns other agents take in this house (Claude, through Home Assistant's MCP server), counted from
 the Sunrise tool calls they make. Console sees only which tools ran, never what was said: a burst of
-calls with less than 90 seconds between them is one turn, labelled by its tools."""
+calls with less than 90 seconds between them is one turn, labelled by its tools.
+
+Console's own calls are not another agent's: its agent's turns, and its own plumbing (the chat card's
+suggestions reading how the house is used, a tapped routine). Each marks when it called which tools
+(`mark_own`), and those calls are left out (CON-56: the chat card's hourly read showed up as requests by Claude).
+A call by another agent at the same moment, to a different tool, still counts."""
 
 from __future__ import annotations
 
@@ -22,7 +27,7 @@ class OtherAgents:
         self.hass = hass
         self.data = data
         self.since = time.time()
-        self.own: list[tuple[float, float]] = []
+        self.own: list[tuple[float, float, frozenset[str] | None]] = []  # (from, to, which tools; None: any)
         self._open: list[dict] = []
         self._stop = None
 
@@ -36,9 +41,13 @@ class OtherAgents:
             self._stop()
 
     @callback
-    def mark_own(self, started: float, ended: float) -> None:
-        """A stretch of time in which the tool calls were Console's own."""
-        self.own = [w for w in self.own if w[1] > time.time() - 3600] + [(started - 1, ended + 1)]
+    def mark_own(self, started: float, ended: float, tools: set[str] | None = None) -> None:
+        """A stretch of time in which the tool calls were Console's own: all of them (its agent's turn), or only
+        calls to these tools (one of its own calls)."""
+        self.own = [w for w in self.own if w[1] > time.time() - 3600] + [(started - 1, ended + 1, frozenset(tools) if tools else None)]
+
+    def _own(self, call: dict) -> bool:
+        return any(a <= call["ts"] <= b and (tools is None or call.get("tool") in tools) for a, b, tools in self.own)
 
     def _calls(self) -> list[dict]:
         for entry in self.hass.config_entries.async_entries("sunrise"):
@@ -56,7 +65,7 @@ class OtherAgents:
         """Count the turns that have ended since the last look. Returns how many were counted."""
         fresh = [
             c for c in self._calls()
-            if c.get("ts", 0) > self.since and not any(a <= c["ts"] <= b for a, b in self.own)
+            if c.get("ts", 0) > self.since and not self._own(c)
         ]  # fmt: skip
         if fresh:
             self.since = max(c["ts"] for c in fresh)
