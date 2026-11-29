@@ -203,7 +203,7 @@ def ws_relink(hass: HomeAssistant, connection: websocket_api.ActiveConnection, m
 @websocket_api.websocket_command({vol.Required("type"): "console/backup/status"})
 @callback
 def ws_backup_status(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
-    connection.send_result(msg["id"], backups.status(hass))
+    connection.send_result(msg["id"], backups.status(hass, hass.data[DOMAIN]))
 
 
 @websocket_api.websocket_command({vol.Required("type"): "console/backup/recovery_code"})
@@ -213,6 +213,7 @@ async def ws_backup_code(hass: HomeAssistant, connection: websocket_api.ActiveCo
     """The recovery code, for an administrator to write down or download. Made here if there is none."""
     try:
         connection.send_result(msg["id"], await backups.recovery_code(hass))
+        backups.code_seen(hass.data[DOMAIN])
     except backups.Unavailable as error:
         connection.send_error(msg["id"], "unavailable", str(error))
 
