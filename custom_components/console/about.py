@@ -78,9 +78,12 @@ async def facts(hass: HomeAssistant) -> dict[str, Any]:
         ],
         "when_it_cannot": "call console_handoff: the person gets steps and a block to paste into Claude Code",
         "what_is_kept": (
-            "Chats are kept on this box only, per signed-in person, as threads with the steps behind each reply, "
+            "Chats are kept on this box, per signed-in person, as threads with the steps behind each reply, "
             "and are deletable in the chat card's list and in Console settings under What the house knows about "
-            "you. Monthly totals (counts by kind and route, and "
+            "you. Each request the cloud agent answers goes from the box to OpenRouter, an AI provider, and on to "
+            "DeepSeek's models, with that chat's recent messages, the exposed things and their state, and what the "
+            "tools found; the weekly reply-style run sends up to 200 of a person's own messages the same way. None "
+            "of it goes through Console's relay. Monthly totals (counts by kind and route, and "
             "credits used) go to Console's relay, and so do counts of what kind of thing each request was, as "
             "labels from a fixed list such as lights.on_off, which the relay adds to one total for all houses "
             "and does not keep for this house; no message, device name or room does. Usage details (how often each "
