@@ -392,7 +392,8 @@ class ConsoleChatCard extends HTMLElement {
     this._busy = true;
     const seq = this._seq, into = null;   // a tap under the feed is a new chat
     let done = null, failed = null;
-    try { done = await this._ws({ type: "console/suggestions/tap", suggestion_id: item.id, thread_id: into ? into.id : null }); } catch (e) { failed = String(e.message || e); }
+    // A refusal is in Console's own words (wording.py); anything else (a dropped connection, Home Assistant's own error) is said plainly.
+    try { done = await this._ws({ type: "console/suggestions/tap", suggestion_id: item.id, thread_id: into ? into.id : null }); } catch (e) { failed = e && e.code === "refused" && e.message ? String(e.message) : (this._words || {}).tap_failed || ""; }
     this._busy = false;
     if (done && done.ask) { this._send(done.ask); this._loadSuggested(); return; }   // something to ask: sent like any message
     if (seq !== this._seq) return;
@@ -674,6 +675,11 @@ class ConsoleChatCard extends HTMLElement {
     const meta = message.meta || {};
     work.close(meta, meta.ms);
     if (!message.asks) this._thumbs(turn, post, message.at, message.rating);
+    if (message.retry && post) {   // a reply Home Assistant's restart cut short: their words again, in the same chat (CON-62)
+      const again = el("button", "", (this._words || {}).retry || ""); again.type = "button";
+      again.addEventListener("click", () => this._send(message.retry, post));
+      turn.foot.appendChild(again);
+    }
     if (message.report) this._report(turn, message.report, post, message.at);
     return turn;
   }

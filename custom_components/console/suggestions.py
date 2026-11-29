@@ -650,7 +650,7 @@ class Suggestions:
         if item is not None:
             tried = await self._routine({"op": "try", "id": sid}, user_id)
             if tried.get("error") or not tried.get("ran"):
-                raise Refused(str(tried.get("error") or tried.get("why") or wording.SUGGESTION_DIDNT_RUN))
+                raise Refused(wording.SUGGESTION_DIDNT_RUN)  # Sunrise's own reason is for an agent, not the person (CON-62)
             row, name, kind = item, item["name"], "routine"
             done = wording.routine_ran(name, tried.get("things") or [])
             things = tried.get("things") or []

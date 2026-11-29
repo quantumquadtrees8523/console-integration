@@ -28,6 +28,8 @@ from typing import Any
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
 
+from . import wording
+
 KEEP = 200  # messages in one thread
 THREADS = 200  # threads per person: in a feed, every new ask is a thread
 OPENING = 2  # a chat's opening, shown in the feed: what was asked and the reply to it
@@ -140,6 +142,25 @@ class ChatHistory:
     def changed(self) -> None:
         """A message was changed in place (a report's state)."""
         self._save()
+
+    def mend(self) -> int:
+        """A chat whose last message is the person's, read as the box starts (Console's setup calls this right after
+        loading), was being answered when Home Assistant stopped (an update, a crash, a power cut): nothing is
+        answering it now. It gets a reply that says so, carrying their words for a Try again (CON-62). Returns how
+        many chats were mended."""
+        now = datetime.now(UTC).isoformat()
+        mended = 0
+        for threads in self.people.values():
+            for thread in threads:
+                last = thread["messages"][-1] if thread["messages"] else None
+                if last and last.get("who") == "you":
+                    thread["messages"].append({"at": now, "who": "console", "text": wording.TURN_INTERRUPTED, "failed": True,
+                                               "retry": last.get("text")})
+                    thread["at"] = now
+                    mended += 1
+        if mended:
+            self._save()
+        return mended
 
     def context(self, user_id: str, thread_id: str, count: int) -> list[dict[str, Any]]:
         """The last `count` messages of a thread, for the model to pick the conversation up from."""
