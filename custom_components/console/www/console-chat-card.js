@@ -399,8 +399,10 @@ class ConsoleChatCard extends HTMLElement {
 
   // One chat in the feed, as a comment thread: the ask on top, then, indented under it, Console's answer,
   // the rest of the replies (closed until asked for) and the box to reply in.
+  // The ask's holder is "ask", never "top": that name is the feed's own strip (Load earlier chats), which is
+  // centred, and an ask that borrowed it sat in the middle with its replies to the left of it.
   _post(chat) {
-    const node = el("div", "post"), top = el("div", "top"), thread = el("div", "thread"), first = el("div", "first"), replies = el("div", "replies");
+    const node = el("div", "post"), top = el("div", "ask"), thread = el("div", "thread"), first = el("div", "first"), replies = el("div", "replies");
     const post = { id: chat.id || null, title: chat.title || "", count: 0, node, top, first, replies, open: false, from: null };
     replies.hidden = true;
     post.view = el("button", "view"); post.view.type = "button";
