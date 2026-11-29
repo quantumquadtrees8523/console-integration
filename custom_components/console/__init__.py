@@ -110,12 +110,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     data.alerts.start()
 
     async def build_dashboard(_event=None) -> None:
-        """Once the house's things are all loaded: make the Home dashboard, or bring it up to date."""
+        """Once the house's things are all loaded: make the Home dashboard, or bring it up to date. From then on it
+        follows the house (renames, new and removed things, what's exposed: dashboard.Follower, CON-65)."""
         try:
             await dashboard.ensure_resource(hass, CARD_URL)
             await dashboard.ensure(hass, data)
         except Exception:  # noqa: BLE001 (a dashboard that can't be built mustn't stop Console)
             _LOGGER.exception("Console: the Home dashboard couldn't be built")
+        entry.async_on_unload(dashboard.Follower(hass, data).start())
 
     if hass.state is CoreState.running:
         entry.async_create_background_task(hass, build_dashboard(), "console dashboard")
