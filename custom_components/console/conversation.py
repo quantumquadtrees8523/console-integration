@@ -331,9 +331,13 @@ class ConsoleAgent(conversation.ConversationEntity):
     ) -> conversation.ConversationResult:
         token = PATH.set(path_of(self.data, user_input))  # every count and spend in this turn goes to its path
         began = STARTED.set(time.monotonic())
+        asking = user_input.context.id if user_input.context is not None else None
+        if asking:
+            self.data.asking.add(asking)  # what this turn switches, it switches on its asker's behalf (switch.may_change)
         try:
             return await self._handle(user_input, chat_log)
         finally:
+            self.data.asking.discard(asking)
             STARTED.reset(began)
             PATH.reset(token)
 

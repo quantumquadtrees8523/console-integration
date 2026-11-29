@@ -108,6 +108,14 @@ AGENT_OFF_REPLY = (
     "I couldn't do that one: Console's cloud agent is switched off under AI features, so I can only do plain "
     "commands like \u201cturn off the kitchen lights\u201d."
 )
+SWITCH_ADMIN_ONLY = "Only a Home Assistant administrator can change Console's switches for this house."
+SWITCHES_PAGE = {  # Console settings → General → Off switches (CON-54)
+    "admin_only": "Only a Home Assistant administrator can turn these on or off.",
+    "where": (
+        "Both are also switches in Home Assistant, for an administrator's automations. Assist and voice "
+        "speakers can't change them."
+    ),
+}
 AI_OFF_TOOLS = "AI is turned off for this house, in Console settings in Home Assistant. No AI agent can use its tools until someone there turns it back on."
 
 
