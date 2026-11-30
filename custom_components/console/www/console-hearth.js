@@ -235,10 +235,17 @@ export class HearthCard extends HTMLElement {
   }
 }
 
+// Home Assistant swaps in its own element registry while it starts. A card that registered before the
+// swap is gone afterwards, and the dashboard shows "Configuration error" in its place (the chat card met
+// this first). So: register, then look again a few times and register again if the card was dropped.
 export function register(tag, cls, name, description) {
-  if (!customElements.get(tag)) {
-    try { customElements.define(tag, cls); } catch (e) { /* another copy got there first */ }
-  }
+  const define = () => {
+    if (customElements.get(tag)) return;
+    try { customElements.define(tag, class extends cls {}); } catch (e) { /* another copy got there first */ }
+  };
+  define();
+  for (const wait of [300, 1000, 2500, 6000, 15000]) setTimeout(define, wait);
+  window.addEventListener("load", define);
   window.customCards = window.customCards || [];
   if (!window.customCards.some((card) => card.type === tag)) window.customCards.push({ type: tag, name, description, preview: false });
 }

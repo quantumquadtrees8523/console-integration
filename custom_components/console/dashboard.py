@@ -155,7 +155,35 @@ def build(hass: HomeAssistant) -> dict[str, Any]:
     if rest := [eid for domain in ("lock", "cover", "switch", "input_boolean", "fan", "humidifier") for eid in _sorted(hass, of(domain))]:
         sections.append({"type": "grid", "cards": [{"type": "custom:console-things-card", "title": wording.HOME_THINGS, "entities": rest, "grid_options": FULL}]})
     view = {"type": "sections", "title": TITLE, "path": "home", "icon": ICON, "theme": theme.NAME, "max_columns": 3, "dense_section_placement": True, "sections": sections}
-    return {"views": [view]}
+    return {"views": [view, *_screens()]}
+
+
+# The tabs Console writes. A tab with any other path is somebody's own, and a rebuild keeps it.
+OWN_VIEWS = ("home", "devices", "routines", "notifications")
+
+
+def _screens() -> list[dict[str, Any]]:
+    """Console's other screens as tabs beside Home: devices, routines and notifications (www/console-screens.js).
+    They read the house themselves, so their config names nothing in it."""
+
+    def screen(title: str, path: str, icon: str, *cards: dict[str, Any]) -> dict[str, Any]:
+        section = {"type": "grid", "column_span": 3, "cards": [card | {"grid_options": FULL} for card in cards]}
+        return {"type": "sections", "title": title, "path": path, "icon": icon, "theme": theme.NAME, "max_columns": 3, "sections": [section]}
+
+    def ask(placeholder: str) -> dict[str, Any]:
+        return {"type": "custom:console-ask-card", "placeholder": placeholder, "chat": f"/{URL_PATH}/home"}
+
+    return [
+        screen(wording.SCREEN_DEVICES, "devices", "mdi:devices", ask(wording.ASK_DEVICES), {"type": "custom:console-devices-card", "title": wording.SCREEN_DEVICES}),
+        screen(wording.SCREEN_ROUTINES, "routines", "mdi:playlist-play", ask(wording.ASK_ROUTINES), {"type": "custom:console-routines-card", "title": wording.SCREEN_ROUTINES}),
+        screen(wording.SCREEN_NOTIFICATIONS, "notifications", "mdi:bell-outline", {"type": "custom:console-notifications-card", "title": wording.SCREEN_NOTIFICATIONS, "settings": "/console"}),
+    ]
+
+
+def _with_their_tabs(config: dict[str, Any], current: Any) -> dict[str, Any]:
+    """Console's config, plus any tab on the dashboard now that Console didn't write: a rebuild keeps those."""
+    theirs = [v for v in ((current or {}).get("views") or []) if isinstance(v, dict) and v.get("path") not in OWN_VIEWS]
+    return {**config, "views": [*config["views"], *theirs]} if theirs else config
 
 
 class Refused(ValueError):
@@ -248,7 +276,8 @@ def _collection(hass: HomeAssistant):
 
 async def ensure(hass: HomeAssistant, data, *, force: bool = False, make_default: bool = True) -> dict[str, Any]:
     """Create Console's Home dashboard, or bring it up to date with the house. A dashboard someone has
-    edited since Console last wrote it is left alone unless `force`. Returns what was done."""
+    edited since Console last wrote it is left alone unless `force`; a tab they added is kept either way.
+    Returns what was done."""
     from homeassistant.components.lovelace.const import LOVELACE_DATA  # noqa: PLC0415
 
     kept = data.data.setdefault("dashboard", {})
@@ -262,11 +291,11 @@ async def ensure(hass: HomeAssistant, data, *, force: bool = False, make_default
         )
         created = True
     board = lovelace.dashboards[URL_PATH]
-    config = build(hass)
     try:
         current = await board.async_load(False)
     except Exception:  # noqa: BLE001 (no config saved yet)
         current = None
+    config = _with_their_tabs(build(hass), None if created else current)
     did = "unchanged"
     if current is None or created:
         await board.async_save(config)

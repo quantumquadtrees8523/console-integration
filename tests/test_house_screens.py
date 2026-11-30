@@ -226,3 +226,35 @@ async def test_the_home_cards_and_their_fonts_are_served_from_the_box(hass, cons
     for font in ("fraunces-latin-opsz-normal", "fraunces-latin-opsz-italic", "figtree-latin-wght-normal"):
         assert f"fonts/{font}.woff2" in look
         assert (await client.get(f"/console_static/fonts/{font}.woff2")).status == 200
+
+
+async def test_home_has_consoles_other_screens_as_tabs(hass, console, hass_client):
+    config = dashboard.build(hass)
+    assert [v["path"] for v in config["views"]] == list(dashboard.OWN_VIEWS)
+    kinds = [[c["type"] for s in v["sections"] for c in s["cards"]] for v in config["views"][1:]]
+    assert kinds == [
+        ["custom:console-ask-card", "custom:console-devices-card"],
+        ["custom:console-ask-card", "custom:console-routines-card"],
+        ["custom:console-notifications-card"],
+    ]
+    assert all(v["theme"] == "Console" for v in config["views"])
+    assert dashboard.check(hass, config)["ok"]
+    client = await hass_client()
+    assert 'import "./console-screens.js"' in await (await client.get("/console_static/console.js")).text()
+    screens = await (await client.get("/console_static/console-screens.js")).text()
+    for tag in ("ask", "devices", "routines", "notifications"):
+        assert f'register("console-{tag}-card"' in screens
+
+
+async def test_a_rebuild_keeps_a_tab_someone_added(hass, console):
+    from homeassistant.components.lovelace.const import LOVELACE_DATA
+
+    board = hass.data[LOVELACE_DATA].dashboards[dashboard.URL_PATH]
+    mine = {"type": "sections", "title": "On / Off", "path": "on-off", "sections": []}
+    await board.async_save({"views": [{"title": "Home", "path": "home", "cards": []}, mine]})
+    assert (await dashboard.ensure(hass, console))["did"].startswith("left alone")  # edited by hand: not touched by itself
+    assert (await dashboard.ensure(hass, console, force=True))["did"] == "rebuilt"
+    views = (await board.async_load(False))["views"]
+    assert [v["path"] for v in views] == [*dashboard.OWN_VIEWS, "on-off"] and views[-1] == mine
+    assert views[0]["type"] == "sections" and views[0]["sections"]  # Console's own Home is the fresh one
+    assert (await dashboard.ensure(hass, console))["did"] == "unchanged"  # and it now counts as Console's, tab and all

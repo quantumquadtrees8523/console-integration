@@ -15,6 +15,12 @@ HOME_SPEAKERS = "Music and speakers"
 HOME_CLIMATE = "Climate"
 HOME_THINGS = "Doors, shades and switches"
 NO_ROOM = "No room yet"
+# Console's other screens, as tabs of the Home dashboard.
+SCREEN_DEVICES = "Devices"
+SCREEN_ROUTINES = "Routines"
+SCREEN_NOTIFICATIONS = "Notifications"
+ASK_DEVICES = "Ask about a device, or ask Console to change one"
+ASK_ROUTINES = "Describe a routine and Console will write it"
 OFF_SWITCHES_TITLE = "Off switches"
 # What each off switch means right now, in a sentence, under its name.
 OFF_SWITCHES = {

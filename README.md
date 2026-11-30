@@ -83,6 +83,17 @@ Home Assistant's own editor, sidebar and apps all work with it:
 | `custom:console-climate-card` | Each thermostat: the target, warmer and cooler, its modes |
 | `custom:console-things-card` | Locks, shades, switches, fans. Unlocking a lock, or opening a garage door or gate, asks first |
 
+Beside Home, the same dashboard has three more tabs, each one card (plus a box to ask Console):
+
+| Tab | Card | Shows |
+|---|---|---|
+| Devices | `custom:console-devices-card` | Every device by room, with a search box. An administrator opens Home Assistant's page for the device (rename, move, hide, remove) and **Add** opens Home Assistant's own; anyone else gets the device's controls and history |
+| Routines | `custom:console-routines-card` | Automations, scenes and scripts: when each last ran, **Run**, on and off for an automation. **Edit** and **New** open Home Assistant's editors |
+| Notifications | `custom:console-notifications-card` | Home Assistant's notifications (Console's notes about credits, support mode and setup are among them), each with a dismiss |
+| on Devices and Routines | `custom:console-ask-card` | One question to Console and its answer, on the page. Each is a new chat; replying is the chat card's |
+
+A tab you add to this dashboard yourself is kept when Console rebuilds it.
+
 - Every card takes its things from its config (`rooms: [{name, entities}]` or `entities: [...]`), so they
   can be added to any dashboard from Home Assistant's card picker. A kind of thing the house doesn't have
   gets no card on Home.

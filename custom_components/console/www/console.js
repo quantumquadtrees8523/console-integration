@@ -5,6 +5,7 @@
 // Home dashboard writes that from the house, dashboard.py), never from this file. It shows what Home
 // Assistant says about them, including "Can't reach", and acts through Home Assistant's own services.
 import { HearthCard, esc, icon, ids, nameOf, register, rooms, shortName, unreachable } from "./console-hearth.js";
+import "./console-screens.js"; // Console's other screens (ask, devices, routines, notifications): one resource loads them all
 
 const rawIcon = (name) => `<ha-icon icon="${esc(name)}" aria-hidden="true"></ha-icon>`;
 const pct = (value, max) => Math.max(0, Math.min(100, Math.round((Number(value) / max) * 100)));
