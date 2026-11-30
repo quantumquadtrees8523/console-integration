@@ -204,7 +204,7 @@ const KIND_NAME = { automation: "Routine", scene: "Scene", script: "Script" };
 
 class ConsoleRoutinesCard extends HearthCard {
   static getStubConfig() { return {}; }
-  check(config) { this._kind = "all"; this._ran = null; return { title: "Routines", ...config }; }
+  check(config) { this._kind = "all"; this._ran = null; this._older = false; return { title: "Routines", stale_days: 7, ...config }; }
   getCardSize() { return 8; }
   getGridOptions() { return GRID; }
   watched() {
@@ -227,13 +227,25 @@ class ConsoleRoutinesCard extends HearthCard {
       .ft { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto; padding-top: 14px; font-size: 14px; }
       .ft div { display: flex; gap: 6px; }
       .pill ha-icon { --mdc-icon-size: 16px; vertical-align: -3px; }
+      .older { margin-top: 22px; padding-top: 14px; border-top: 1px solid var(--h-border); }
+      .oh { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+      .fold { font-size: 15px; font-weight: 600; color: var(--h-fg); display: inline-flex; align-items: center; gap: 4px; }
+      .fold .soft { font-weight: 400; }
     `;
   }
   render() {
     const admin = Boolean(this._hass.user && this._hass.user.is_admin);
     const all = this.watched().map((id) => [id, this.st(id)]).filter(([, st]) => st);
-    const list = all.filter(([id]) => this._kind === "all" || id.startsWith(this._kind + ".")).sort((a, b) => nameOf(a[1], a[0]).localeCompare(nameOf(b[1], b[0])));
-    const cards = list.map(([id, st]) => {
+    // Newest use first. One that last ran more than a week ago goes under "Not used lately", folded away;
+    // one that has never run stays in the main list (it may be new), after the ones that have.
+    const lastOf = (id, st) => { const when = id.startsWith("scene.") ? (unreachable(st) ? "" : st.state) : st.attributes.last_triggered; const t = when ? new Date(when).getTime() : NaN; return Number.isNaN(t) ? 0 : t; };
+    const edge = Date.now() - (Number(this._config.stale_days) || 7) * 86400000;
+    const list = all.filter(([id]) => this._kind === "all" || id.startsWith(this._kind + "."))
+      .sort((a, b) => lastOf(b[0], b[1]) - lastOf(a[0], a[1]) || nameOf(a[1], a[0]).localeCompare(nameOf(b[1], b[0])));
+    const older = list.filter(([id, st]) => { const t = lastOf(id, st); return t && t < edge; });
+    const recent = list.filter((row) => !older.includes(row));
+    const stillOn = older.filter(([id, st]) => id.startsWith("automation.") && st.state === "on").map(([id]) => id);
+    const card = ([id, st]) => {
       const kind = id.split(".")[0];
       const dead = unreachable(st) && kind !== "scene";
       const on = kind !== "automation" || st.state === "on";
@@ -248,15 +260,29 @@ class ConsoleRoutinesCard extends HearthCard {
           ${admin && edit ? `<button class="pill" data-act="edit" data-path="${esc(edit)}" data-k="edit:${esc(id)}" aria-label="Edit ${esc(name)}">Edit</button>` : ""}
           <button class="pill" data-act="run" data-id="${esc(id)}" data-k="run:${esc(id)}" aria-label="Run ${esc(name)}" ${dead ? "disabled" : ""}>${icon("play")} Run</button></div></div>
       </article>`;
-    }).join("");
+    };
+    const cards = recent.map(card).join("");
+    const days = Number(this._config.stale_days) || 7;
+    const shelf = older.length ? `<section class="older"><div class="oh">
+        <button class="link fold" data-act="older" data-k="older" aria-expanded="${this._older}">${icon(this._older ? "chevron-down" : "chevron-right")} Not used lately <span class="soft">· ${older.length} · last ran more than ${days} days ago</span></button>
+        ${admin && this._older && stillOn.length ? `<button class="pill" data-act="rest" data-k="rest">Turn off the ${stillOn.length} still on</button>` : ""}</div>
+        ${this._older ? `<div class="grid">${older.map(card).join("")}</div>` : ""}</section>` : "";
     return `<div class="top"><div><p class="kick">What the house does by itself</p><h1>${esc(this._config.title)}</h1></div>
         ${admin ? `<button class="pill strong" data-act="new" data-k="new">${icon("plus")} New</button>` : ""}</div>
       <div class="seg kinds" role="group" aria-label="Kind">${KINDS.map(([k, label]) => `<button data-act="kind" data-kind="${k}" data-k="kind:${k}" aria-pressed="${this._kind === k}">${label}</button>`).join("")}</div>
-      ${cards ? `<div class="grid">${cards}</div>` : `<p class="empty">${all.length ? "None of that kind yet." : "No routines yet. Describe one to Console and it will write it."}</p>`}`;
+      ${cards ? `<div class="grid">${cards}</div>` : older.length ? "" : `<p class="empty">${all.length ? "None of that kind yet." : "No routines yet. Describe one to Console and it will write it."}</p>`}${shelf}`;
   }
   act(name, at) {
     const id = at.dataset.id;
     if (name === "kind") { this._kind = at.dataset.kind; this.draw(); }
+    else if (name === "older") { this._older = !this._older; this.draw(); }
+    // Turning off is a tap, never automatic: an alarm for a leak may rightly go a year without running.
+    // A routine that is off is still in Home Assistant, so Console and Claude can find it and turn it on.
+    else if (name === "rest") {
+      const edge = Date.now() - (Number(this._config.stale_days) || 7) * 86400000;
+      const stale = this.watched().filter((x) => { const st = this.st(x); const t = st && st.attributes.last_triggered ? new Date(st.attributes.last_triggered).getTime() : NaN; return x.startsWith("automation.") && st && st.state === "on" && t && t < edge; });
+      if (stale.length) this.call("automation", "turn_off", { entity_id: stale });
+    }
     else if (name === "new") go("/config/automation/edit/new");
     else if (name === "edit") go(at.dataset.path);
     else if (name === "flip") this.call("automation", at.getAttribute("aria-checked") === "true" ? "turn_off" : "turn_on", { entity_id: id });

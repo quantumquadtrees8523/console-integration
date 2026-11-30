@@ -88,7 +88,7 @@ Beside Home, the same dashboard has three more tabs, each one card (plus a box t
 | Tab | Card | Shows |
 |---|---|---|
 | Devices | `custom:console-devices-card` | Every device by room, with a search box. An administrator opens Home Assistant's page for the device (rename, move, hide, remove) and **Add** opens Home Assistant's own; anyone else gets the device's controls and history |
-| Routines | `custom:console-routines-card` | Automations, scenes and scripts: when each last ran, **Run**, on and off for an automation. **Edit** and **New** open Home Assistant's editors |
+| Routines | `custom:console-routines-card` | Automations, scenes and scripts, the most recently used first: when each last ran, **Run**, on and off for an automation. One that last ran more than a week ago is folded under **Not used lately**, where an administrator can turn off the ones still on with one tap (never by itself: an alarm may rightly go a year without running). A routine that is off stays in Home Assistant, so Console and Claude can still find it and turn it back on. **Edit** and **New** open Home Assistant's editors |
 | Notifications | `custom:console-notifications-card` | Home Assistant's notifications (Console's notes about credits, support mode and setup are among them), each with a dismiss |
 | on Devices and Routines | `custom:console-ask-card` | One question to Console and its answer, on the page. Each is a new chat; replying is the chat card's |
 
