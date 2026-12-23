@@ -260,3 +260,8 @@ pytest
 ```
 
 A release is a tag `vX.Y.Z` that matches `version` in `custom_components/console/manifest.json`.
+
+## License
+
+MITNC-1.0 (`LicenseRef-MITNC-1.0`, see `LICENSE`): MIT-style terms for everyone except Anthropic, PBC and its
+affiliates. Source-available, not OSI open source. The two typefaces keep their own SIL Open Font License.
