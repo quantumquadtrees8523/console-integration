@@ -24,6 +24,7 @@ from .guard import AiGuard
 from .history import ChatHistory
 from .learned import Learned
 from .others import OtherAgents
+from .people import Logins
 from .state import ConsoleData
 from .style import Style
 from .suggestions import Suggestions
@@ -49,6 +50,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     data.style = Style(hass, data)
     data.alerts = UsageAlerts(hass, data)
     data.nudges = Nudges(hass, data)
+    data.logins = Logins(hass)
     data.history = ChatHistory(hass)
     await data.history.async_load()
     hass.data[DOMAIN] = data
@@ -70,6 +72,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             relay_api.SupportView,
             relay_api.TokenView,
             relay_api.AllowView,
+            relay_api.PeopleView,
             relay_api.UpdateView,
             *music_app.VIEWS,
         ):
