@@ -7,3 +7,4 @@ gazetteer-matcher==1.1.0  # conversation's (llm tool calls import it)
 hassil==3.12.1  # conversation's (llm tool calls import it)
 home-assistant-intents==2026.10.6  # conversation's (llm tool calls import it)
 home-assistant-frontend==20260930.5  # frontend's (Console registers a panel and a card)
+habluetooth==7.1.2  # Home Assistant 2026.10.4's own pin; 10.x drops what the test plugin patches
