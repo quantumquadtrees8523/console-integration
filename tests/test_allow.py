@@ -34,7 +34,7 @@ async def _trade(client, code, verifier):
 async def test_the_owner_gets_a_code_only_the_asking_app_can_use(hass, console, hass_client, local_auth):
     user, token = await _owner(hass, local_auth)
     client = await hass_client(token)
-    assert await (await client.get(PATH)).json() == {"ok": True}
+    assert await (await client.get(PATH)).json() == {"ok": True, "people": True}
     code = (await (await client.post(PATH, json=ASK)).json())["code"]
     assert (await _trade(client, code, "w" * 64)).status == 400
     code = (await (await client.post(PATH, json=ASK)).json())["code"]
@@ -67,5 +67,5 @@ async def test_nobody_but_the_owner(hass, console, hass_client, hass_client_no_a
     for token in (hass_read_only_access_token, None):
         hass_admin_user.is_owner = False
         client = await hass_client(token) if token else await hass_client()
-        assert await (await client.get(PATH)).json() == {"ok": False}
+        assert await (await client.get(PATH)).json() == {"ok": False, "people": True}
         assert (await client.post(PATH, json=ASK)).status == 403
