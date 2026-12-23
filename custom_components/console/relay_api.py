@@ -7,7 +7,7 @@
   all houses and tells this box in the next handover that it can forget the batch).
 - POST /api/console/relay/notify: show the household a notification.
 - POST /api/console/relay/update: install the latest release of each HACS integration that has one waiting,
-  then restart Home Assistant once (updates.py). Refused while switch.console_updates is off.
+  or the versions of Sunrise and Console it names, then restart Home Assistant once (updates.py). Refused while switch.console_updates is off.
 
 The usage summary is counts and labels only (see state.ConsoleData.summary). No message, device name or
 room ever goes in it.
@@ -27,7 +27,7 @@ from . import wording
 from .const import DOMAIN, VERSION
 from .state import ConsoleData
 from .status import status
-from .updates import hacs_updates, update_all
+from .updates import hacs_updates, named, update_all
 
 
 def _admin(request: web.Request) -> bool:
@@ -183,7 +183,11 @@ class UpdateView(HomeAssistantView):
             body = await request.json() if request.can_read_body else {}
         except ValueError:
             return self.json_message("That wasn't JSON.", 400)
-        restart = bool((body or {}).get("restart", True)) if isinstance(body, dict) else True
-        done = await update_all(hass, data, "Console's operator", restart=restart)
+        body = body if isinstance(body, dict) else {}
+        try:
+            versions = named(body.get("versions"))
+        except ValueError as exc:
+            return self.json_message(str(exc), 400)
+        done = await update_all(hass, data, "Console's operator", restart=bool(body.get("restart", True)), versions=versions)
         await data.async_save_now()
         return self.json(done)

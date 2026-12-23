@@ -119,3 +119,90 @@ async def test_a_home_assistant_with_the_marketplace_is_updated_the_same_way(has
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=5))
     await hass.async_block_till_done()
     assert len(restarts) == 1
+
+
+def _by_link(hass: HomeAssistant, sunrise: str = "v0.7.1", console: str = "v0.19.0", lands: bool = True) -> list[ServiceCall]:
+    """Sunrise and Console in the Marketplace with no GitHub sign-in: it has no newer release to offer."""
+    from custom_components.console.updates import OURS
+
+    reg = er.async_get(hass)
+    for key, now in (("sunrise", sunrise), ("console", console)):
+        name, repo = OURS[key]
+        reg.async_get_or_create("update", "marketplace", repo, suggested_object_id=key)
+        hass.states.async_set(f"update.{key}", "off", {"friendly_name": name, "installed_version": now, "latest_version": now})
+    reg.async_get_or_create("update", "marketplace", "42", suggested_object_id="mushroom")
+    hass.states.async_set("update.mushroom", "off", {"friendly_name": "Mushroom", "installed_version": "v4.0.0", "latest_version": "v4.0.0"})
+    calls: list[ServiceCall] = []
+
+    async def install(c: ServiceCall) -> None:
+        calls.append(c)
+        st = hass.states.get(c.data["entity_id"])
+        if lands:
+            hass.states.async_set(c.data["entity_id"], "off", {**st.attributes, "installed_version": c.data["version"]})
+
+    hass.services.async_register("update", "install", install)
+    async_mock_service(hass, "homeassistant", "update_entity")
+    return calls
+
+
+async def test_the_relay_names_a_version_the_box_could_not_find_itself(hass, console, hass_client):
+    calls = _by_link(hass)
+    restarts = async_mock_service(hass, "homeassistant", "restart")
+    client = await hass_client()
+    nothing = await (await client.post("/api/console/relay/update", json={})).json()
+    assert nothing["updated"] == [] and calls == []  # the gap this closes
+
+    answer = await client.post("/api/console/relay/update", json={"versions": {"sunrise": "v0.7.2", "console": "v0.19.0"}})
+    done = await answer.json()
+    assert done["ok"] and done["restarting"] and done["updated"] == [{"name": "Sunrise", "from": "v0.7.1", "to": "v0.7.2"}]
+    assert [dict(c.data) for c in calls] == [{"entity_id": "update.sunrise", "version": "v0.7.2"}]  # Console has it already
+    assert await _restarted(hass, restarts) == 1
+    assert "Sunrise v0.7.1 → v0.7.2" in console.data["support"]["log"][-1]["what"]
+
+
+async def test_a_named_version_never_replaces_a_newer_one(hass, console, hass_client):
+    calls = _by_link(hass, sunrise="v0.10.0")
+    client = await hass_client()
+    done = await (await client.post("/api/console/relay/update", json={"versions": {"sunrise": "v0.9.0"}})).json()
+    assert done["ok"] and done["updated"] == [] and not done["restarting"] and calls == []
+
+
+async def test_a_named_version_wins_over_the_latest_the_store_has(hass, console):
+    from custom_components.console import updates
+
+    calls = _by_link(hass)
+    async_mock_service(hass, "homeassistant", "restart")
+    st = hass.states.get("update.sunrise")
+    hass.states.async_set("update.sunrise", "on", {**st.attributes, "latest_version": "v0.8.0"})
+    done = await updates.update_all(hass, console, "someone", restart=False, versions={"sunrise": "v0.7.2"})
+    assert done["updated"][0]["to"] == "v0.7.2" and len(calls) == 1
+
+
+async def test_only_release_tags_of_sunrise_and_console_can_be_named(hass, console, hass_client):
+    calls = _by_link(hass)
+    client = await hass_client()
+    for bad in ({"mushroom": "v4.0.1"}, {"sunrise": "main"}, {"sunrise": "0.7.2"}, {"sunrise": "v0.7.2\n"}, {"sunrise": 7}, ["sunrise"], "v0.7.2"):
+        assert (await client.post("/api/console/relay/update", json={"versions": bad})).status == 400, bad
+    assert calls == []
+
+
+async def test_a_named_version_still_needs_the_households_switch(hass, console, hass_client):
+    calls = _by_link(hass)
+    await hass.services.async_call("switch", "turn_off", {"entity_id": "switch.console_updates"}, blocking=True)
+    client = await hass_client()
+    assert (await client.post("/api/console/relay/update", json={"versions": {"sunrise": "v0.7.2"}})).status == 423
+    assert calls == []
+
+
+async def test_a_named_version_that_did_not_land_or_has_no_entry_is_a_failure(hass, console):
+    from custom_components.console import updates
+
+    _by_link(hass, console="a1b2c3d", lands=False)
+    done = await updates.update_all(hass, console, "someone", versions={"sunrise": "v0.7.2", "console": "v0.20.0"})
+    assert not done["ok"] and done["updated"] == [] and not done["restarting"]
+    why = {f["name"]: f["why"] for f in done["failed"]}
+    assert "reads v0.7.1, not v0.7.2" in why["Sunrise"] and "isn't a release" in why["Console"]
+
+    er.async_get(hass).async_remove("update.sunrise")
+    done = await updates.update_all(hass, console, "someone", versions={"sunrise": "v0.7.2"})
+    assert done["failed"] == [{"name": "Sunrise", "why": "it isn't installed from the Marketplace or HACS here"}]
