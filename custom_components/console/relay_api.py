@@ -8,6 +8,7 @@
 - POST /api/console/relay/notify: show the household a notification.
 - POST /api/console/relay/update: install the latest release of each HACS integration that has one waiting,
   then restart Home Assistant once (updates.py). Refused while switch.console_updates is off.
+- GET/POST /api/console/relay/allow: the owner allowed an app on Console's site; answer with a login code.
 
 The usage summary is counts and labels only (see state.ConsoleData.summary). No message, device name or
 room ever goes in it.
@@ -15,10 +16,14 @@ room ever goes in it.
 
 from __future__ import annotations
 
+import inspect
+import re
 from typing import Any
 
 from aiohttp import web
 
+from homeassistant.auth.models import Credentials
+from homeassistant.components.auth import DATA_STORE, indieauth
 from homeassistant.components.http import HomeAssistantView
 from homeassistant.const import __version__ as HA_VERSION
 from homeassistant.core import HomeAssistant
@@ -28,6 +33,10 @@ from .const import DOMAIN, VERSION
 from .state import ConsoleData
 from .status import status
 from .updates import hacs_updates, update_all
+
+CHALLENGE = re.compile(r"[A-Za-z0-9_-]{43}")
+# Home Assistant 2026.11 wants to know which address it was asked at; 2026.10 doesn't take it.
+ASKS_WHERE = "request_scheme" in inspect.signature(indieauth.verify_redirect_uri).parameters
 
 
 def _admin(request: web.Request) -> bool:
@@ -161,6 +170,52 @@ class TokenView(HomeAssistantView):
         iss = request.query.get("iss", "")
         known = bool(iss) and hass.auth.async_get_refresh_token(iss) is not None
         return self.json({"known": known})
+
+
+class AllowView(HomeAssistantView):
+    """The owner allowed an app (Claude's connector) on Console's site: an authorization code for them, the
+    same kind Home Assistant's login gives, so no second login is shown. Only for the owner's own token,
+    only to a return address Home Assistant itself accepts for that app, and only with a PKCE challenge,
+    so the code is useless to anyone but the app that asked."""
+
+    url = "/api/console/relay/allow"
+    name = "api:console:relay:allow"
+
+    async def get(self, request: web.Request) -> web.Response:
+        """Whether this house can do it, so the site knows to offer it."""
+        return self.json({"ok": _owner_login(request) is not None})
+
+    async def post(self, request: web.Request) -> web.Response:
+        credentials = _owner_login(request)
+        if credentials is None:
+            return self.json_message("The owner only.", 403)
+        hass: HomeAssistant = request.app["hass"]
+        try:
+            body = await request.json()
+            client_id, returns_to, challenge = (body[k] for k in ("client_id", "redirect_uri", "code_challenge"))
+        except (ValueError, KeyError, TypeError):
+            return self.json_message("Send client_id, redirect_uri and code_challenge.", 400)
+        if not all(isinstance(v, str) for v in (client_id, returns_to, challenge)) or not CHALLENGE.fullmatch(challenge):
+            return self.json_message("Send client_id, redirect_uri and code_challenge.", 400)
+        if not await indieauth.verify_redirect_uri(
+            hass,
+            client_id,
+            returns_to,
+            allow_loopback_port_change=True,
+            **({"request_scheme": request.scheme, "request_netloc": request.host} if ASKS_WHERE else {}),
+        ):
+            return self.json_message("That isn't this app's own return address.", 400)
+        # Home Assistant's create_auth_code() takes no challenge, so this calls what it calls.
+        code = hass.data[DATA_STORE](client_id, credentials, challenge, "S256")
+        return self.json({"code": code}, headers={"Cache-Control": "no-store"})
+
+
+def _owner_login(request: web.Request) -> Credentials | None:
+    """The Home Assistant login of the owner whose token this request carries."""
+    user = request.get("hass_user")
+    if not (user and user.is_owner and user.is_active):
+        return None
+    return next((c for c in user.credentials if c.auth_provider_type == "homeassistant"), None)
 
 
 class UpdateView(HomeAssistantView):
