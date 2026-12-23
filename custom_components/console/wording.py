@@ -295,6 +295,9 @@ def suggestion_dismissed(name: str) -> str:
 
 
 TAP_STEP = ("Ran at home", "A tap on a suggestion: no AI, no internet.")
+CALL_OVER_LIMIT = "A call can't start: this month's allowance is used up. Plain commands typed in the chat still work."
+CALL_NOT_LINKED = "A call can't start: this house has no link to Console's cloud agent right now."
+CALL_FAILED = "I couldn't hear or speak just then. Try again in a moment."
 CHAT_BUSY = "Console is still answering in this chat. Wait for it to finish, or start a new chat."
 
 

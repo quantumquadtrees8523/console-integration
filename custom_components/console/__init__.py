@@ -16,7 +16,7 @@ from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, Platform
 from homeassistant.core import CoreState, HomeAssistant, ServiceCall
 from homeassistant.helpers import llm
 
-from . import dashboard, music_app, relay_api, theme, tools, websocket_api, wording
+from . import dashboard, music_app, relay_api, theme, tools, voice, websocket_api, wording
 from .const import DOMAIN, PANEL_URL, STATIC_URL, VERSION
 from .alerts import UsageAlerts
 from .nudges import Nudges
@@ -75,6 +75,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             relay_api.PeopleView,
             relay_api.UpdateView,
             *music_app.VIEWS,
+            *voice.VIEWS,
         ):
             hass.http.register_view(view())
         websocket_api.async_setup(hass)

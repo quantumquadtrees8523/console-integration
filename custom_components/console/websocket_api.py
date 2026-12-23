@@ -13,7 +13,7 @@ import probatio as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 
-from . import backups, dashboard, features, knows, suggestions, wipe, wording
+from . import backups, dashboard, features, knows, suggestions, voice, wipe, wording
 from .const import DOMAIN, PATH_CHAT, ROUTE_LOCAL
 from .history import new_id
 from .status import status
@@ -234,6 +234,7 @@ def _thread_for(data, user_id: str, asked: str | None) -> str:
         vol.Required("type"): "console/chat",
         vol.Required("text"): str,
         vol.Optional("thread_id"): vol.Any(str, None),
+        vol.Optional("spoken", default=False): bool,  # on a voice call: the reply is read aloud (voice.py)
         vol.Optional("conversation_id"): vol.Any(str, None),  # what the card before threads sent
         vol.Optional("earlier", default=0): vol.All(vol.Coerce(int), vol.Range(min=0, max=40)),  # the same; not used
     }
@@ -277,7 +278,8 @@ async def ws_chat(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
         context = connection.context(msg)
         data.via[context.id] = PATH_CHAT
         result = await conversation.async_converse(
-            hass, text, thread_id, context, hass.config.language, agent_id="conversation.console"
+            hass, text, thread_id, context, hass.config.language, agent_id="conversation.console",
+            extra_system_prompt=voice.BRIEF if msg["spoken"] else None,
         )
         speech = (result.response.speech.get("plain") or {}).get("speech") or ""
         failed = result.response.response_type.value == "error"
