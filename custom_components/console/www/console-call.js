@@ -1,0 +1,222 @@
+// A voice call with Console's agent, over the chat card (console-chat-card.js). It listens, sends each
+// thing the person says as a message in one chat, and reads the reply aloud. The house turns speech into
+// words and back (voice.py). The microphone is on only from the tap that starts a call until it ends.
+const RATE = 16000;
+const FRAME = 320;            // 20 ms at 16 kHz
+const BEFORE = 15;            // frames kept from before the person was heard to speak: 300 ms
+const QUIET = 40;             // this much silence ends what they were saying: 800 ms
+const SHORTEST = 10;          // less voice than this is a knock or a cough: 200 ms
+const LONGEST = 2250;         // 45 s
+const OVER = 15;              // speaking over the reply takes this much voice: 300 ms
+const HANG_UP_MS = 60000;     // nobody has said anything for this long
+
+// When someone starts and stops speaking, from the loudness of each frame. `over`: the reply is playing,
+// so it takes more, and for longer, or the call would hear itself.
+export class Ear {
+  constructor() { this.floor = 0.004; this.reset(); }
+  reset() { this.kept = []; this.speaking = false; this.voiced = 0; this.still = 0; }
+  frame(samples, over = false) {
+    let sum = 0;
+    for (const s of samples) sum += s * s;
+    const loud = Math.sqrt(sum / samples.length);
+    const bar = Math.max(0.012, this.floor * 3) * (over ? 2.5 : 1);
+    const voice = loud > bar;
+    if (!voice && !over) this.floor = this.floor * 0.97 + loud * 0.03;
+    this.level = Math.min(1, loud * 8);
+    this.kept.push(samples);
+    if (!this.speaking) {
+      this.voiced = voice ? this.voiced + 1 : Math.max(0, this.voiced - 1);
+      const need = over ? OVER : 3;
+      if (this.kept.length > BEFORE + need) this.kept.shift();
+      if (this.voiced < need) return null;
+      this.speaking = true; this.still = 0;
+      return "start";
+    }
+    if (voice) { this.voiced += 1; this.still = 0; } else this.still += 1;
+    if (this.still < QUIET && this.kept.length < LONGEST) return null;
+    const said = this.voiced >= SHORTEST ? this.kept : null;
+    this.reset();
+    return said ? { said } : "nothing";
+  }
+}
+
+export function wav(frames) {
+  const length = frames.reduce((n, f) => n + f.length, 0), out = new DataView(new ArrayBuffer(44 + length * 2));
+  const word = (at, text) => { for (let i = 0; i < 4; i++) out.setUint8(at + i, text.charCodeAt(i)); };
+  word(0, "RIFF"); out.setUint32(4, 36 + length * 2, true); word(8, "WAVE"); word(12, "fmt ");
+  out.setUint32(16, 16, true); out.setUint16(20, 1, true); out.setUint16(22, 1, true); out.setUint32(24, RATE, true);
+  out.setUint32(28, RATE * 2, true); out.setUint16(32, 2, true); out.setUint16(34, 16, true); word(36, "data"); out.setUint32(40, length * 2, true);
+  let at = 44;
+  for (const f of frames) for (const s of f) { out.setInt16(at, Math.max(-1, Math.min(1, s)) * 32767, true); at += 2; }
+  return new Blob([out], { type: "audio/wav" });
+}
+
+// A reply as it should sound, in pieces short enough that the first is heard soon.
+export function pieces(reply) {
+  const plain = String(reply || "")
+    .replace(/```[\s\S]*?```/g, " ").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/https?:\/\/\S+/g, "")
+    .replace(/^\s*(?:[-*•>]|#+|\d+\.)\s+/gm, "").replace(/[*_`#|]+/g, "")
+    .replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu, "");
+  const out = [];
+  for (const line of plain.split(/\n+/)) {
+    for (const part of line.match(/.+?(?:[.!?।](?=\s|$)|$)/g) || []) {
+      let text = part.trim();
+      while (text.length > 400) { const cut = text.lastIndexOf(" ", 400); out.push(text.slice(0, cut > 0 ? cut : 400)); text = text.slice(cut > 0 ? cut : 400).trim(); }
+      if (!/[\p{L}\p{N}]/u.test(text)) continue;
+      const last = out.length - 1;
+      if (last > 0 && out[last].length + text.length < 200) out[last] += ` ${text}`; else out.push(text);
+    }
+  }
+  return out;
+}
+
+const TAP = `registerProcessor("console-ear", class extends AudioWorkletProcessor {
+  constructor() { super(); this.step = sampleRate / ${RATE}; this.at = 0; this.sum = 0; this.n = 0; this.out = new Float32Array(${FRAME}); this.i = 0; }
+  process(inputs) {
+    const input = inputs[0][0];
+    if (input) for (const s of input) {
+      this.sum += s; this.n += 1; this.at += 1;
+      if (this.at < this.step) continue;
+      this.at -= this.step; this.out[this.i++] = this.sum / this.n; this.sum = 0; this.n = 0;
+      if (this.i === ${FRAME}) { this.port.postMessage(this.out); this.out = new Float32Array(${FRAME}); this.i = 0; }
+    }
+    return true;
+  }
+});`;
+
+const STYLE = `
+  :host { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 20px; box-sizing: border-box;
+          background: var(--card-background-color, #fff); color: var(--primary-text-color); text-align: center; }
+  .orb { width: 112px; height: 112px; border-radius: 50%; background: var(--primary-color); transform: scale(calc(1 + var(--level, 0) * .35)); transition: transform .08s linear, opacity .3s; }
+  .orb.thinking { animation: wait 1.2s ease-in-out infinite; } .orb.muted { opacity: .3; }
+  @keyframes wait { 0%, 100% { opacity: .45; } 50% { opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { .orb { transform: none; } .orb.thinking { animation: none; opacity: .6; } }
+  .state { font-size: 18px; font-weight: 600; } .words { font-size: 15px; line-height: 21px; max-width: 34em; min-height: 42px; max-height: 35%; overflow-y: auto; color: var(--secondary-text-color); }
+  .buttons { display: flex; gap: 12px; }
+  button { font: inherit; font-weight: 600; height: 48px; padding: 0 22px; border-radius: 24px; border: 0; cursor: pointer; background: var(--secondary-background-color); color: var(--primary-text-color); }
+  button.end { background: var(--error-color, #db4437); color: #fff; }
+  button:focus-visible { outline: 3px solid var(--primary-color); outline-offset: 2px; }
+`;
+
+// `ask(text, progress)` sends one message and resolves to the reply; `fetch(path, options)` is signed in.
+export class Call {
+  constructor({ host, audio, ask, fetch, ended }) {
+    Object.assign(this, { host, audio, ask, fetch, ended });
+    this.ear = new Ear(); this.muted = false; this.over = false; this.turn = 0; this.heard = Date.now();
+    this.node = document.createElement("div");
+    this.node.attachShadow({ mode: "open" }).innerHTML = `<style>${STYLE}</style><div class="orb" aria-hidden="true"></div>
+      <div class="state" role="status">Connecting…</div><div class="words"></div>
+      <div class="buttons"><button class="mute" type="button" aria-pressed="false">Mute</button><button class="end" type="button">End call</button></div>`;
+    this.node.setAttribute("role", "dialog"); this.node.setAttribute("aria-label", "Voice call with Console");
+    this.$ = (query) => this.node.shadowRoot.querySelector(query);
+    this.$(".end").addEventListener("click", () => this.end());
+    this.$(".mute").addEventListener("click", () => this.mute());
+    host.appendChild(this.node); this.$(".end").focus();
+  }
+
+  async start() {
+    try {
+      const may = await this.fetch("/api/console/voice/hear");
+      if (!may.ok) throw new Error((await may.json().catch(() => ({}))).message || "A call can't start right now.");
+      if (this.over) return;
+      if (!navigator.mediaDevices || !window.AudioWorkletNode) throw new Error("This page can't use the microphone. Open the house at its https address.");
+      const mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      if (this.over) { mic.getTracks().forEach((track) => track.stop()); return; }
+      this.mic = mic;
+      const url = URL.createObjectURL(new Blob([TAP], { type: "text/javascript" }));
+      await this.audio.audioWorklet.addModule(url);
+      URL.revokeObjectURL(url);
+      if (this.over) return;
+      const tap = new AudioWorkletNode(this.audio, "console-ear", { numberOfOutputs: 1 });
+      tap.port.onmessage = ({ data }) => this._frame(data);
+      this.audio.createMediaStreamSource(this.mic).connect(tap).connect(this.audio.destination);   // silent: it writes nothing out
+      this.mic.getTracks()[0].addEventListener("ended", () => this.end());
+      try { this.awake = await navigator.wakeLock.request("screen"); } catch (e) { /* the screen may sleep */ }
+      if (this.over) { if (this.awake) this.awake.release(); return; }
+      this.clock = setInterval(() => { if (this.state === "listening" && Date.now() - this.heard > HANG_UP_MS) this.end(); }, 2000);
+      this._listen();
+    } catch (error) {
+      const refused = error && (error.name === "NotAllowedError" || error.name === "NotFoundError");
+      this._show("stopped", "The call didn't start", refused ? "I need the microphone. Allow it for this site or app, then try again." : error.message);
+      this._quiet();
+      this.$(".mute").hidden = true; this.$(".end").textContent = "Close";
+    }
+  }
+
+  _show(state, title, words) {
+    this.state = state;
+    this.$(".state").textContent = title;
+    if (words !== undefined) this.$(".words").textContent = words;
+    this.$(".orb").className = `orb ${this.muted ? "muted" : state}`;
+    if (state !== "listening") this.node.style.setProperty("--level", 0);
+  }
+
+  _listen(words) { this.heard = Date.now(); this._show("listening", this.muted ? "Muted" : "Listening", words); }
+
+  _frame(samples) {
+    if (this.over || this.muted || this.state === "thinking" || this.state === "stopped") return;
+    const what = this.ear.frame(samples, this.state === "speaking");
+    if (this.state === "listening") this.node.style.setProperty("--level", this.ear.level);
+    if (what === "start") { this.heard = Date.now(); if (this.state === "speaking") { this.turn += 1; this._hush(); this._listen(""); } }
+    else if (what && what.said) this._answer(what.said);
+  }
+
+  async _answer(frames) {
+    const turn = ++this.turn, mine = () => !this.over && turn === this.turn;
+    this._show("thinking", "One moment");
+    try {
+      const answer = await this.fetch("/api/console/voice/hear", { method: "POST", headers: { "Content-Type": "audio/wav" }, body: wav(frames) });
+      const heard = await answer.json().catch(() => ({}));
+      if (!mine()) return;
+      if (!answer.ok) throw new Error(heard.message || "I didn't catch that.");
+      if (!/[\p{L}\p{N}]/u.test(heard.text || "")) { this._listen(); return; }
+      this._show("thinking", "One moment", heard.text);
+      const reply = await this.ask(heard.text, (step) => { if (mine()) this.$(".state").textContent = step; });
+      if (mine()) await this._speak(reply, mine);
+      if (mine()) this._listen();
+    } catch (error) { if (mine()) this._listen(error.message || "That didn't work. Say it again."); }
+  }
+
+  async _speak(reply, mine) {
+    const parts = pieces(reply), load = async (text) => {
+      const answer = await this.fetch("/api/console/voice/say", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
+      if (!answer.ok) throw new Error(parts.join(" "));   // it can still be read
+      return this.audio.decodeAudioData(await answer.arrayBuffer());
+    };
+    const fetched = (text) => { const sound = text && load(text); if (sound) sound.catch(() => {}); return sound; };
+    let next = fetched(parts[0]);
+    for (let i = 0; i < parts.length; i++) {
+      const sound = await next;
+      if (!mine()) return;
+      next = fetched(parts[i + 1]);
+      if (i === 0) { this.ear.reset(); this._show("speaking", "Speaking", parts.join(" ")); }
+      await new Promise((resolve) => {
+        const source = this.playing = this.audio.createBufferSource();
+        source.buffer = sound; source.connect(this.audio.destination); source.onended = resolve; source.start();
+      });
+      if (!mine()) return;
+    }
+    this.playing = null; this.ear.reset();
+  }
+
+  _hush() { if (this.playing) { try { this.playing.stop(); } catch (e) { /* it had ended */ } this.playing = null; } }
+
+  mute() {
+    this.muted = !this.muted; this.ear.reset(); this.heard = Date.now();
+    if (this.mic) this.mic.getAudioTracks().forEach((track) => { track.enabled = !this.muted; });
+    const button = this.$(".mute"); button.textContent = this.muted ? "Unmute" : "Mute"; button.setAttribute("aria-pressed", String(this.muted));
+    if (this.state === "listening") this._listen(); else this._show(this.state, this.$(".state").textContent);
+  }
+
+  _quiet() {
+    this._hush(); clearInterval(this.clock);
+    if (this.mic) this.mic.getTracks().forEach((track) => track.stop());
+    if (this.awake) this.awake.release().catch(() => {});
+    if (this.audio.state !== "closed") this.audio.close().catch(() => {});
+  }
+
+  end() {
+    if (this.over) return;
+    this.over = true; this._quiet(); this.node.remove(); this.ended();
+  }
+}

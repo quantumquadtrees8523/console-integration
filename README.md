@@ -45,6 +45,15 @@ Until then the card says the cloud agent isn't connected, and plain commands sti
 If the cloud agent can't be used (the month's allowance is spent, the relay has been out of reach for
 longer than a key lasts, or the model fails) the person is told so, and step 1 keeps working.
 
+## Talking with the house
+
+The microphone beside the chat box starts a voice call with Console's agent. Talk, and it answers aloud; talk
+over it and it stops. What was said stays in one chat, like typed messages. **End call** hangs up, and so does
+a minute of silence. The microphone is on only during a call, and it needs an https address (Console's site has one).
+
+Each thing you say goes to the model provider to be turned into words, and each reply to be turned into sound,
+on the house's own key and allowance. The house keeps no recording. The AI and cloud access switches stop calls too.
+
 ## One feed of chats, each its own thread
 
 The card is one history, drawn like a comment thread on a social feed (owner, 2026-11-28: "like a
