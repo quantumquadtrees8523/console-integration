@@ -106,6 +106,8 @@ def ws_onboarding_offered(hass: HomeAssistant, connection: websocket_api.ActiveC
 async def ws_knows(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """What the house knows about the people in it."""
     answer = await knows.everything(hass, hass.data[DOMAIN])
+    if hass.data[DOMAIN].logins.is_guest(connection.user.id):
+        answer["memory"] = []  # the household's notes aren't a guest's to read, here or by asking
     answer["my_chat_messages"] = hass.data[DOMAIN].history.count(connection.user.id)
     connection.send_result(msg["id"], answer)
 
@@ -113,7 +115,8 @@ async def ws_knows(hass: HomeAssistant, connection: websocket_api.ActiveConnecti
 @websocket_api.websocket_command({vol.Required("type"): "console/memory/read", vol.Required("name"): str})
 @websocket_api.async_response
 async def ws_memory_read(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
-    text = await knows.memory_read(hass, msg["name"])
+    guest = hass.data[DOMAIN].logins.is_guest(connection.user.id)
+    text = None if guest else await knows.memory_read(hass, msg["name"])
     if text is None:
         connection.send_error(msg["id"], "not_found", "There's no memory file with that name.")
         return

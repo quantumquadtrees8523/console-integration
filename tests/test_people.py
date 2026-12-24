@@ -2,7 +2,15 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from homeassistant.config_entries import SIGNAL_CONFIG_ENTRY_CHANGED, ConfigEntryChange, ConfigEntryState
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.setup import async_setup_component
+
+from custom_components.console.people import Logins
 
 from tests.test_allow import ASK, CLIENT, PATH, VERIFIER, _owner, _trade
 
@@ -111,3 +119,97 @@ async def test_only_the_owner_and_only_real_people(hass, console, hass_client, h
     for bad in ({}, [], {"people": {}}, {"people": [{"id": MOM["id"]}]}, {"people": ["x"]}):
         assert (await client.post(PEOPLE, json=bad)).status == 400
     assert hass.auth.async_get_refresh_token(mom.id) is not None
+
+
+RAM = {"id": "r" * 32, "name": "Ram Doe", "admin": False, "guest": True}
+
+
+class SunriseGuests:
+    """Sunrise's list of guests, as far as Console writes it."""
+
+    def __init__(self) -> None:
+        self.ids: set[str] = set()
+
+    async def mark(self, user_id: str, guest: bool) -> None:
+        (self.ids.add if guest else self.ids.discard)(user_id)
+
+
+def _sunrise(hass, **runtime):
+    entry = MockConfigEntry(domain="sunrise", title="Sunrise")
+    entry.add_to_hass(hass)
+    entry.runtime_data = SimpleNamespace(store=None, **runtime)
+    return entry
+
+
+async def _told(client, *people):
+    answer = await client.post(PEOPLE, json={"people": [{k: v for k, v in p.items() if k != "name"} for p in people]})
+    assert answer.status == 200, await answer.text()
+
+
+async def test_sunrise_is_told_who_is_a_guest_and_when_they_move_in(hass, console, hass_client, local_auth):
+    guests = SunriseGuests()
+    _sunrise(hass, guests=guests)
+    _, token = await _owner(hass, local_auth)
+    client = await hass_client(token)
+    ram = await _allowed(hass, client, RAM)
+    mom = await _allowed(hass, client, MOM)
+    assert guests.ids == {ram.user.id} and not ram.user.is_admin
+    await _told(client, RAM | {"guest": False}, MOM)
+    assert guests.ids == set() and not console.logins.is_guest(ram.user.id)
+    await _told(client, RAM, MOM)
+    assert guests.ids == {ram.user.id} and not console.logins.is_guest(mom.user.id)
+    await _told(client, MOM)  # the stay ended
+    assert await hass.auth.async_get_user(ram.user.id) is None and not console.logins.is_guest(ram.user.id)
+
+
+async def test_a_sunrise_added_or_updated_later_hears_about_the_guests_here(hass, console, hass_client, local_auth):
+    _sunrise(hass)  # one from before it had guests: nothing to tell, and nothing breaks
+    _, token = await _owner(hass, local_auth)
+    ram = await _allowed(hass, await hass_client(token), RAM)
+    guests = SunriseGuests()
+    later = _sunrise(hass, guests=guests)
+    later.mock_state(hass, ConfigEntryState.LOADED)
+    async_dispatcher_send(hass, SIGNAL_CONFIG_ENTRY_CHANGED, ConfigEntryChange.UPDATED, later)
+    await hass.async_block_till_done()
+    assert guests.ids == {ram.user.id}
+
+
+async def test_who_is_a_guest_is_remembered(hass, console, hass_client, local_auth):
+    _, token = await _owner(hass, local_auth)
+    ram = await _allowed(hass, await hass_client(token), RAM)
+    after_a_restart = Logins(hass)
+    assert not after_a_restart.is_guest(ram.user.id)
+    await after_a_restart.async_load()
+    assert after_a_restart.is_guest(ram.user.id)
+
+
+async def test_a_login_someone_already_had_is_never_made_a_guests(hass, console, hass_client, local_auth):
+    _, token = await _owner(hass, local_auth)
+    client = await hass_client(token)
+    theirs = (await _allowed(hass, client, MOM | {"admin": False})).user  # a password login, to stand in for one of theirs
+    (await console.logins._known()).clear()
+    (await console.logins._kept())["links"][RAM["id"]] = theirs.id
+    assert (await _allowed(hass, client, RAM)).user.id == theirs.id
+    await _told(client, RAM)
+    assert not console.logins.is_guest(theirs.id)
+
+
+async def test_a_site_that_says_nothing_sensible_about_a_guest_is_refused(hass, console, hass_client, local_auth):
+    _, token = await _owner(hass, local_auth)
+    client = await hass_client(token)
+    for bad in ({"guest": "yes"}, {"guest": 1}, {"guest": None}, {"admin": True}):
+        assert (await client.post(PATH, json=ASK | {"person": RAM | bad})).status == 400, bad
+
+
+async def test_the_households_notes_are_not_shown_to_a_guest(hass, console, hass_client, hass_ws_client, local_auth):
+    store = SimpleNamespace(memory_list=lambda: [{"name": "house.md", "first_line": "The safe"}], memory_read=lambda _name: "The safe is upstairs")
+    _sunrise(hass, guests=SunriseGuests()).runtime_data.store = store
+    _, token = await _owner(hass, local_auth)
+    client = await hass_client(token)
+    for person, sees in ((RAM, False), (MOM | {"admin": False}, True)):
+        ws = await hass_ws_client(hass, hass.auth.async_create_access_token(await _allowed(hass, client, person)))
+        await ws.send_json({"id": 1, "type": "console/knows"})
+        assert bool((await ws.receive_json())["result"]["memory"]) is sees
+        await ws.send_json({"id": 2, "type": "console/memory/read", "name": "house.md"})
+        answer = await ws.receive_json()
+        assert answer["success"] is sees and ("safe" in str(answer)) is sees
