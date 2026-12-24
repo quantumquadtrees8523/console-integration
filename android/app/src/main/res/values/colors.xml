@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Hearth, by day (custom_components/console/www/console-hearth.js). -->
+<resources>
+    <color name="bg">#f8f3e9</color>
+    <color name="fg">#2b1f16</color>
+    <color name="muted_fg">#74665b</color>
+    <color name="primary">#3a2a1f</color>
+    <color name="primary_fg">#f9f4ec</color>
+    <color name="ember">#d97230</color>
+    <color name="icon_back">#f8f3e9</color>
+</resources>

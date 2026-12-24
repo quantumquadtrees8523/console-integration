@@ -1,0 +1,278 @@
+package com.quantumquadtrees.console
+
+import android.Manifest.permission.RECORD_AUDIO
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.content.pm.PackageManager.PERMISSION_GRANTED
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.Uri
+import android.net.http.SslError
+import android.os.Build
+import android.os.Bundle
+import android.view.View
+import android.view.WindowInsets
+import android.webkit.CookieManager
+import android.webkit.PermissionRequest
+import android.webkit.PermissionRequest.RESOURCE_AUDIO_CAPTURE
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.SslErrorHandler
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Button
+import android.widget.TextView
+import android.widget.Toast
+import java.io.IOException
+import kotlin.concurrent.thread
+
+private const val SITE = BuildConfig.SITE
+private const val SWITCH_HOME = "com.quantumquadtrees.console.SWITCH_HOME"
+private const val MICROPHONE = 1
+private const val FILES = 2
+
+/** The house, in a window of its own: Console's site, with what a browser tab can't do around it. */
+class MainActivity : Activity() {
+    private lateinit var web: WebView
+    private lateinit var panel: View
+    private var signIn: SignIn? = null
+    private var lost = false // the last page didn't load
+    private var entering = false // a new sign-in: what came before isn't there to go back to
+    private var microphone: PermissionRequest? = null
+    private var files: ValueCallback<Array<Uri>>? = null
+
+    private val network = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) = runOnUiThread { if (lost) open() }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(saved: Bundle?) {
+        super.onCreate(saved)
+        setContentView(R.layout.main)
+        web = findViewById(R.id.web)
+        panel = findViewById(R.id.panel)
+        clearOfBars(findViewById(R.id.root))
+        web.setBackgroundColor(getColor(R.color.bg))
+        web.settings.run {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            allowFileAccess = false
+            mediaPlaybackRequiresUserGesture = false // replies are spoken when they're ready, not at a tap
+            javaScriptCanOpenWindowsAutomatically = true // they open in the browser (Place.BROWSER)
+        }
+        web.webViewClient = Pages()
+        web.webChromeClient = Asks()
+        web.setDownloadListener { address, _, _, _, _ ->
+            if (address.startsWith("http")) browse(address) else say(R.string.no_download)
+        }
+        getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network)
+        when {
+            saved == null && intent.action == SWITCH_HOME -> signIn()
+            saved == null || web.restoreState(saved) == null -> open()
+        }
+    }
+
+    override fun onSaveInstanceState(out: Bundle) {
+        super.onSaveInstanceState(out)
+        web.saveState(out)
+    }
+
+    override fun onDestroy() {
+        getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(network)
+        signIn?.close()
+        web.destroy()
+        super.onDestroy()
+    }
+
+    @Deprecated("The way back through the house's own pages")
+    override fun onBackPressed() {
+        if (panel.visibility != View.VISIBLE && web.canGoBack()) web.goBack() else moveTaskToBack(true)
+    }
+
+    /** Android draws apps under its bars and the keyboard. The house's pages expect a window clear of them. */
+    private fun clearOfBars(root: View) {
+        if (Build.VERSION.SDK_INT < 30) return // there Android keeps them apart itself
+        root.setOnApplyWindowInsetsListener { view, insets ->
+            val taken = insets.getInsets(
+                WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime(),
+            )
+            view.setPadding(taken.left, taken.top, taken.right, taken.bottom)
+            WindowInsets.CONSUMED
+        }
+    }
+
+    private fun open() {
+        lost = false
+        web.loadUrl("$SITE/")
+    }
+
+    private fun signIn() {
+        signIn?.close()
+        val mine = try { SignIn(SITE) } catch (e: IOException) { return failed(R.string.refused_why) }
+        signIn = mine
+        show(R.string.signing_in, R.string.signing_in_why, R.string.again, ::signIn)
+        thread {
+            val ended: () -> Unit = try {
+                val page = mine.page()
+                runOnUiThread { if (signIn === mine) browse(page) }
+                val signedIn = mine.finish();
+                { enter(signedIn) }
+            } catch (e: IOException) {
+                { failed(R.string.unreachable_why) }
+            } catch (e: Refused) {
+                { failed(R.string.refused_why) }
+            }
+            mine.close()
+            runOnUiThread {
+                if (signIn === mine && !isDestroyed) {
+                    signIn = null
+                    ended()
+                }
+            }
+        }
+    }
+
+    private fun enter(signedIn: SignedIn) {
+        entering = true
+        CookieManager.getInstance().run {
+            setCookie(SITE, signedIn.cookie)
+            flush()
+        }
+        // At an address of the site that isn't the house's, so it is never shown or gone back to.
+        web.loadDataWithBaseURL("$SITE/_console/app/open", entering(signedIn), "text/html", "utf-8", null)
+        // Closes the browser's page, which is on top of this one.
+        startActivity(Intent(this, MainActivity::class.java).addFlags(ON_TOP))
+    }
+
+    private fun failed(why: Int) = show(R.string.refused, why, R.string.retry, ::signIn)
+
+    private fun show(title: Int, why: Int, go: Int, then: () -> Unit) {
+        findViewById<TextView>(R.id.title).setText(title)
+        findViewById<TextView>(R.id.why).setText(why)
+        findViewById<Button>(R.id.go).run {
+            setText(go)
+            setOnClickListener { then() }
+        }
+        panel.visibility = View.VISIBLE
+        web.visibility = View.INVISIBLE
+    }
+
+    private fun showHouse() {
+        panel.visibility = View.GONE
+        web.visibility = View.VISIBLE
+    }
+
+    /** The person's own browser, as a page over this one where it can be. */
+    private fun browse(address: String) {
+        val tab = Bundle().apply { putBinder("android.support.customtabs.extra.SESSION", null) }
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(address)).putExtras(tab))
+        } catch (e: ActivityNotFoundException) {
+            say(R.string.no_app)
+        }
+    }
+
+    private fun say(what: Int) = Toast.makeText(this, what, Toast.LENGTH_LONG).show()
+
+    private inner class Pages : WebViewClient() {
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            if (!request.isForMainFrame) return false
+            val address = request.url.toString()
+            when (placeOf(address, SITE)) {
+                Place.HOUSE -> return false
+                Place.SIGN_IN -> show(R.string.welcome, R.string.welcome_why, R.string.sign_in, ::signIn)
+                Place.BROWSER -> browse(address)
+                Place.NOWHERE -> Unit
+            }
+            return true
+        }
+
+        override fun onPageCommitVisible(view: WebView, url: String) {
+            if (!lost && signIn == null && placeOf(url, SITE) == Place.HOUSE) showHouse()
+        }
+
+        override fun onPageFinished(view: WebView, url: String) {
+            if (entering && placeOf(url, SITE) == Place.HOUSE) {
+                entering = false
+                view.clearHistory()
+            }
+        }
+
+        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+            if (request.isForMainFrame) unreachable()
+        }
+
+        override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
+            handler.cancel()
+            if (error.url == "$SITE/" || error.url == view.url) unreachable()
+        }
+
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            recreate()
+            return true
+        }
+
+        private fun unreachable() {
+            lost = true
+            show(R.string.offline, R.string.offline_why, R.string.retry, ::open)
+        }
+    }
+
+    private inner class Asks : WebChromeClient() {
+        /** The house may listen when its person lets this app. Nobody else's page, and nothing but the microphone. */
+        override fun onPermissionRequest(request: PermissionRequest) {
+            val house = request.origin.toString().trimEnd('/') == SITE
+            if (!house || RESOURCE_AUDIO_CAPTURE !in request.resources) return request.deny()
+            if (checkSelfPermission(RECORD_AUDIO) == PERMISSION_GRANTED) return request.grant(arrayOf(RESOURCE_AUDIO_CAPTURE))
+            microphone = request
+            requestPermissions(arrayOf(RECORD_AUDIO), MICROPHONE)
+        }
+
+        override fun onShowFileChooser(
+            view: WebView, chosen: ValueCallback<Array<Uri>>, asked: FileChooserParams,
+        ): Boolean {
+            files?.onReceiveValue(null)
+            files = chosen
+            try {
+                @Suppress("DEPRECATION")
+                startActivityForResult(asked.createIntent(), FILES)
+            } catch (e: ActivityNotFoundException) {
+                files = null
+                return false
+            }
+            return true
+        }
+    }
+
+    override fun onRequestPermissionsResult(code: Int, names: Array<out String>, results: IntArray) {
+        if (code != MICROPHONE) return
+        val yes = results.firstOrNull() == PERMISSION_GRANTED
+        microphone?.run { if (yes) grant(arrayOf(RESOURCE_AUDIO_CAPTURE)) else deny() }
+        microphone = null
+    }
+
+    @Deprecated("The one way without a library")
+    override fun onActivityResult(code: Int, result: Int, data: Intent?) {
+        if (code != FILES) return
+        files?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data))
+        files = null
+    }
+
+    companion object {
+        const val ON_TOP = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+    }
+}
+
+/** The browser is done with the sign-in: back to the app, closing the browser's page over it. */
+class BackActivity : Activity() {
+    override fun onCreate(saved: Bundle?) {
+        super.onCreate(saved)
+        startActivity(Intent(this, MainActivity::class.java).addFlags(MainActivity.ON_TOP))
+        finish()
+    }
+}

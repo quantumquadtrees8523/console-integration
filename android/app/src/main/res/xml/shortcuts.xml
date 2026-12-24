@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="switch_home"
+        android:icon="@drawable/mark"
+        android:shortcutShortLabel="@string/switch_home">
+        <intent
+            android:action="com.quantumquadtrees.console.SWITCH_HOME"
+            android:targetClass="com.quantumquadtrees.console.MainActivity"
+            android:targetPackage="com.quantumquadtrees.console" />
+    </shortcut>
+</shortcuts>

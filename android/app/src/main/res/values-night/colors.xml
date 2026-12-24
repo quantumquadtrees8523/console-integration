@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Hearth, in the evening. -->
+<resources>
+    <color name="bg">#1c1410</color>
+    <color name="fg">#f0eae0</color>
+    <color name="muted_fg">#a79d91</color>
+    <color name="primary">#f0eae0</color>
+    <color name="primary_fg">#201914</color>
+    <color name="ember">#e78a45</color>
+</resources>

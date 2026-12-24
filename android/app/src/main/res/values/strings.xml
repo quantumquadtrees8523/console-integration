@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Console</string>
+    <string name="switch_home">Switch home</string>
+
+    <string name="welcome">Welcome home.</string>
+    <string name="welcome_why">Sign in with Google in your browser, once. After that your home opens right here.</string>
+    <string name="sign_in">Sign in</string>
+    <string name="signing_in">Finish in your browser.</string>
+    <string name="signing_in_why">Tap Allow there and your home opens here.</string>
+    <string name="again">Start again</string>
+
+    <string name="offline">Can\'t reach your home.</string>
+    <string name="offline_why">This phone may be offline. It tries again by itself when the internet is back.</string>
+    <string name="retry">Try again</string>
+
+    <string name="refused">That didn\'t work.</string>
+    <string name="refused_why">The sign-in wasn\'t accepted, or took too long. Nothing was changed.</string>
+    <string name="unreachable_why">Console couldn\'t be reached. Check this phone\'s internet.</string>
+    <string name="no_app">Nothing on this phone can open that.</string>
+    <string name="no_download">That can\'t be saved from the app. Open your home in the browser to save it.</string>
+</resources>
