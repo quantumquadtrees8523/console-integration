@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+from collections import OrderedDict
 import logging
 import time
 from typing import Any
@@ -27,6 +28,9 @@ from .const import DOMAIN, PATH_CHAT
 _LOGGER = logging.getLogger(__name__)
 
 HEAR = "openai/whisper-large-v3-turbo"  # tells the language by itself
+# Who runs it first: left alone, the cheapest does, and took 1.0 to 1.8 seconds over three seconds of speech
+# (measured on a box, 2026-12-23). Four cents an hour of speech either way round. Anyone else if they're out.
+HEAR_BY = {"order": ["Groq"], "allow_fallbacks": True}
 SAY = "hexgrad/kokoro-82m"  # open, like every model here (PRINCIPLES.md)
 # Dollars a character. The provider doesn't say what a clip of speech cost, so it is counted by its length, at the
 # dearer of the prices listed on 2026-12-23.
@@ -42,6 +46,7 @@ OWN_VOICE = (
 
 MOST_BYTES = 2_000_000  # a minute of what the card records (16 kHz, 16 bits)
 MOST_LETTERS = 1000
+SHORT_LETTERS, SOUNDS = 80, 64  # "Kitchen lights off." is said again and again: the latest few sounds are kept, in memory only
 TIMEOUT_S = 20
 
 BRIEF = (
@@ -102,7 +107,7 @@ async def _ask(hass: HomeAssistant, path: str, body: dict[str, Any], sound: bool
 
 
 async def hear(hass: HomeAssistant, wav: bytes) -> str:
-    body = {"model": HEAR, "input_audio": {"data": base64.b64encode(wav).decode(), "format": "wav"}}
+    body = {"model": HEAR, "provider": HEAR_BY, "input_audio": {"data": base64.b64encode(wav).decode(), "format": "wav"}}
     started = time.monotonic()
     answer = await _ask(hass, "/audio/transcriptions", body, sound=False)
     hass.data[DOMAIN].timings.add("hear", model=HEAR, ms=timings.since(started), sound_ms=round((len(wav) - 44) / 32))
@@ -113,6 +118,10 @@ async def hear(hass: HomeAssistant, wav: bytes) -> str:
 
 
 async def say(hass: HomeAssistant, text: str, voice: str) -> bytes:
+    sounds: OrderedDict[tuple[str, str], bytes] = hass.data[DOMAIN].sounds
+    if (kept := sounds.get((voice, text))) is not None:
+        sounds.move_to_end((voice, text))
+        return kept
     body = {"model": SAY, "input": text, "voice": voice, "response_format": "mp3"}
     started = time.monotonic()
     sound = await _ask(hass, "/audio/speech", body, sound=True)
@@ -120,6 +129,10 @@ async def say(hass: HomeAssistant, text: str, voice: str) -> bytes:
     if not isinstance(sound, bytes) or not sound:
         raise openrouter.ModelError("no sound")
     hass.data[DOMAIN].add_spend(len(text) * PRICE, path=PATH_CHAT, model=SAY)
+    if len(text) <= SHORT_LETTERS:
+        sounds[(voice, text)] = sound
+        while len(sounds) > SOUNDS:
+            sounds.popitem(last=False)
     return sound
 
 
@@ -163,8 +176,10 @@ class HearView(_View):
             return self.json_message("That was too long.", 413)
         if wav[:4] != b"RIFF" or wav[8:12] != b"WAVE":
             return self.json_message("Send a WAV recording.", 400)
+        started = time.monotonic()
         try:
-            return self.json({"text": await hear(hass, wav)})
+            text = await hear(hass, wav)
+            return self.json({"text": text, "ms": timings.since(started)})  # so the card can tell the way here from the hearing
         except FAILURES as error:
             return self._failed(hass, error)
 
@@ -195,7 +210,7 @@ class SayView(_View):
 
 
 class TimingView(_View):
-    """What the person waited, as the card measured it: from the end of their words to the first sound back."""
+    """What the person waited, as the card measured it: from their last word to the first sound back."""
 
     url = "/api/console/voice/timing"
     name = "api:console:voice:timing"
@@ -206,8 +221,10 @@ class TimingView(_View):
         except ValueError:
             body = None
         steps = {k: body.get(k) for k in timings.CALL_STEPS} if isinstance(body, dict) else {}
-        if not steps or any(type(v) is not int or not 0 <= v <= 600_000 for v in steps.values()):
+        more = {k: body[k] for k in timings.CALL_MORE if isinstance(body, dict) and body.get(k) is not None}
+        if not steps or any(type(v) is not int or not 0 <= v <= 600_000 for v in (steps | more).values()):
             return self.json_message("Send " + ", ".join(timings.CALL_STEPS) + ".", 400)
+        steps |= more
         request.app["hass"].data[DOMAIN].timings.add("call", **steps)
         return self.json({"ok": True})
 

@@ -33,6 +33,7 @@ LIMITS = {"disk": (85, 95), "memory": (88, 96), "temperature": (80, 92), "proces
 BACKUPS_WORTH = 0.02  # of the disk: from here, old backups are worth naming as something to clear
 BUSY_READINGS = 3  # a processor at full for a moment is a processor working; for a quarter of an hour it's news
 CHIP = ("cpu", "soc", "core", "k10temp", "acpitz")
+ZONES = Path("/sys/class/thermal")
 OWN_NETWORK = ("lo", "docker", "veth", "br-", "hassio")  # inside the box, not to and from it
 BOARDS = {"Arduino SA,Imola": "Arduino UNO Q"}
 
@@ -45,8 +46,21 @@ def _gb(size: float) -> str:
     return f"{size / 1e9:.1f} GB"
 
 
+def _zone(zone: Path) -> float | None:
+    try:
+        if (zone / "type").read_text().strip().lower().startswith(("cpu", "soc", "core", "x86_pkg")):
+            return int((zone / "temp").read_text()) / 1000
+    except (OSError, ValueError):
+        pass
+    return None
+
+
 def _temperature() -> float | None:
-    """The processor's own warmth where it says so, otherwise the warmest thing on the board. Celsius."""
+    """The processor's own warmth where it says so, otherwise the warmest thing on the board. Celsius.
+    The processor is asked by itself first: asking every sensor includes the Wi-Fi chip's, and on an Arduino UNO Q that
+    one never answers and holds up the reading for 5 seconds (measured 2026-12-23)."""
+    if zones := [now for zone in ZONES.glob("thermal_zone*") if (now := _zone(zone)) is not None and 0 < now < 130]:
+        return round(max(zones), 1)
     try:
         found = psutil.sensors_temperatures()
     except (AttributeError, OSError):  # not every system has them

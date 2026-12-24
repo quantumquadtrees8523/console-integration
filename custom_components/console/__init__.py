@@ -76,6 +76,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     data.guide = Guide(hass, data)
     data.plain = Plain(hass, data)
     entry.async_on_unload(async_at_started(hass, data.extras.tidy))
+
+    async def warm_up(hass: HomeAssistant) -> None:
+        """Home Assistant reads its sentences the first time it's asked something, which took over a second on a box."""
+        from homeassistant.components import conversation  # noqa: PLC0415 (this folder has a conversation.py of its own)
+
+        try:
+            await conversation.async_prepare_agent(hass, conversation.HOME_ASSISTANT_AGENT, hass.config.language)
+        except Exception:  # noqa: BLE001 (then the first request is the slow one, as before)
+            _LOGGER.debug("Console: couldn't warm up", exc_info=True)
+
+    entry.async_on_unload(async_at_started(hass, warm_up))
     data.logins = Logins(hass)
     data.timings = Timings(hass)
     await data.timings.async_load()

@@ -8,6 +8,7 @@ const RATE = 16000;
 const FRAME = 320;            // 20 ms at 16 kHz
 const BEFORE = 15;            // frames kept from before the person was heard to speak: 300 ms
 const QUIET = 40;             // this much silence ends what they were saying: 800 ms
+const PAUSE = 15;             // after this much, what they said so far is sent, in case that was all of it: 300 ms
 const SHORTEST = 10;          // less voice than this is a knock or a cough: 200 ms
 const LONGEST = 2250;         // 45 s
 const OVER = 15;              // speaking over the reply takes this much voice: 300 ms
@@ -37,10 +38,11 @@ export class Ear {
       return "start";
     }
     if (voice) { this.voiced += 1; this.still = 0; } else this.still += 1;
+    if (this.still === PAUSE && this.voiced >= SHORTEST) return { maybe: this.kept.slice() };
     if (this.still < QUIET && this.kept.length < LONGEST) return null;
-    const said = this.voiced >= SHORTEST ? this.kept : null;
+    const said = this.voiced >= SHORTEST ? this.kept : null, still = this.still;
     this.reset();
-    return said ? { said } : "nothing";
+    return said ? { said, still } : "nothing";
   }
 }
 
@@ -132,14 +134,16 @@ export class Mic {
   }
 }
 
-// One recording, as words. Throws a sentence for the person.
-export async function words(fetch, frames, language) {
+// One recording, as words, and how long it was on its way to the box and back. Throws a sentence for the person.
+async function hear(fetch, frames, language) {
+  const sent = performance.now();
   const answer = await fetch("/api/console/voice/hear", { method: "POST", headers: { "Content-Type": "audio/wav" }, body: wav(frames) });
   const heard = await answer.json().catch(() => ({}));
   if (!answer.ok) throw new Error(heard.message || "I didn't catch that.");
   const text = tidy(heard.text || "", language);
-  return /[\p{L}\p{N}]/u.test(text) ? text : "";
+  return { text: /[\p{L}\p{N}]/u.test(text) ? text : "", way: heard.ms === undefined ? undefined : Math.max(0, Math.round(performance.now() - sent - heard.ms)) };
 }
+export const words = async (fetch, frames, language) => (await hear(fetch, frames, language)).text;
 
 // What was said, as it would be written: without the ums. English only: "um" is a word in German and Portuguese.
 export const tidy = (text, language) => {
@@ -246,7 +250,10 @@ export class Call {
     if (this.state === "thinking") { if (what && what.said) this._overheard(what.said); return; }
     if (this.state === "listening") this.node.style.setProperty("--level", this.ear.level);
     if (what === "start") { this.heard = Date.now(); if (this.state === "speaking") { this.cut = true; this.turn += 1; this._hush(); this._listen(""); } }
-    else if (what && what.said) this._answer(what.said);
+    else if (what && what.maybe) {   // a pause: they may be done, so it's heard already while the call makes sure
+      this.guess = this.state === "listening" ? hear(this.fetch, what.maybe, this.language) : null;
+      if (this.guess) this.guess.catch(() => {});
+    } else if (what && what.said) this._answer(what.said, what.still);
   }
 
   // Said while it works: "stop" stops it, and nothing else is for Console.
@@ -262,16 +269,18 @@ export class Call {
     else if (this.state === "thinking") { this.turn += 1; this._listen(""); }   // nothing was asked yet
   }
 
-  async _answer(frames) {
-    const cut = this.cut; this.cut = false;
+  // `still`: the quiet frames at its end. The guess holds unless they went on after it was sent.
+  async _answer(frames, still = 0) {
+    const cut = this.cut, guess = still >= PAUSE ? this.guess : null; this.cut = false; this.guess = null;
     const turn = ++this.turn, mine = () => !this.over && turn === this.turn;
     this._show("thinking", "One moment");
-    const began = performance.now(), took = {}, lap = (from) => Math.round(performance.now() - from);
+    const took = { quiet_ms: still * 20 }, began = performance.now() - took.quiet_ms, lap = (from) => Math.round(performance.now() - from);
     try {
-      const heard = await words(this.fetch, frames, this.language);
+      const { text: heard, way } = await (guess ? guess.catch(() => hear(this.fetch, frames, this.language)) : hear(this.fetch, frames, this.language));
       if (!mine()) return;
       if (!heard || (cut && halts(heard))) { this._listen(); return; }   // "stop", over the reply: it has
-      took.hear_ms = lap(began);
+      took.hear_ms = lap(began);   // from their last word
+      if (way !== undefined) took.way_ms = way;
       const asked = performance.now();
       this._show("thinking", "One moment", heard);
       this.ear.reset(); this.asking = true;
