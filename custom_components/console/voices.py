@@ -32,7 +32,7 @@ ENOUGH_S = 1.5  # speech in a line, to learn from it
 ALIKE = 0.45  # how close each line has to be to those before it: at this, about 1 person in 60 is asked to read one again
 # How close a recording has to be, 1 being the same. Measured on 193 people through one microphone across a room, with
 # music, television and other talk (VOiCES): strangers pass SURE about 3 times in 100, and it misses its owner about 1 in
-# 20 at two seconds. Shorter is harder, for anyone.
+# 20 at two seconds; on 98 others, the same. Shorter is harder, for anyone.
 SURE = 0.40  # the recording as a whole is the owner
 PART = 0.50  # a stretch of it is, though the whole isn't: they took turns with someone
 LEAVE = 0.35  # a moment this far off is somebody else's, and isn't passed on

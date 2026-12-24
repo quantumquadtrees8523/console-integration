@@ -69,9 +69,11 @@ half a minute. Anyone in the house can do it for their own account; nobody can d
   never the sound. They aren't shown or sent to anyone. A Home Assistant backup has them, like the rest of
   `.storage`. **Forget my voice** deletes them, and so do removing the account and erasing Console's data.
 
-It's a filter, not a lock. Measured on recordings of about 100 people across a room, with television and other talk
-going on, it knew the right person 98 times in 100 from two seconds of speech and 82 from one, and took somebody else
-for them 1 to 3 times in 100. A good recording of you would pass. So your sign-in still decides what you can do, and
+It's a filter, not a lock. Measured on 98 people it wasn't tuned on ([VOiCES](https://iqtlabs.github.io/voices/): one
+microphone across a room, a third of it with a television on and a third with other talk), it knew the right person 94
+times in 100 from two seconds of speech and 84 from about one, and took somebody else for them 2 to 4 times in 100.
+When it misses you it says so, and you say it again. When two people took equal turns it found the owner 80 times in
+100. A good recording of you would pass. So your sign-in still decides what you can do, and
 anything that asks for a yes still asks. A speaker that nobody is signed in to can't tell who is talking.
 
 The network that tells voices apart is [WeSpeaker](https://github.com/wenet-e2e/wespeaker)'s CAM++, learned from
