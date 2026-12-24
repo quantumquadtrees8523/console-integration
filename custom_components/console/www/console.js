@@ -6,6 +6,7 @@
 // Assistant says about them, including "Can't reach", and acts through Home Assistant's own services.
 import { firstName, hello, houseLine, HearthCard, esc, icon, ids, nameOf, register, rooms, shortName, unreachable } from "./console-hearth.js";
 import "./console-screens.js"; // Console's other screens (ask, devices, routines, notifications): one resource loads them all
+import "./console-homes.js"; // the home you're in and the way to your others
 import "./console-add.js"; // everything there is to add, and Console setting it up
 
 const rawIcon = (name) => `<ha-icon icon="${esc(name)}" aria-hidden="true"></ha-icon>`;
@@ -416,6 +417,14 @@ class ConsoleGreetingCard extends HearthCard {
   get hass() { return super.hass; }
   connectedCallback() { super.connectedCallback(); this._listen(); }
   disconnectedCallback() { this._stop(); }
+  // Drawn again whenever a light changes: the homes button is carried over, so an open list stays open.
+  draw() {
+    super.draw();
+    const place = this.shadowRoot.querySelector("console-homes");
+    if (!place) return;
+    if (this._homes) place.replaceWith(this._homes); else this._homes = place;
+    this._homes.hass = this._hass;
+  }
   _stop() { if (this._unsub) { this._unsub.then((off) => off && off()).catch(() => {}); this._unsub = null; } }
   // The forecast comes the way Home Assistant's own weather card gets it: a subscription per entity.
   _listen() {
@@ -433,6 +442,7 @@ class ConsoleGreetingCard extends HearthCard {
     return `
       :host { container-type: inline-size; }
       .wrap { display: grid; gap: 18px; }
+      console-homes { margin: 0 0 8px -10px; width: fit-content; max-width: 100%; z-index: 5; }
       .date { margin: 0; font-size: 14px; color: var(--h-muted-fg); }
       h1 { font-size: clamp(30px, 6cqw, 46px); line-height: 1.12; margin-top: 4px; }
       h1 em { color: var(--h-ember); }
@@ -470,6 +480,7 @@ class ConsoleGreetingCard extends HearthCard {
       weather = `<div class="surface wx">${icon(glyph)}<div class="now"><p class="t">${temp}</p><p class="c">${esc(words)} outside</p></div>${days ? `<div class="days">${days}</div>` : ""}</div>`;
     }
     return `<div class="wrap"><div>
+        <console-homes></console-homes>
         <p class="date">${esc(now.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" }))}</p>
         <h1>${hello(hour)}${who ? `, <em>${esc(who)}</em>` : ""}.</h1>
         ${line ? `<p class="sum">${esc(line)}</p>` : ""}

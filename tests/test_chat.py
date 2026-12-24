@@ -129,7 +129,7 @@ def test_every_model_console_uses_is_an_open_one():
     from custom_components.console import const, voice
 
     models = {value for name, value in vars(const).items() if isinstance(value, str) and re.fullmatch(r"[a-z0-9-]+/[a-z0-9.-]+", value) and name.isupper() and "MODEL" in name or name.startswith("GLM")}
-    assert models and all(str(model).split("/")[0] in ("deepseek", "z-ai") for model in models), models
+    assert models and all(str(model).split("/")[0] in ("deepseek", "z-ai") or model in (const.MODEL_GPT_OSS, const.MODEL_NEMOTRON) for model in models), models
     assert voice.HEAR.startswith("openai/whisper") and voice.SAY.startswith("hexgrad/kokoro")
 
 

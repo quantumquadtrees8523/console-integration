@@ -29,6 +29,7 @@
 // A chat can have several turns at once: what's said while Console is still answering in it goes beside that, with
 // what is known so far (overlap.py). `_lives` holds the turns this card is watching.
 import { firstName, halts, hello, houseLine } from "./console-hearth.js";
+import "./console-homes.js"; // the home you're in and the way to your others, at the top of the main screen
 import { draw } from "./console-steps.js";
 
 const TASK_MS = 1000;       // something an agent does outside this chat is shown once it takes this long
@@ -148,8 +149,20 @@ const STYLE = `
   ha-card[data-view] { min-height: 0; border: 0; box-shadow: none; background: none; padding-bottom: env(safe-area-inset-bottom, 0px); }
   ha-card[data-view] > * { box-sizing: border-box; width: 100%; max-width: 720px; margin-inline: auto; flex: none; }
   ha-card[data-view] > .log { flex: 1; padding: 8px 20px; gap: 20px; }
-  ha-card[data-view] .bar { display: flex; justify-content: space-between; min-height: 44px; padding: 4px 12px 0; }
+  ha-card[data-view] .bar { display: flex; min-height: 44px; padding: 4px 12px 0; }
+  .bar span { flex: 1; } .bar button { flex: none; } .bar console-homes { z-index: 5; }
   .bar button { border: 0; background: none; font: inherit; font-size: 14px; font-weight: 500; min-height: 44px; padding: 0 10px; color: var(--secondary-text-color); cursor: pointer; border-radius: 12px; }
+  .bar .pick { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .bar .pick::after { content: " \\25BE"; font-size: 11px; }
+  .picker { position: absolute; z-index: 5; top: 50px; left: 50%; transform: translateX(-50%); padding: 8px; border: 1px solid var(--divider-color); border-radius: 18px;
+            background: var(--card-background-color, #fff); box-shadow: 0 8px 28px rgba(0, 0, 0, .18); max-height: calc(100% - 70px); overflow-y: auto; }
+  ha-card[data-view] > .picker { width: min(340px, calc(100% - 24px)); margin: 0; }
+  .picker button { font: inherit; border: 0; background: none; color: var(--primary-text-color); cursor: pointer; border-radius: 12px; min-height: 44px; }
+  .picker .models button { display: flex; flex-direction: column; justify-content: center; width: 100%; min-height: 52px; padding: 6px 12px; text-align: start; }
+  .picker .n { font-size: 15px; font-weight: 500; } .picker .a { font-size: 13px; line-height: 18px; color: var(--secondary-text-color); } .picker p.a { margin: 8px 12px 6px; }
+  .picker .h { font-size: 13px; font-weight: 600; color: var(--secondary-text-color); padding: 10px 12px 4px; }
+  .picker .levels { display: flex; gap: 2px; padding: 0 4px; } .picker .levels button { flex: 1 1 auto; padding: 0 4px; } .picker .levels .n { font-size: 14px; }
+  .picker button:hover { background: color-mix(in srgb, var(--primary-text-color) 6%, transparent); }
+  .picker [aria-checked=true] { background: color-mix(in srgb, var(--primary-color) 14%, transparent); } .picker [aria-checked=true] .n { color: var(--primary-color); font-weight: 600; }
   .bar button:hover { color: var(--primary-text-color); }
   .foot .open { display: none; }
   [data-view=feed] .av, [data-view=feed] .bubble, [data-view=feed] .thread, [data-view=feed] .reply, [data-view=feed] .copy, [data-view=feed] .ask details { display: none !important; }
@@ -316,7 +329,7 @@ class ConsoleChatCard extends HTMLElement {
     const sensor = hass.states[SENSOR];
     const key = sensor ? `${sensor.state}|${sensor.attributes.banner || ""}` : "none";
     if (key !== this._banner) { this._banner = key; this._drawBanner(sensor); }
-    if (this._front) this._greet();
+    if (this._front) { this._greet(); this.shadowRoot.querySelector("console-homes").hass = hass; }
     if (first) this._start();
   }
 
@@ -346,6 +359,7 @@ class ConsoleChatCard extends HTMLElement {
     this._hass.connection.addEventListener("ready", () => { if (this._loaded) this._resync(true); });
     try { this._welcome = (await this._ws({ type: "console/status" })).onboarding || {}; } catch (e) { this._welcome = {}; }
     this._follow_tasks();
+    if (this._front && this._hass.user && this._hass.user.is_admin) this._pick();
     this._ws({ type: "console/metrics/seen", screen: "chat_card" }).catch(() => {});  // usage details: that the card was opened, nothing else
     this._loadSuggested();
     if (this._front) this._current = this._lastChat();
@@ -359,7 +373,8 @@ class ConsoleChatCard extends HTMLElement {
     root.innerHTML = `<style>${STYLE}</style>
       <ha-card>
         <div class="banner" hidden></div>
-        <div class="bar"><button class="fresh" type="button">New chat</button><span></span><button class="all" type="button">Earlier chats</button></div>
+        <div class="bar">${this._front ? "<console-homes></console-homes>" : ""}<span></span><button class="fresh" type="button">New chat</button><button class="pick" type="button" aria-haspopup="dialog" aria-expanded="false" hidden></button><button class="all" type="button">Earlier chats</button></div>
+        <div class="picker" role="dialog" aria-label="Model and thinking" hidden></div>
         <div class="log" role="log" aria-live="polite"><div class="top"></div>${this._front ? "" : `<div class="hello"></div>`}</div>
         <div class="welcome"><h1></h1><p class="now" role="status"></p>${this._front ? `<div class="hello"></div>` : ""}
           <button class="orb" type="button" aria-label="Talk to Console">${TALK}</button><p class="hint" aria-hidden="true">Tap to talk</p></div>
@@ -397,6 +412,9 @@ class ConsoleChatCard extends HTMLElement {
     });
     for (const talk of root.querySelectorAll("button.call, button.orb")) talk.addEventListener("click", () => this._talk());
     root.querySelector("button.dictate").addEventListener("click", () => this._dictate());
+    root.querySelector(".bar .pick").addEventListener("click", () => this._open_picker(root.querySelector(".picker").hidden));
+    root.addEventListener("pointerdown", (event) => { if (!root.querySelector(".picker").hidden && !event.composedPath().some((n) => n.classList && (n.classList.contains("picker") || n.classList.contains("pick")))) this._open_picker(false); });
+    root.addEventListener("keydown", (event) => { if (event.key === "Escape" && !root.querySelector(".picker").hidden) { event.stopPropagation(); this._open_picker(false); root.querySelector(".bar .pick").focus(); } }, true);
     root.querySelector(".bar .fresh").addEventListener("click", () => { this._look("start"); area.focus(); });
     root.querySelector(".bar .all").addEventListener("click", () => { this._look("feed"); this._bottom(); });
     if (this._front) this._look("start");
@@ -420,6 +438,7 @@ class ConsoleChatCard extends HTMLElement {
     card.dataset.view = view;
     for (const node of this._log.querySelectorAll(".post")) node.classList.toggle("now", Boolean(post) && node === post.node);
     card.querySelector(".bar .fresh").hidden = view === "start";
+    card.querySelector("console-homes").toggleAttribute("small", view !== "start");   // four things share a phone's width then
     card.querySelector(".bar .all").hidden = view === "feed" || !this._any;
     this._keep();
   }
@@ -495,6 +514,44 @@ class ConsoleChatCard extends HTMLElement {
     let heard = false;
     try { heard = (await this._ws({ type: "console/chat/cancel", thread_id: post.id })).stopping; } catch (e) { /* the connection went: the person can press it again */ }
     if (!heard && this._running === post) { this._halting = false; this.shadowRoot.querySelector("button.halt").disabled = false; }
+  }
+
+  // Which model answers in this person's chats and calls, and how much it thinks (preferences.py): the last pick stays.
+  async _pick(change) {
+    const n = (this._picks = (this._picks || 0) + 1);
+    try { const got = await this._ws({ type: "console/picker", ...change }); if (n === this._picks) this._picker = got; }
+    catch (e) { if (change) this._note("That didn't change. Check the connection and try again."); }
+    if (this._picker) this._draw_picker();
+  }
+
+  _open_picker(open) {
+    const root = this.shadowRoot;
+    root.querySelector(".picker").hidden = !open;
+    root.querySelector(".bar .pick").setAttribute("aria-expanded", String(open));
+    if (open) { const on = root.querySelector(".picker [aria-checked=true]"); if (on) on.focus(); }
+  }
+
+  _draw_picker() {
+    const root = this.shadowRoot, box = root.querySelector(".picker"), chip = root.querySelector(".bar .pick");
+    const { model, effort, models, thinking, note } = this._picker, now = models.find((one) => one.id === model) || models[0];
+    const level = thinking.find((one) => one.id === effort) || thinking[0];
+    chip.hidden = false; chip.textContent = `${now.short} · ${level.name}`; chip.setAttribute("aria-label", `Model: ${now.name}. Thinking: ${level.name}. Change`);
+    const focused = root.activeElement && root.activeElement.dataset ? root.activeElement.dataset.id : null;
+    const group = (name, rows, chosen, pick) => {
+      const list = el("div", name === "Model" ? "models" : "levels"); list.setAttribute("role", "radiogroup"); list.setAttribute("aria-label", name);
+      list.append(...rows.map((row) => {
+        const b = el("button", ""); b.type = "button"; b.dataset.id = row.id; b.setAttribute("role", "radio"); b.setAttribute("aria-checked", String(row.id === chosen));
+        b.append(el("span", "n", row.name)); if (row.about) b.append(el("span", "a", row.about));
+        b.addEventListener("click", () => pick(row.id));
+        return b;
+      }));
+      return list;
+    };
+    const set = (next) => { this._picker = { ...this._picker, ...next }; this._draw_picker(); this._pick({ model: this._picker.model, effort: this._picker.effort }); };
+    const levels = thinking.filter((one) => now.efforts.includes(one.id));
+    box.replaceChildren(group("Model", models, now.id, (id) => { const to = models.find((one) => one.id === id); set({ model: id, effort: to.efforts.includes(this._picker.effort) ? this._picker.effort : "auto" }); }),
+      el("div", "h", "Thinking"), group("Thinking", levels, level.id, (id) => set({ effort: id })), el("p", "a", note));
+    const back = focused && [...box.querySelectorAll("button")].find((b) => b.dataset.id === focused); if (back) back.focus();
   }
 
   // What agents are doing outside this chat (tasks.py), each with a Stop. One that is over in a moment never shows.
@@ -935,7 +992,7 @@ class ConsoleChatCard extends HTMLElement {
     work.close = (meta, ms) => {
       dot.remove();
       const seconds = ms ? ` · ${(ms / 1000).toFixed(1)} s` : "";
-      label.textContent = this._front ? (meta.route === "local" ? "Done at home, no internet" : "How I did it") : meta.route === "local" ? `Answered at home${seconds}` : `${work.count} step${work.count === 1 ? "" : "s"}${seconds}${meta.cost_usd ? ` · ${credits(meta.cost_usd)} credits` : ""}`;
+      label.textContent = this._front ? (meta.route === "local" ? "Done at home, no internet" : `How I did it${meta.model ? ` · ${meta.model}${seconds}` : ""}`) : meta.route === "local" ? `Answered at home${seconds}` : `${work.count} step${work.count === 1 ? "" : "s"}${seconds}${meta.cost_usd ? ` · ${credits(meta.cost_usd)} credits` : ""}`;
       if (!work.count) steps.remove();
     };
     return work;
@@ -1098,6 +1155,10 @@ class ConsoleChatCard extends HTMLElement {
       this._call = new Call({
         host: this.shadowRoot.querySelector("ha-card"), audio, ask, halt: () => this._halt(), language: this._hass.language,
         fetch: (path, options) => this._hass.fetchWithAuth(path, options),
+        learn: async () => {
+          const { Lesson } = await import("./console-voice.js");
+          new Lesson({ host: document.body, fetch: (path, options) => this._hass.fetchWithAuth(path, options), ended: () => {} });
+        },
         ended: () => { this._call = null; if (this.isConnected) { this.shadowRoot.querySelector(this._view === "start" ? "button.orb" : "button.call").focus(); this._bottom(); } },
       });
       await this._call.start();

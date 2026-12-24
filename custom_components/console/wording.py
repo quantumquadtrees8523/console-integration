@@ -211,6 +211,26 @@ SETTINGS = {
     "reply_style": {"name": "Matching how you talk", "choices": "on or off", "about": "Console learns how you like to be answered."},
     "chat_suggestions": {"name": "Suggestions in the chat", "choices": "on or off", "about": "The three things to tap above the box."},
 }
+
+
+# --- picking a model in the chat (preferences.py) ------------------------------------------------------
+PICK_MODELS = {  # by the model's own name: what it is called where there's little room, and what to expect of it
+    "DeepSeek V4.1 Flash": ("DeepSeek", "Steady, and right most often."),
+    "gpt-oss-120b": ("gpt-oss", "Quick. Always thinks a little."),
+    "Nemotron 3.5 Super": ("Nemotron", "The quickest."),
+    "GLM 5.3 Flash": ("GLM", "Always thinks a little."),
+}
+PICK_THINKING = {"auto": "Auto", "none": "Off", "low": "Low", "medium": "Medium", "high": "High"}
+PICK_NOTE = "What Console does by itself, like most lights, uses no model, whatever you pick."
+PICK_UNKNOWN = "That isn't one of the models or thinking levels to pick from."
+PICKED = {"none": "thinking off", "low": "a little thinking", "medium": "some thinking", "high": "thinking hard"}
+
+
+def kept(words: str) -> str:
+    """A house rule stopped something: said to the person who asked, in the administrator's own words."""
+    return f"That's one an administrator keeps for themselves here: “{words}”"
+
+
 TIMINGS_ADMIN = "Only a Home Assistant administrator can read how long things take."
 SETTINGS_ADMIN = "Only an administrator of this house can change that. Ask whoever set the house up."
 SETTINGS_LEVELS = "Thinking can be usual, more or most."
@@ -514,6 +534,9 @@ def plain_done(verb: str, value: Any, names: list[str], domain: str) -> str:
     return f"{who} {_PLAIN_IS[verb]}."
 
 
+PLAIN_KEPT = "Some of that is for an administrator here."
+
+
 def plain_told(done: list[str], missed: list[tuple[str, str]]) -> str:
     """What changed, then what didn't. Never "done" for something that didn't answer."""
     by: dict[str, list[str]] = {}
@@ -783,6 +806,19 @@ TAP_STEP = ("Ran at home", "A tap on a suggestion: no AI, no internet.")
 CALL_OVER_LIMIT = "A call can't start: this month's allowance is used up. Plain commands typed in the chat still work."
 CALL_NOT_LINKED = "A call can't start: this house has no link to Console's cloud agent right now."
 CALL_FAILED = "I couldn't hear or speak just then. Try again in a moment."
+# Your own voice (voices.py). The lines are only something natural to say: they're listened to for whose voice it is,
+# never for the words, so reading them does nothing in the house.
+VOICE_LINES = (
+    "Good morning. What's the weather like today, and is there anything I should know about?",
+    "I'm heading out for a while, so please turn everything off and keep an eye on the house.",
+    "When I get home this evening, play something quiet and warm up the living room a little.",
+    "That's all for now, thank you. I'll tell you if I think of anything else.",
+)
+VOICE_TOO_SHORT = "I only caught a little of that. Read the whole line, a bit closer to the phone."
+VOICE_NOT_ALIKE = "That one sounded different from the others. Try it again somewhere quieter, with nobody else talking."
+VOICE_UNAVAILABLE = "This Home Assistant can't compare voices: a part it needs (numpy) isn't installed."
+VOICE_CANT_CHECK = "I can't check whose voice that is right now, so I didn't listen to it."
+
 # What is running outside a chat, by name only (tasks.py).
 TASKS = {
     "suggestions": "Looking for routines to suggest",
@@ -1067,6 +1103,7 @@ METRIC_NAMES = {
         "behavior_log": "the behavior history",
         "behavior_revert": "reverting behavior",
         "log_run": "run logs",
+        "house_rules": "house rules",
         "music": "music",
         "dashboard": "dashboards",
         "about": "facts about Console",

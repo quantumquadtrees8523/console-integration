@@ -6,6 +6,8 @@
 // needs something from you. They are files (sounds/, made by scripts/make_sounds.py), fetched when the call starts,
 // and so is the word "Done": nothing is asked of a model for them. Someone can go on talking while Console works:
 // each thing said is a request of its own beside the others (overlap.py), and the replies are spoken one at a time.
+// When the person has taught Console their voice (console-voice.js), the box checks whose voice it is before it
+// listens to the words: other people and the television are left alone, and don't stop a reply or hold one back.
 // Speaking into the box you type in (Dictation) uses the same ear and the same half of voice.py.
 import { halts } from "./console-hearth.js";
 
@@ -21,11 +23,13 @@ const WAIT_MS = 8000;         // a reply waits this long for somebody who is spe
 const SOUNDS = ["done", "failed", "asks"];
 const DONE = "Done.";
 const HANG_UP_MS = 60000;     // nobody has said anything for this long
+const WHOSE = 50;             // enough voice to tell whose it is: 1 s
+const HELP_AFTER = 2;         // this many in a row left alone, and the way round it is offered
 
 // When someone starts and stops speaking, from the loudness of each frame. `over`: the reply is playing,
 // so it takes more, and for longer, or the call would hear itself.
 export class Ear {
-  constructor() { this.floor = 0.004; this.reset(); }
+  constructor(quiet = QUIET) { this.quiet = quiet; this.floor = 0.004; this.reset(); }
   reset() { this.kept = []; this.speaking = false; this.voiced = 0; this.still = 0; }
   frame(samples, over = false) {
     let sum = 0;
@@ -46,7 +50,7 @@ export class Ear {
     }
     if (voice) { this.voiced += 1; this.still = 0; } else this.still += 1;
     if (this.still === PAUSE && this.voiced >= SHORTEST) return { maybe: this.kept.slice() };
-    if (this.still < QUIET && this.kept.length < LONGEST) return null;
+    if (this.still < this.quiet && this.kept.length < LONGEST) return null;
     const said = this.voiced >= SHORTEST ? this.kept : null, still = this.still;
     this.reset();
     return said ? { said, still } : "nothing";
@@ -97,7 +101,7 @@ const TAP = `registerProcessor("console-ear", class extends AudioWorkletProcesso
   }
 });`;
 
-const STYLE = `
+export const STYLE = `
   :host { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 20px; box-sizing: border-box;
           background: var(--card-background-color, #fff); color: var(--primary-text-color); text-align: center; }
   .orb { width: 112px; height: 112px; border-radius: 50%; background: var(--primary-color); transform: scale(calc(1 + var(--level, 0) * .35)); transition: transform .08s linear, opacity .3s; }
@@ -109,17 +113,21 @@ const STYLE = `
   .jobs button { height: 44px; padding: 0 16px; font-size: 14px; max-width: 16em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .buttons { display: flex; gap: 12px; }
   button { font: inherit; font-weight: 600; height: 48px; padding: 0 22px; border-radius: 24px; border: 0; cursor: pointer; background: var(--secondary-background-color); color: var(--primary-text-color); }
-  button.end { background: var(--error-color, #db4437); color: #fff; }
+  button.small { height: 40px; padding: 0 16px; background: none; font-size: 14px; color: var(--secondary-text-color); text-decoration: underline; text-underline-offset: 3px; }
+  button.end { background: var(--error-color, #db4437); color: #fff; } [hidden] { display: none; }
   button:focus-visible { outline: 3px solid var(--primary-color); outline-offset: 2px; }
 `;
 
-// The microphone, from the tap that opens it until `close`: each 20 ms goes to `heard`. A call and speaking
-// into the box both listen through it. Its refusals are sentences for the person.
+// The microphone, from the tap that opens it until `close`: each 20 ms goes to `heard`. A call, speaking into
+// the box and teaching it your voice (console-voice.js) all listen through it. Its refusals are sentences for the person.
 export class Mic {
-  constructor({ audio, fetch, heard, ended }) { Object.assign(this, { audio, fetch, heard, ended }); this.closed = false; }
+  constructor({ audio, fetch, heard, ended, asks = true }) { Object.assign(this, { audio, fetch, heard, ended, asks }); this.closed = false; }
   async open() {
-    const may = await this.fetch("/api/console/voice/hear");
-    if (!may.ok) throw new Error((await may.json().catch(() => ({}))).message || "I can't listen right now.");
+    if (this.asks) {   // whether the house can turn speech into words now
+      const may = await this.fetch("/api/console/voice/hear"), got = await may.json().catch(() => ({}));
+      if (!may.ok) throw new Error(got.message || "I can't listen right now.");
+      this.known = Boolean(got.known);   // this person's voice is saved: only they are listened to
+    }
     if (this.closed) return;
     if (!navigator.mediaDevices || !window.AudioWorkletNode) throw new Error("This page can't use the microphone. Open the house at its https address.");
     let stream;
@@ -143,16 +151,24 @@ export class Mic {
   }
 }
 
-// One recording, as words, and how long it was on its way to the box and back. Throws a sentence for the person.
-async function hear(fetch, frames, language) {
-  const sent = performance.now();
-  const answer = await fetch("/api/console/voice/hear", { method: "POST", headers: { "Content-Type": "audio/wav" }, body: wav(frames) });
-  const heard = await answer.json().catch(() => ({}));
-  if (!answer.ok) throw new Error(heard.message || "I didn't catch that.");
-  const text = tidy(heard.text || "", language);
-  return { text: /[\p{L}\p{N}]/u.test(text) ? text : "", way: heard.ms === undefined ? undefined : Math.max(0, Math.round(performance.now() - sent - heard.ms)) };
+// One recording to the house, and what it answered. Throws a sentence for the person.
+export async function sent(fetch, path, frames) {
+  const answer = await fetch(`/api/console/voice/${path}`, { method: "POST", headers: { "Content-Type": "audio/wav" }, body: wav(frames) });
+  const got = await answer.json().catch(() => ({}));
+  if (!answer.ok) throw new Error(got.message || "I didn't catch that.");
+  return got;
 }
-export const words = async (fetch, frames, language) => (await hear(fetch, frames, language)).text;
+
+// One recording, as words, and how long it was on its way to the box and back. `who` is there when it wasn't the
+// person whose account this is (voices.py): "other", or "unsure" when there was too little to tell by. Then there are
+// no words: the house didn't listen to them.
+async function hear(fetch, frames, language, anyone = false) {
+  const began = performance.now();
+  const heard = await sent(fetch, anyone ? "hear?anyone=1" : "hear", frames);
+  const text = tidy(heard.text || "", language);
+  return { text: /[\p{L}\p{N}]/u.test(text) ? text : "", who: heard.who, way: heard.ms === undefined ? undefined : Math.max(0, Math.round(performance.now() - began - heard.ms)) };
+}
+const LEFT = { other: "That didn't sound like you, so I left it.", unsure: "I couldn't tell if that was you. Say a bit more." };
 
 // What was said, as it would be written: without the ums. English only: "um" is a word in German and Portuguese.
 export const tidy = (text, language) => {
@@ -186,7 +202,11 @@ export class Dictation {
   _write(frames) {
     this.said = true; this.last = Date.now();
     this.writing = this.writing.then(async () => {   // one after another, so the phrases stay in order
-      try { const text = await words(this.fetch, frames, this.language); if (text) this.wrote(text); } catch (error) { this.why = error.message; }
+      try {
+        const { text, who } = await hear(this.fetch, frames, this.language);
+        if (text) this.wrote(text);
+        this.why = who ? LEFT[who] : "";
+      } catch (error) { this.why = error.message; }
     });
   }
   // Ends listening; resolves when the last words are in the box.
@@ -212,19 +232,24 @@ function ownVoice(language) {
 // how it turned out ("done", "failed", "asks"), and putting a `halt` there that stops that one alone; `halt()` stops what is being answered (the reply then says what was already
 // done), and `fetch(path, options)` is signed in.
 export class Call {
-  constructor({ host, audio, ask, halt, fetch, language, ended }) {
-    Object.assign(this, { host, audio, ask, halt, fetch, language, ended });
+  constructor({ host, audio, ask, halt, fetch, language, ended, learn }) {
+    Object.assign(this, { host, audio, ask, halt, fetch, language, ended, learn });
+    this.anyone = false; this.left = 0; this.doubt = null;
     this.ear = new Ear(); this.muted = false; this.over = false; this.heard = Date.now();
     this.jobs = new Set(); this.line = Promise.resolve(); this.sounds = {}; this.quietUntil = 0;
     this.node = document.createElement("div");
     this.node.attachShadow({ mode: "open" }).innerHTML = `<style>${STYLE}</style><div class="orb" aria-hidden="true"></div>
       <div class="state" role="status">Connecting…</div><div class="words"></div><div class="jobs" hidden></div>
+      <button class="all small" type="button" hidden>Hear everyone on this call</button>
+      <button class="me small" type="button" hidden>Only listen to me</button>
       <div class="buttons"><button class="mute" type="button" aria-pressed="false">Mute</button><button class="halt" type="button" hidden>Stop</button><button class="end" type="button">End call</button></div>`;
     this.node.setAttribute("role", "dialog"); this.node.setAttribute("aria-label", "Voice call with Console");
     this.$ = (query) => this.node.shadowRoot.querySelector(query);
     this.$(".end").addEventListener("click", () => this.end());
     this.$(".mute").addEventListener("click", () => this.mute());
     this.$(".halt").addEventListener("click", () => this.stop());
+    this.$(".me").addEventListener("click", () => { this.end(); this.learn(); });
+    this.$(".all").addEventListener("click", () => { this.anyone = true; this.$(".all").hidden = true; this.$(".end").focus(); this.heard = Date.now(); this._draw("I'll listen to everyone until this call ends."); });
     host.appendChild(this.node); this.$(".end").focus();
   }
 
@@ -235,13 +260,14 @@ export class Call {
       if (this.over) return;
       try { this.awake = await navigator.wakeLock.request("screen"); } catch (e) { /* the screen may sleep */ }
       if (this.over) { if (this.awake) this.awake.release(); return; }
-      this.clock = setInterval(() => { if (this.state === "listening" && Date.now() - this.heard > HANG_UP_MS) this.end(); }, 2000);
+      this.$(".me").hidden = this.mic.known || !this.learn;   // somewhere to teach it your voice, right where you'd want it
+      this.clock = setInterval(() => { if (this.state === "listening" && Date.now() - this.heard > HANG_UP_MS * (this.ear.speaking ? 1.5 : 1)) this.end(); }, 2000);
       this._ready();
       this._draw("");
     } catch (error) {
       this._show("stopped", "I can't listen yet", error.message);
       this._quiet();
-      this.$(".mute").hidden = true; this.$(".end").textContent = "Close";
+      this.$(".mute").hidden = this.$(".me").hidden = true; this.$(".end").textContent = "Close";
     }
   }
 
@@ -294,15 +320,45 @@ export class Call {
     if (this.over || this.muted || this.state === "stopped") return;
     const what = this.ear.frame(samples, Boolean(this.saying) || performance.now() < this.quietUntil);
     if (this.state === "listening") this.node.style.setProperty("--level", this.ear.level);
+    if (this.doubt || (this.saying && !this.saying.silent && this._picky())) { this._over(what); return; }
     if (what === "start") {
-      this.heard = Date.now();
+      if (!this._picky()) this.heard = Date.now();   // the television doesn't keep a call open
       if (this.saying) { this.cut = true; this.saying.silent = true; this._hush(); }   // they speak over it
     } else if (what === "nothing") this.cut = false;
     else if (what && what.maybe) {   // a pause: they may be done, so it's heard already while the call makes sure
-      this.guess = hear(this.fetch, what.maybe, this.language);
+      this.guess = hear(this.fetch, what.maybe, this.language, this.anyone);
       this.guess.catch(() => {});
     } else if (what && what.said) this._answer(what.said, what.still);
   }
+
+  // Whether only this person is listened to: they taught Console their voice, and haven't let everyone in on this call.
+  _picky() { return Boolean(this.mic && this.mic.known) && !this.anyone; }
+  _isMe(frames) { return sent(this.fetch, "whose", frames).then(({ who }) => who === "you" || who === "anyone", () => false); }
+
+  // Someone spoke over the reply, and it may not be the person. The reply gets quieter while the house tells whose
+  // voice it is, then stops for them, or carries on for anybody else.
+  _over(what) {
+    if (what === "start") { this.doubt = { next: WHOSE }; this.guess = null; this._loud(0.25); return; }
+    const doubt = this.doubt;
+    if (!doubt) return;
+    if (what === "nothing") { this.doubt = null; this._loud(1); return; }
+    if (what && what.said) doubt.said = what;
+    if (doubt.asking || !(doubt.said || this.ear.voiced >= doubt.next)) return;
+    const whole = doubt.said;
+    doubt.asking = true;
+    this._isMe(whole ? whole.said : this.ear.kept.slice(-150)).then((me) => {
+      if (this.over || this.doubt !== doubt) return;
+      this._loud(1); doubt.asking = false;
+      if (!me && !whole) { doubt.next = this.ear.voiced + WHOSE; return; }   // still talking: the person may join in
+      this.doubt = null;
+      if (!me) return;
+      this.heard = Date.now(); this.cut = true;
+      if (this.saying) { this.saying.silent = true; this._hush(); }
+      if (doubt.said) this._answer(doubt.said.said, doubt.said.still);
+    });
+  }
+
+  _loud(to) { if (this.volume) this.volume.gain.setTargetAtTime(to, this.audio.currentTime, 0.05); }
 
   // Everything: what is being said, what is waiting to be said, and what is still being answered.
   stop() {
@@ -320,15 +376,22 @@ export class Call {
     const busy = Boolean(cut) || [...this.jobs].some((job) => job.asking), job = {};
     this.jobs.add(job); this._draw();
     const took = { quiet_ms: still * 20 }, began = performance.now() - took.quiet_ms, lap = (from) => Math.round(performance.now() - from);
-    let trouble;
+    const before = this.heard;
+    let trouble, left;
     const outcome = (how) => {
       if (this.over || job.silent || job.how === how) return;
       job.how = how; this._chime(how);
       if (took.sound_ms === undefined && this.sounds[how]) took.sound_ms = lap(began);
     };
     try {
-      const { text: heard, way } = await (guess ? guess.catch(() => hear(this.fetch, frames, this.language)) : hear(this.fetch, frames, this.language));
-      if (this.over || job.silent || !heard) return;
+      const listen = () => hear(this.fetch, frames, this.language, this.anyone);
+      let got = await (guess ? guess.catch(listen) : listen());
+      if (guess && got.who === "unsure") got = await listen();   // the whole of it may be enough to tell by
+      const { text: heard, way, who } = got;
+      if (this.over || job.silent) return;
+      if (who) { left = LEFT[who]; this.left += 1; this.$(".all").hidden = this.left < HELP_AFTER; return; }
+      if (!heard) return;
+      this.left = 0; this.$(".all").hidden = true;
       if (busy && halts(heard)) { this.jobs.delete(job); this.stop(); return; }
       took.hear_ms = lap(began);   // from their last word
       if (way !== undefined) took.way_ms = way;
@@ -346,7 +409,9 @@ export class Call {
       })).catch((error) => { trouble = error; }));
     } catch (error) { trouble = error; outcome("failed"); } finally {
       this.jobs.delete(job);
-      this._draw(trouble && !job.silent ? trouble.message || "That didn't work. Say it again." : undefined);
+      const quiet = left && !this.jobs.size && !this.saying;   // while something is going on, what's on the screen is about that
+      this._draw(trouble && !job.silent ? trouble.message || "That didn't work. Say it again." : quiet ? left : undefined);
+      if (left) this.heard = before;
     }
   }
 
@@ -365,7 +430,8 @@ export class Call {
     return new Promise((resolve) => {
       if (!(sound instanceof AudioBuffer)) { sound.onend = sound.onerror = resolve; speechSynthesis.speak(sound); return; }
       const source = this.playing = this.audio.createBufferSource();
-      source.buffer = sound; source.connect(this.audio.destination); source.onended = resolve; source.start();
+      if (!this.volume) { this.volume = this.audio.createGain(); this.volume.connect(this.audio.destination); }
+      source.buffer = sound; source.connect(this.volume); source.onended = resolve; source.start();
     });
   }
 
@@ -375,7 +441,7 @@ export class Call {
     const parts = short ? [DONE] : pieces(reply), words = short ? reply : parts.join(" ");
     const fetched = (text) => { const sound = text && this._load(text); if (sound) sound.catch(() => {}); return sound; };
     let next = short ? this.sounds[DONE] : fetched(parts[0]);
-    const pause = () => new Promise((go) => setTimeout(go, 50));
+    const pause = (ms = 50) => new Promise((go) => setTimeout(go, ms));
     if (short && !next) { began(); this._draw(words); return; }   // the sound has said it
     try {
       for (let i = 0; i < parts.length; i++) {
@@ -383,11 +449,15 @@ export class Call {
         try { sound = await next; } catch (error) { throw new Error(words); }   // it can still be read
         next = fetched(parts[i + 1]);
         if (i === 0) {
-          for (const until = performance.now() + WAIT_MS; mine() && this.ear.speaking && performance.now() < until;) await pause();
+          for (const until = performance.now() + WAIT_MS; mine() && this.ear.speaking && performance.now() < until;) {
+            if (!this._picky() || this.ear.voiced < WHOSE) { await pause(); continue; }
+            if (!(await this._isMe(this.ear.kept.slice(-150)))) break;   // somebody else is speaking: no need to wait for them
+            await pause(500);
+          }
           while (mine() && performance.now() < this.quietUntil - 100) await pause();   // the sound first, then the words
         }
         if (!mine()) return;
-        if (i === 0) { this.saying = job; if (!this.ear.speaking) this.ear.reset(); this._draw(words); }
+        if (i === 0) { this.saying = job; if (!this.ear.speaking) this.ear.reset(); else if (this._picky()) this.doubt = { next: this.ear.voiced + WHOSE }; this._draw(words); }
         const played = this._play(sound);
         if (i === 0) began();
         await played;
@@ -402,7 +472,7 @@ export class Call {
   mute() {
     this.muted = !this.muted; this.ear.reset(); this.heard = Date.now();
     if (this.mic) this.mic.on(!this.muted);
-    this.cut = false;
+    this.cut = false; this.doubt = null; this._loud(1);
     const button = this.$(".mute"); button.textContent = this.muted ? "Unmute" : "Mute"; button.setAttribute("aria-pressed", String(this.muted));
     this._draw();
   }

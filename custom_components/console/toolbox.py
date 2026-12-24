@@ -16,6 +16,7 @@ GROUPS: dict[str, tuple[str, ...]] = {
     "dashboards": ("dashboard",),
     "console": ("settings", "about", "chat_history", "usage", "update", "timings", "connect"),
     "notes_and_skills": ("get_skill", "list_skills", "skill_update", "memory_list", "memory_write", "memory_delete", "behavior_log", "behavior_revert", "log_run"),
+    "rules": ("house_rules",),
 }
 ALL = frozenset(GROUPS)
 _GROUPED = {name for names in GROUPS.values() for name in names}
@@ -25,6 +26,7 @@ _WORDS = {
     "dashboards": r"dashboards?|screens?|cards?|tabs?|graphs?|charts?|maps?",
     "console": r"console|yourself|you|your|settings?|think\w*|quiet|credits?|plan|spen[dt]\w*|cost\w*|usage|used?|updat\w+|version|connect\w*|sign ?in|phone|earlier|said|told|slow|fast\w*|latency|long",
     "notes_and_skills": r"remember|forget|notes?|memor\w+|prefer\w*|always|never|skills?|learn\w*|welcome|show me around|tour|get(?:ting)? started|set ?up|setting up|walk me|onboard\w*|like|love|hate|help",
+    "rules": r"rules?|only (?:i|me|my\w*|we|us|admins?|administrators?|adults?|grown)|nobody|no ?one|any(?:one|body)|every(?:one|body)|kids?|child\w*|guests?|allow\w*|permission|permit\w*|let|may|limits|mine",
 }
 _FIND = {group: re.compile(rf"\b(?:{words})\b", re.IGNORECASE) for group, words in _WORDS.items()}
 

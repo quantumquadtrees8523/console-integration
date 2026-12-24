@@ -110,6 +110,7 @@ _TITLES = {
     "list_skills": "Looked at its skills",
     "network_check": "Checked the network",
     "log_run": "Wrote down what it did",
+    "house_rules": "Looked at the house rules",
     "GetDateTime": "Checked the date and time",
     "GetLiveContext": "Read what's on right now",
     "about": "Looked up Console's own facts",
@@ -136,6 +137,8 @@ def tool_step(name: str, args: Any) -> tuple[str, str]:
         title = f"Dashboard: {a.get('op', '')} {a.get('title', '')}".strip()
     elif name == "connect":
         title = f"Looking up how to connect {a.get('what') or 'it'}"
+    elif name == "house_rules" and a.get("op") in ("add", "remove"):
+        title = "Added a house rule" if a["op"] == "add" else "Took a house rule away"
     elif name == "settings" and a.get("op") == "set":
         title = f"Changing its own setting: {str(a.get('setting', '')).replace('_', ' ')}"
     elif name in ("routine", "registry_edit", "backup", "diagnose_device", "fix_device", "undo", "discovered"):

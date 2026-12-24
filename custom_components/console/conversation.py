@@ -33,13 +33,14 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.json import json_dumps
 from homeassistant.util import slugify
 
-from . import connect, features, metrics, openrouter, preferences, router, timings, toolbox, tools, topics, wording
+from . import connect, features, kept, metrics, openrouter, preferences, router, timings, toolbox, tools, topics, wording
 from .const import (
     AGENT_NAME,
     DOMAIN,
     EFFORT_FAST,
     EFFORT_FULL,
     EFFORT_HIGH,
+    EFFORT_MEDIUM,
     LLM_API_ASSIST,
     LLM_API_SUNRISE,
     MAX_TOOL_ROUNDS,
@@ -47,6 +48,7 @@ from .const import (
     MODEL_NAMES,
     MODEL_TIMEOUT_HIGH_S,
     MODEL_TIMEOUT_S,
+    MUST_THINK,
     PATH_ASSIST,
     PATH_AUTOMATIONS,
     PATH_CHAT,
@@ -201,6 +203,7 @@ class Turn:
     choices: list[str] = field(default_factory=list)  # what can be said back with a tap: Console's own, never a model's
     stop: Stop = field(default_factory=Stop)
     words: str = ""  # what it has written of its reply so far
+    model: str = ""  # the name of the model at work, when the person picked one: shown under the reply
 
 
 async def async_setup_entry(
@@ -555,20 +558,32 @@ class ConsoleAgent(conversation.ConversationEntity):
         if route == ROUTE_FULL and not unattended:  # as hard as this household asked it to think
             model, effort = preferences.thinking(self.data)
             route = ROUTE_PRO if model == strong else route
+        # Somebody's own pick, for their chats and calls: that model, thinking as they said, and nothing handed up for being
+        # hard, so they get to know it. If it can't be reached, the house's own model takes the request.
+        chosen = preferences.picked(self.data, user_id) if PATH.get() == PATH_CHAT else None
+        if chosen:
+            model, route = chosen[0], ROUTE_FULL if route == ROUTE_PRO else route
+            effort = chosen[1] if chosen[1] != preferences.AUTO else effort
+            if model != quick:
+                strong = quick
         first, second = MODEL_NAMES[quick], MODEL_NAMES[strong]
         used = {_bare(call.tool_name) for content in chat_log.content for call in getattr(content, "tool_calls", None) or []}
         earlier = set().union(*(toolbox.of_tool(name) for name in used))
         groups = earlier | toolbox.for_text(user_input.text)
         eased = False
-        if effort == EFFORT_FULL and not earlier and "notes_and_skills" not in groups and not router.needs_thought(user_input.text):
+        if not (chosen and chosen[1] != preferences.AUTO) and effort == EFFORT_FULL and not earlier and "notes_and_skills" not in groups and not router.needs_thought(user_input.text):
             effort, eased = EFFORT_FAST, True  # "what's on?" needs an answer, not a think; following a skill does
+        if model in MUST_THINK and effort == EFFORT_FAST:
+            effort = EFFORT_FULL
         turn = Turn(route=route, text=user_input.text, eased=eased, stop=stop, groups=set(toolbox.ALL) if unattended or route == ROUTE_PRO else groups)
         turn.system = chat_log.content[0].content
         turn.until = started + (TURN_S_UNATTENDED if unattended else TURN_S)
         clock.note(prepare_ms=timings.since(preparing))
         trail.step(
             "Sent to the cloud agent",
-            f"{first}, thinking off: suggested routines never use thinking or the stronger model."
+            f"{MODEL_NAMES[model]}, {wording.PICKED[effort]}: you picked this model{'' if chosen[1] == preferences.AUTO else ' and how much it thinks'}."
+            if chosen
+            else f"{first}, thinking off: suggested routines never use thinking or the stronger model."
             if unattended
             else f"{first}, thinking off: this reads as a plain command."
             if route == ROUTE_FAST
@@ -582,10 +597,11 @@ class ConsoleAgent(conversation.ConversationEntity):
         )
         keep = len(chat_log.content)
         began = time.time()
-        stronger = self.data.feature(features.PRO) and not unattended
+        stronger = (self.data.feature(features.PRO) or strong == quick) and not unattended
+        turn.model = MODEL_NAMES[model] if chosen else ""
         try:
             try:
-                await self._run(chat_log, inference, model, effort, turn, trail, escalate=stronger and route == ROUTE_FULL)
+                await self._run(chat_log, inference, model, effort, turn, trail, escalate=stronger and route == ROUTE_FULL and not chosen)
             except (openrouter.ModelError, Escalate) as why:
                 if isinstance(why, GaveUp):
                     raise
@@ -594,9 +610,10 @@ class ConsoleAgent(conversation.ConversationEntity):
                 # Flash failed or handed it up: Pro takes the turn, from where it got to if it already did something.
                 _LOGGER.info("Console: Flash gave the turn to Pro (%s)", type(why).__name__)
                 self._start_over(chat_log, keep, turn, trail)
-                turn.route, turn.groups = ROUTE_PRO, set(toolbox.ALL)
+                turn.route, turn.groups = ROUTE_FULL if strong == quick else ROUTE_PRO, set(toolbox.ALL)
+                turn.model = MODEL_NAMES[strong] if chosen else ""
                 trail.step(
-                    "Handed to the stronger model",
+                    "Handed to the house's own model" if strong == quick else "Handed to the stronger model",
                     f"{second}: the first model asked for help with this one."
                     if isinstance(why, Escalate)
                     else f"{second}: the first model failed, so this one takes over.",
@@ -609,6 +626,7 @@ class ConsoleAgent(conversation.ConversationEntity):
                     # Neither of this house's own models could be reached: the other family's quick one has a go.
                     spare = preferences.spare(self.data)
                     self._start_over(chat_log, keep, turn, trail)
+                    turn.model = MODEL_NAMES[spare] if chosen else ""
                     trail.step("Handed to the spare model", f"{MODEL_NAMES[spare]}: this house's own models didn't answer.")
                     await self._run(chat_log, inference, spare, EFFORT_FULL, turn, trail, escalate=False)
         except Cannot as said:
@@ -650,7 +668,7 @@ class ConsoleAgent(conversation.ConversationEntity):
         category = turn.label or router.category_for_tools(turn.calls)
         topic = topics.for_turn(self._with_kinds(turn.calls), category)
         self.data.count_turn(turn.route, category, True, topic=topic)
-        trail.meta(route=turn.route, cost_usd=turn.cost_usd, model_calls=turn.model_calls, **({"choices": turn.choices} if turn.choices else {}))
+        trail.meta(route=turn.route, cost_usd=turn.cost_usd, model_calls=turn.model_calls, **({"choices": turn.choices} if turn.choices else {}), **({"model": turn.model} if turn.model else {}))
         _LOGGER.debug(
             "Console turn: route=%s category=%s model_calls=%s cost=%.5f ms=%d",
             turn.route, category, turn.model_calls, turn.cost_usd, (time.monotonic() - started) * 1000,
@@ -715,6 +733,8 @@ class ConsoleAgent(conversation.ConversationEntity):
         """Home Assistant's own agent: sentence triggers (learned sentences live there), then its
         built-in intents. None when it has no confident answer."""
         matched: dict[str, str] = {}
+        held = await kept.holds(self.hass, user_input.context.user_id if user_input.context else None)
+        stopped: list[tuple[str, bool]] = []
         chat = chat_log.conversation_id
 
         def refuse(result) -> bool:
@@ -723,6 +743,11 @@ class ConsoleAgent(conversation.ConversationEntity):
             kind = (getattr(result, "entities", None) or {}).get("domain")
             if kind is not None and isinstance(getattr(kind, "value", None), str):
                 matched["domain"] = kind.value  # "light", from "the lights": a kind of thing, never a name
+            if held is not None:
+                why, everything = kept.of_sentence(self.hass, result, held)
+                if why:
+                    stopped.append((why, everything))
+                    return True  # not done: an administrator keeps it, or part of it
             return moves_guarded(self.hass, result)
 
         plain = None
@@ -734,13 +759,13 @@ class ConsoleAgent(conversation.ConversationEntity):
                 category = "control"
                 topic = "learned.run"
                 self.data.plain.forget(chat)
-            elif plain := await self.data.plain.answer(user_input.text, chat, user_input.as_llm_context(DOMAIN), user_input.language):
+            elif plain := await self.data.plain.answer(user_input.text, chat, user_input.as_llm_context(DOMAIN), user_input.language, held):
                 turn = Turn(ROUTE_LOCAL, choices=list(plain.choices))
                 trail.step("Answered at home", "Console understood it by itself: no AI, no internet.", ok=plain.ok)
                 topic = topics.for_intent("HassGetState" if plain.category == "question" else "HassTurnOn", plain.domain)
                 return self._say(
                     user_input, chat_log, plain.words, ROUTE_LOCAL, "status" if plain.category == "question" else "control", plain.ok, trail, turn, topic=topic,
-                    done=plain.category == "control" and plain.domain is not None,
+                    done=plain.category == "control" and plain.domain is not None and not plain.kept,
                 )
             else:
                 response = await conversation.async_handle_intents(
@@ -755,6 +780,12 @@ class ConsoleAgent(conversation.ConversationEntity):
                     self.data.plain.about(chat, about(response))
         except Exception:  # noqa: BLE001 (whatever the local agent trips on, the cloud agent gets the turn)
             _LOGGER.exception("Console: the local agent failed")
+            return None
+        if stopped and (stopped[0][1] or self.data.cloud_state() not in ("ok", "near_limit")):
+            trail.step("Not done", "An administrator of this house keeps that for themselves.")
+            return self._say(user_input, chat_log, stopped[0][0], ROUTE_LOCAL, category, True)
+        if response is None and stopped:  # some of it is anyone's: the cloud agent does that part, held to the same rules
+            trail.step("Tried at home first", "Part of that is kept for administrators, so it needs sorting out.")
             return None
         if response is None:
             trail.step("Tried at home first", "Home Assistant's own agent didn't recognise this sentence.")
@@ -822,7 +853,7 @@ class ConsoleAgent(conversation.ConversationEntity):
         response.async_set_speech(words)
         self.data.count_turn(route, category, ok, topic=topic)
         if trail is not None and turn is not None:
-            trail.meta(route=route, cost_usd=turn.cost_usd, model_calls=turn.model_calls, **({"choices": turn.choices} if turn.choices else {}))
+            trail.meta(route=route, cost_usd=turn.cost_usd, model_calls=turn.model_calls, **({"choices": turn.choices} if turn.choices else {}), **({"model": turn.model} if turn.model else {}))
         return conversation.ConversationResult(response=response, conversation_id=chat_log.conversation_id)
 
     async def _run(
@@ -881,7 +912,7 @@ class ConsoleAgent(conversation.ConversationEntity):
                 async with asyncio.timeout(WRAP_UP_S if enough else max(WRAP_UP_S, turn.until - time.monotonic())):
                     done = await turn.stop.race(openrouter.complete(
                         session, inference, model, messages, offered, effort,
-                        timeout_s=MODEL_TIMEOUT_HIGH_S if effort == EFFORT_HIGH else MODEL_TIMEOUT_S,
+                        timeout_s=MODEL_TIMEOUT_HIGH_S if effort in (EFFORT_MEDIUM, EFFORT_HIGH) else MODEL_TIMEOUT_S,
                         on_delta=on_delta if trail.live else None,
                         chat=chat_log.conversation_id,
                     ))

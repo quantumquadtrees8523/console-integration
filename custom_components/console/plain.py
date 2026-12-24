@@ -25,6 +25,7 @@ from . import wording
 from .const import LLM_API_SUNRISE
 
 if TYPE_CHECKING:
+    from .kept import Held
     from . import ConsoleData
 
 ASK_S = 120  # a yes to "Open the garage door?" is a yes to that for this long, and only as the very next message
@@ -116,6 +117,7 @@ class Answer:
     choices: tuple[str, ...] = ()
     domain: str | None = None
     category: str = "control"
+    kept: bool = False  # an administrator keeps some of it for themselves (kept.py), so it isn't simply done
 
 
 def _key(name: str) -> str:
@@ -265,8 +267,9 @@ class Plain:
         self._recent: dict[str, Recent] = {}
         self._asked: dict[str, tuple[Step, float]] = {}
 
-    async def answer(self, text: str, chat: str, context: llm.LLMContext, language: str) -> Answer | None:
-        """What Console did about it, or None: not a plain command, so somebody else's turn."""
+    async def answer(self, text: str, chat: str, context: llm.LLMContext, language: str, held: Held | None = None) -> Answer | None:
+        """What Console did about it, or None: not a plain command, so somebody else's turn. `held` is the house rules
+        for whoever asked: Sunrise's `act` keeps to them anyway, and this says so before anything is tried or asked."""
         asked = self._asked.pop(chat, None)
         if not language.lower().startswith("en") or LLM_API_SUNRISE not in {api.id for api in llm.async_get_apis(self.hass)}:
             return None
@@ -275,7 +278,7 @@ class Plain:
             if NO.match(said):
                 return Answer(wording.PLAIN_LEFT)
             if YES.match(said) and SURE.search(said):
-                return await self._do((asked[0],), chat, context, confirmed=True)
+                return await self._do((asked[0],), chat, context, confirmed=True, held=held)
         house = House(self.hass)
         recent = self._recent.get(chat)
         if recent and time.monotonic() > recent.until:
@@ -290,9 +293,11 @@ class Plain:
             if steps := self._read(sentence, house, recent):
                 if steps[0].verb == "undo":
                     return await self._undo(recent, chat, context)
+                if held is not None and all(why := [held([t], step.action) for step in steps for t in step.things]):
+                    return Answer(why[0], kept=True)
                 if any(house.guarded(t) for step in steps for t in step.things):
                     return self._ask(steps, house, chat)
-                return await self._do(steps, chat, context)
+                return await self._do(steps, chat, context, held=held)
         return None
 
     @callback
@@ -480,7 +485,7 @@ class Plain:
     async def _tools(self, context: llm.LLMContext) -> llm.APIInstance:
         return await llm.async_get_api(self.hass, LLM_API_SUNRISE, context)
 
-    async def _do(self, steps: tuple[Step, ...], chat: str, context: llm.LLMContext, confirmed: bool = False) -> Answer | None:
+    async def _do(self, steps: tuple[Step, ...], chat: str, context: llm.LLMContext, confirmed: bool = False, held: Held | None = None) -> Answer | None:
         api = await self._tools(context)
         extra = {"confirmed": True} if confirmed else {}
         results = await asyncio.gather(*(
@@ -497,12 +502,16 @@ class Plain:
         if not rows:
             return None
         done = [(step, [row for row in one.get("results") or [] if row.get("result") == "CHECKED"]) for step, one in zip(steps, told, strict=True)]
-        missed = [(called(self.hass, row["id"]), str(row.get("result"))) for row in rows if row.get("result") != "CHECKED"]
+        rules = list(dict.fromkeys(
+            (held([row["id"]], step.action) if held else None) or wording.PLAIN_KEPT
+            for step, one in zip(steps, told, strict=True) for row in one.get("results") or [] if row.get("result") == "ADMIN ONLY"
+        ))  # fmt: skip
+        missed = [(called(self.hass, row["id"]), str(row.get("result"))) for row in rows if row.get("result") not in ("CHECKED", "ADMIN ONLY")]
         self._recent[chat] = Recent(
             tuple(dict.fromkeys(t for s in steps for t in s.things)), steps, tuple(str(one["change_id"]) for one in told if one.get("change_id")), time.monotonic() + RECENT_S
         )
         words = [wording.plain_done(step.verb, step.value, [called(self.hass, row["id"]) for row in some], step.things[0].split(".")[0]) for step, some in done if some]
-        return Answer(wording.plain_told(words, missed), ok=not missed, domain=steps[0].things[0].split(".")[0])
+        return Answer(wording.plain_told([*words, *rules], missed), ok=not missed, domain=steps[0].things[0].split(".")[0], kept=bool(rules))
 
     async def _undo(self, recent: Recent | None, chat: str, context: llm.LLMContext) -> Answer | None:
         if recent is None or not recent.changes:

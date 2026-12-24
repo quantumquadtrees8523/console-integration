@@ -19,7 +19,7 @@ from typing import Any
 
 import aiohttp
 
-from .const import MAX_PRICE, MODEL_TIMEOUT_S
+from .const import EFFORT_FAST, EFFORT_FULL, MAX_PRICE, MODEL_TIMEOUT_S, MUST_THINK
 
 STREAM_TIMEOUT_S = 90
 SETTLE_S = (2, 5, 15)  # when to ask what a cut-off answer cost: OpenRouter knows a few seconds later
@@ -83,6 +83,8 @@ async def complete(
     on_delta: Delta | None = None,
     chat: str | None = None,
 ) -> Completion:
+    if model in MUST_THINK and effort == EFFORT_FAST:
+        effort = EFFORT_FULL
     body: dict[str, Any] = {"model": model, "messages": messages, "reasoning": {"effort": effort}}
     # The provider that starts answering soonest, within a price; and the same one for a whole chat, which
     # keeps what it has already read ready.
