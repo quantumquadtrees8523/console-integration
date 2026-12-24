@@ -10,6 +10,8 @@
   then restart Home Assistant once (updates.py). Refused while switch.console_updates is off.
 - GET/POST /api/console/relay/allow: the owner, or someone they invited, allowed an app on Console's site;
   answer with a login code.
+- POST /api/console/relay/link: someone invited says whether they already have a login here; if so, a one-use
+  ticket their browser brings to POST /api/console/link, logged in with it (people.py).
 - POST /api/console/relay/people: who is in the household now; the logins of people who left end (people.py).
 
 - GET  /api/console/relay/metrics: usage details (metrics.py): counts by day of what was used, from fixed
@@ -35,11 +37,14 @@ from homeassistant.core import HomeAssistant
 
 from . import metrics, wording
 from .const import DOMAIN, VERSION
-from .people import PERSON_ID, SwitchedOff
+from .people import PERSON_ID, NotTheirs, SwitchedOff
 from .state import ConsoleData
 from .status import status
 from .updates import hacs_updates, update_all
 
+# Home Assistant's own phone apps, and the one address each comes back to. They send no challenge, to Home
+# Assistant's login either; Home Assistant knows both addresses by heart.
+PHONE_APPS = {f"https://home-assistant.io/{kind}": "homeassistant://auth-callback" for kind in ("iOS", "android")}
 CHALLENGE = re.compile(r"[A-Za-z0-9_-]{43}")
 # Home Assistant 2026.11 wants to know which address it was asked at; 2026.10 doesn't take it.
 ASKS_WHERE = "request_scheme" in inspect.signature(indieauth.verify_redirect_uri).parameters
@@ -203,14 +208,20 @@ class AllowView(HomeAssistantView):
     Home Assistant's login gives, so no second login is shown. It's for the owner, or with `person` for
     someone they invited, as a login of that person's own (people.py). Only for the owner's own token,
     only to a return address Home Assistant itself accepts for that app, and only with a PKCE challenge,
-    so the code is useless to anyone but the app that asked."""
+    so the code is useless to anyone but the app that asked. Home Assistant's own phone apps can't send one:
+    they get the same code its login page would give them, to their one address."""
 
     url = "/api/console/relay/allow"
     name = "api:console:relay:allow"
 
     async def get(self, request: web.Request) -> web.Response:
-        """Whether this house can do it, so the site knows to offer it."""
-        return self.json({"ok": _owner_login(request) is not None, "people": True})
+        """Whether this house can do it, so the site knows to offer it. With `person`: also whether to ask them
+        if they already have a login here."""
+        owner, person_id = _owner_login(request) is not None, request.query.get("person", "")
+        answer = {"ok": owner, "people": True, "phone_apps": True}
+        if owner and PERSON_ID.fullmatch(person_id):
+            answer["ask"] = await request.app["hass"].data[DOMAIN].logins.should_ask(person_id)
+        return self.json(answer)
 
     async def post(self, request: web.Request) -> web.Response:
         credentials = _owner_login(request)
@@ -219,10 +230,12 @@ class AllowView(HomeAssistantView):
         hass: HomeAssistant = request.app["hass"]
         try:
             body = await request.json()
-            client_id, returns_to, challenge = (body[k] for k in ("client_id", "redirect_uri", "code_challenge"))
-        except (ValueError, KeyError, TypeError):
+            client_id, returns_to, challenge = body["client_id"], body["redirect_uri"], body.get("code_challenge")
+        except (ValueError, KeyError, TypeError, AttributeError):
             return self.json_message("Send client_id, redirect_uri and code_challenge.", 400)
-        if not all(isinstance(v, str) for v in (client_id, returns_to, challenge)) or not CHALLENGE.fullmatch(challenge):
+        phone = isinstance(client_id, str) and challenge is None and PHONE_APPS.get(client_id) == returns_to
+        whole = all(isinstance(v, str) for v in (client_id, returns_to, challenge)) and CHALLENGE.fullmatch(challenge)
+        if not phone and not whole:
             return self.json_message("Send client_id, redirect_uri and code_challenge.", 400)
         if not await indieauth.verify_redirect_uri(
             hass,
@@ -241,7 +254,7 @@ class AllowView(HomeAssistantView):
             except SwitchedOff:
                 return self.json_message("That login is switched off in this house.", 403)
         # Home Assistant's create_auth_code() takes no challenge, so this calls what it calls.
-        code = hass.data[DATA_STORE](client_id, credentials, challenge, "S256")
+        code = hass.data[DATA_STORE](client_id, credentials, *(() if phone else (challenge, "S256")))
         return self.json({"code": code}, headers={"Cache-Control": "no-store"})
 
 
@@ -262,6 +275,55 @@ class PeopleView(HomeAssistantView):
             return self.json_message("Each of people needs id and admin.", 400)
         logins = request.app["hass"].data[DOMAIN].logins
         return self.json({"ok": True, "ended": await logins.keep({one["id"]: one["admin"] for one in people})})
+
+
+class LinkTicketView(HomeAssistantView):
+    """Someone invited said on Console's site whether they already have a login in this house."""
+
+    url = "/api/console/relay/link"
+    name = "api:console:relay:link"
+
+    async def post(self, request: web.Request) -> web.Response:
+        if _owner_login(request) is None:
+            return self.json_message("The owner only.", 403)
+        try:
+            body = await request.json()
+            person_id, has_one = body["person"], body["has_one"]
+        except (ValueError, KeyError, TypeError):
+            return self.json_message("Send person and has_one.", 400)
+        if not isinstance(person_id, str) or not PERSON_ID.fullmatch(person_id) or not isinstance(has_one, bool):
+            return self.json_message("Send person and has_one.", 400)
+        logins = request.app["hass"].data[DOMAIN].logins
+        if has_one:
+            return self.json({"ticket": logins.ticket(person_id)}, headers={"Cache-Control": "no-store"})
+        await logins.has_none(person_id)
+        return self.json({"ok": True})
+
+
+class LinkView(HomeAssistantView):
+    """Their browser, logged in with the login they already had, brings the ticket: that login is theirs."""
+
+    url = "/api/console/link"
+    name = "api:console:link"
+
+    async def post(self, request: web.Request) -> web.Response:
+        try:
+            ticket = (await request.json())["ticket"]
+        except (ValueError, KeyError, TypeError):
+            ticket = None
+        if not isinstance(ticket, str):
+            return self.json_message("Send ticket.", 400)
+        data: ConsoleData = request.app["hass"].data[DOMAIN]
+        try:
+            linked = await data.logins.link(ticket, request["hass_user"])
+        except NotTheirs:
+            return self.json_message(wording.LINK_NOT_THEIRS, 409)
+        if linked is None:
+            return self.json_message(wording.LINK_TOO_LATE, 410)
+        before, now = linked
+        if before:
+            data.history.move(before, now)
+        return self.json({"ok": True})
 
 
 def _is_person(one: Any) -> bool:

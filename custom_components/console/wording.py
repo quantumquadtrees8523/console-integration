@@ -137,6 +137,9 @@ def updated(by: str, updated: list[dict], failed: list[dict], restarting: bool) 
 
 
 UPDATES_OFF = "Updates from Console's site are turned off for this house."
+# Someone invited, connecting the login they already had here (relay_api.LinkView).
+LINK_NOT_THEIRS = "That login can't be connected to you: it's the owner's, or someone else's."
+LINK_TOO_LATE = "That took too long, or was already used. Start again."
 
 
 UNLINKED = (
