@@ -39,6 +39,14 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   password, key, code or account. What a person types goes to Home Assistant's own setup and nowhere else.
   A setup can be taken out again from the same sheet. Admins only, over HTTP because some makers send the
   person back to the address they came from.
+- **One yes, then it's done** (`extras.py`): what Home Assistant doesn't come with, Console can fetch from its
+  Marketplace and set up, for its own agent and for Claude (`console__connect` in `llm.py`). Nobody is sent to
+  another page to do it. Four things hold: only add-ons many people use and somebody still looks after are offered,
+  and none that lets people or programs in; the person is told what it can do in `wording.py`'s words, never a
+  model's; the yes is read from the person's own next message (or their tap), never decided by a model, and is for
+  that one add-on only; what its makers wrote is shown to the person and never given to a model. Claude passes its
+  person's yes on, and it counts only for something Claude was told about first. A new way to fetch something goes
+  through here.
 - **This box** (`box.py`, `www/console-box.js`): memory, disk, processor and temperature, for administrators to
   look at and never to change. Read when someone looks; the last day's readings stay in memory, never on the
   disk and never sent anywhere. The chat can answer the same through `about`.

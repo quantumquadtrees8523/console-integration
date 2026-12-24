@@ -33,6 +33,7 @@ const REPLIES = 50;   // a chat's replies, read at a time
 const OPENING = 2;    // a chat's opening in the feed: what was asked and the reply (history.py)
 const REFRESH_MS = 5 * 60 * 1000;
 const ASK = "Ask Console";
+const SAY_MS = 10 * 60 * 1000;          // how long a question with buttons waits for its answer (extras.py)
 const LAST = "console-chat-last";       // the chat that was on screen, so a look at the house and back finds it
 const LAST_MS = 30 * 60 * 1000;
 const MIC = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-3.1A7 7 0 0 0 19 11h-2z"/></svg>`;
@@ -123,6 +124,9 @@ const STYLE = `
   .note { padding: 6px 20px 0; font-size: 14px; color: var(--error-color, #db4437); }
   .msg a { color: var(--primary-color); }
   .msg a.tap { display: inline-flex; align-items: center; min-height: 44px; padding: 0 20px; border-radius: 22px; background: var(--primary-color); color: var(--text-primary-color, #fff); font-weight: 600; text-decoration: none; }
+  .msg .say { min-height: 44px; padding: 0 20px; border-radius: 22px; border: 0; background: var(--primary-color); color: var(--text-primary-color, #fff); font: inherit; font-weight: 600; cursor: pointer; }
+  .msg .say + .say { margin-inline-start: 4px; background: none; border: 1px solid var(--divider-color); color: var(--primary-text-color); }
+  .msg .say:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
   .bar, .welcome { display: none; }
 
   /* Console's main screen: one thing at a time. "start" greets, "chat" is the chat on screen, "feed" is all of them. */
@@ -187,7 +191,15 @@ const copyText = async (text, button) => {
 
 // --- Markdown, built as DOM nodes (never as HTML), so nothing in a reply can run -------------------
 // A page of this house opens here, in place; anything else in a tab of its own.
+// A reply can also hold buttons that say something for the person: only these, whatever a reply claims.
+const SAYS = ["Yes, add it", "Not now"];
 function anchor(text, address) {
+  if (address.startsWith("/console-say/")) {
+    const b = el("button", "say", text); b.type = "button";
+    if (SAYS.includes(text)) b.addEventListener("click", () => b.dispatchEvent(new CustomEvent("console-say", { bubbles: true, composed: true, detail: text })));
+    else b.disabled = true;
+    return b;
+  }
   const a = el("a", "", text); a.href = address;
   if (address[0] === "/") a.addEventListener("click", (event) => { event.preventDefault(); go(address); });
   else { a.target = "_blank"; a.rel = "noopener noreferrer"; }
@@ -351,6 +363,10 @@ class ConsoleChatCard extends HTMLElement {
     root.querySelector("form").addEventListener("submit", (event) => { event.preventDefault(); submit(); });
     area.addEventListener("keydown", (event) => { if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); submit(); } });
     area.addEventListener("input", () => { this._note(""); this._sized(); });
+    root.addEventListener("console-say", (event) => {
+      const at = event.composedPath()[0], post = [...this._posts.values()].find((p) => p.node.contains(at)) || this._on();
+      if (!this._busy && this._loaded) this._send(event.detail, post);
+    });
     for (const talk of root.querySelectorAll("button.call, button.orb")) talk.addEventListener("click", () => this._talk());
     root.querySelector("button.dictate").addEventListener("click", () => this._dictate());
     root.querySelector(".bar .fresh").addEventListener("click", () => { this._look("start"); area.focus(); });
@@ -770,11 +786,15 @@ class ConsoleChatCard extends HTMLElement {
 
   _me() { return (this._hass && this._hass.user && this._hass.user.name) || "You"; }
 
+  // A question with buttons is only for the next thing said: after that, or a while later, its buttons go.
+  _unsay(under) { for (const b of under.querySelectorAll(".say")) { const line = b.parentNode; b.remove(); if (!line.textContent.trim()) line.remove(); } }
+
   // One comment: avatar, then the name and the words in a bubble, and under it when, Reply and Copy.
   _turn(who, text, opts = {}) {
     const node = el("div", `turn ${who}`), body = el("div", "cb"), shell = el("div", "bubble");
     const bubble = el("div", `msg${opts.error ? " error" : ""}`);
     if (who === "me") bubble.textContent = text; else markdown(bubble, text);
+    if (opts.at && Date.now() - new Date(opts.at).getTime() > SAY_MS) this._unsay(bubble);
     shell.append(el("span", "who", who === "me" ? this._me() : "Console"), bubble);
     const foot = el("div", "foot");
     foot.appendChild(el("span", "", opts.at ? ago(opts.at) : "just now"));
@@ -927,6 +947,7 @@ class ConsoleChatCard extends HTMLElement {
     const seq = this._seq;
     const post = await this._postFor(into || null, text);
     if (seq !== this._seq) { this._busy = false; return; }
+    this._unsay(this._log);
     this._append(post, this._turn("me", text, { post }));
     this._drawActs(post);
     await this._subscribe(this._live(post), { type: "console/chat", text, thread_id: post.id, ...(spoken ? { spoken: true } : {}) });

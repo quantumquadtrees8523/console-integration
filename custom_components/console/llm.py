@@ -1,4 +1,5 @@
-"""What Console adds to Sunrise's tools, for every agent that uses them (Claude too): how long things take."""
+"""What Console adds to Sunrise's tools, for every agent that uses them (Claude too): how long things take, and
+setting something new up."""
 
 from __future__ import annotations
 
@@ -40,10 +41,42 @@ class TimingsTool(llm.Tool):
         return llm.ToolResult(data=report, error=False)
 
 
+class ConnectTool(llm.Tool):
+    """Console's own chat has this one under its own name (tools.py), and reads a yes in the person's words itself."""
+
+    integration = DOMAIN
+    name = "console__connect"
+    title = "Connect something to the house"
+    description = (
+        "Set something up in the house by name: a service, an account, a brand of device (\"Ring\", \"my Hue lights\"). Console "
+        "does the setup itself, downloading what it needs, and says when a person is needed. status=done: `says` is what it "
+        "brought. status=needs_person: `needs` is what for; give them `link`, which opens exactly there. status=ask_first: "
+        "Home Assistant doesn't come with it, but there's an add-on: tell the person everything `ask` says and wait; only after "
+        "they say yes to it, call again with the same what and confirmed=true. status=working: it goes on by itself; ask "
+        "again in a minute. ok=false: `why` says why. Never ask for a password, code or key: those are typed at `link`."
+    )
+    parameters = vol.Schema(
+        {
+            vol.Required("what", description="what to connect, by name"): str,
+            vol.Optional("confirmed", description="the person said yes to the add-on this tool just told you about"): bool,
+        }
+    )
+    annotations = llm.ToolAnnotations(read_only=False, destructive=False, idempotent=True, open_world=True)
+
+    async def async_call(self, hass: HomeAssistant, tool_input: llm.ToolInput, llm_context: llm.LLMContext) -> llm.ToolResult:
+        from . import connect, tools, wording  # noqa: PLC0415
+
+        if not await tools._admin(hass, llm_context):  # noqa: SLF001
+            return llm.ToolResult(data={"error": wording.SETTINGS_ADMIN}, error=False)
+        args, context = dict(tool_input.tool_args or {}), llm_context.context
+        came = await connect.start(hass, str(args.get("what") or ""), context.user_id if context else None, agent=True, confirmed=args.get("confirmed") is True)
+        return llm.ToolResult(data=came, error=False)
+
+
 @callback
 def async_get_tools(hass: HomeAssistant, llm_context: llm.LLMContext, api_id: str):
     from homeassistant.components.llm import LLMTools  # noqa: PLC0415
 
     if api_id != LLM_API_SUNRISE or DOMAIN not in hass.data:
         return None
-    return LLMTools(tools=[TimingsTool()])
+    return LLMTools(tools=[TimingsTool()] if llm_context.platform == DOMAIN else [TimingsTool(), ConnectTool()])

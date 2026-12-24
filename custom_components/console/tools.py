@@ -203,7 +203,8 @@ class ConnectTool(llm.Tool):
         "as far as it can. status=done: say what it brought. status=needs_person: say in one sentence what is needed "
         "(needs); Console shows the button under your reply and has sent it to the phones in sent_to, so never write a "
         "link yourself. ok=false says why in words: pass that on, with the closest names if there are some. "
-        "needs_key means the maker wants a key first: say so, and offer to hand it to Claude Code. Say what_it_gives "
+        "needs_key means the maker wants a key first: say so, and offer to hand it to Claude Code. status=ask_first: Console "
+        "asks them itself, so add nothing. Say what_it_gives "
         "when it's there. Never ask for a password, code or key."
     )
     parameters = vol.Schema({vol.Required("what", description="what to connect, by name"): str})

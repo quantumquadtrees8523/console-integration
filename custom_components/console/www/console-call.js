@@ -55,7 +55,7 @@ export function wav(frames) {
 // A reply as it should sound, in pieces short enough that the first is heard soon.
 export function pieces(reply) {
   const plain = String(reply || "")
-    .replace(/```[\s\S]*?```/g, " ").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/https?:\/\/\S+/g, "")
+    .replace(/```[\s\S]*?```/g, " ").replace(/\[[^\]]+\]\(\/console-say\/[^)]*\)/g, "").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/https?:\/\/\S+/g, "")
     .replace(/^\s*(?:[-*•>]|#+|\d+\.)\s+/gm, "").replace(/[*_`#|]+/g, "")
     .replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu, "");
   const out = [];

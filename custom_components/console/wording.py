@@ -302,9 +302,10 @@ HOW_LEAD = {
     "online": "It works online. If it has an account, you sign in once. I'll do the rest.",
     "key": "Its maker wants a key registered first. I'll show you where.",
     "hand": "This one can't be added with a tap yet. Ask me, and I'll tell you what it takes.",
+    "extra": "Home Assistant doesn't come with this one. Volunteers made an add-on for it.",
 }
 HOW = {
-    "home": "Runs at home", "online": "Works online", "key": "Needs a key first", "hand": "Not one tap yet",
+    "home": "Runs at home", "online": "Works online", "key": "Needs a key first", "hand": "Not one tap yet", "extra": "Made by volunteers",
 }
 
 
@@ -339,6 +340,48 @@ You get the page's own words, its fields, and a few facts about the house. Answe
 
 def _and(names: list[str]) -> str:
     return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+# An add-on from Home Assistant's Marketplace (extras.py). `extra_ask` is what a person says yes to, so it says the risk.
+EXTRA_YES = "Yes, add it"
+EXTRA_NO = "Not now"
+EXTRA_DECLINED = "All right, I left it."
+EXTRA_SHELF = "More, made by volunteers"
+EXTRA_NO_STORE = "The place add-ons come from isn't there right now. It needs Home Assistant 2026.11 or newer."
+EXTRA_BUSY = "The place it comes from is asking us to slow down. Try again in an hour."
+EXTRA_PASSED = "There's nothing waiting for a yes any more. Tell me again what to add."
+
+
+def extra_what(name: str, by: str, people: int) -> str:
+    many = f"{people - people % (100 if people < 1000 else 1000):,}"
+    return (
+        f"There's an add-on for {name}, made by volunteers ({by} and others) and liked by more than {many} people. Home Assistant doesn't "
+        "check it, and it'll be able to see and control everything in this house."
+    )
+
+
+def extra_ask(name: str, by: str, people: int) -> str:
+    return f"{extra_what(name, by, people)} You can take it out again any time. Shall I add it?"
+
+
+def extra_getting(name: str) -> str:
+    return f"Getting the add-on for {name}."
+
+
+def extra_failed(name: str) -> str:
+    return f"I couldn't get the add-on for {name} from its makers. Nothing was changed. Try again in a while."
+
+
+def extra_by_hand(name: str) -> str:
+    return f"The add-on for {name} has to be written into Home Assistant's own files, so I took it out again. Claude Code can do that one."
+
+
+def extra_restart(name: str) -> str:
+    return f"The add-on for {name} is here, but Home Assistant has to restart once before it can be set up. After that, ask me for {name} again."
+
+
+def extra_agent_first(name: str) -> str:
+    return f"Tell the person what `ask` says, and add {name} only after they say yes to it."
 
 
 def setup_opening(name: str) -> str:
@@ -409,6 +452,23 @@ SETUP_NEEDS = {
     "sign_in": "them to sign in on the maker's page", "fields": "something only they know (it's asked on the page behind the button, never in the chat)",
     "choose": "them to pick one of a few choices", "do": "them to do something at the device; the page says what", "wait": "a hand at the device; the page says what",
 }
+
+
+# The same, said to the person when Console answers by itself.
+SETUP_NOW = {
+    "start": "One tap below starts it.", "sign_in": "Now sign in on their page: the button below opens it.",
+    "fields": "It needs something only you know. The button below opens the page that asks for it.",
+    "choose": "You have one thing to pick: the button below shows it.",
+    "do": "It needs a hand at the device. The button below says what to do.", "wait": "It needs a hand at the device. The button below says what to do.",
+}
+
+
+def setup_is_in(name: str) -> str:
+    return f"I've added {name}."
+
+
+def setup_still(name: str) -> str:
+    return f"I'm getting {name} ready. It can take a minute or two."
 
 
 def setup_filled(labels: list[str]) -> str:

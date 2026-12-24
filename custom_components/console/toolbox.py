@@ -21,7 +21,7 @@ ALL = frozenset(GROUPS)
 _GROUPED = {name for names in GROUPS.values() for name in names}
 _WORDS = {
     "routines": r"automat\w*|routines?|schedul\w*|every|each|whenever|when|if|unless|until|after|before|at \d|sunset|sunrise|sundown|tonight|tomorrow|remind\w*|undo|put back|changed?|backup|checkpoint",
-    "devices": r"fix|broken?|offline|unavailable|wrong|not (?:work|respond|connect)\w*|n[o']t work\w*|stopped|slow|wi-?fi|network|router|signal|batter\w+|add|new|found|discover\w*|pair\w*|connect\w*|link|rename|call(?:ed)?|name|move[ds]?|rooms?|remove|delete|set ?up|install\w*|problems?|why|undo|check",
+    "devices": r"fix|broken?|offline|unavailable|wrong|not (?:work|respond|connect)\w*|n[o']t work\w*|stopped|slow|wi-?fi|network|router|signal|batter\w+|add|new|found|discover\w*|pair\w*|connect\w*|link|rename|call(?:ed)?|name|move[ds]?|rooms?|remove|delete|set ?up|install\w*|download\w*|add-?ons?|problems?|why|undo|check",
     "dashboards": r"dashboards?|screens?|cards?|tabs?|graphs?|charts?|maps?",
     "console": r"console|yourself|you|your|settings?|think\w*|quiet|credits?|plan|spen[dt]\w*|cost\w*|usage|used?|updat\w+|version|connect\w*|sign ?in|phone|earlier|said|told|slow|fast\w*|latency|long",
     "notes_and_skills": r"remember|forget|notes?|memor\w+|prefer\w*|always|never|skills?|learn\w*|welcome|show me around|tour|get(?:ting)? started|set ?up|setting up|walk me|onboard\w*|like|love|hate|help",

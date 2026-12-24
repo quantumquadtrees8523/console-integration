@@ -23,6 +23,7 @@ from .const import DOMAIN, PANEL_URL, STATIC_URL
 from .alerts import UsageAlerts
 from .box import Box
 from .nudges import Nudges
+from .extras import Extras
 from .guard import AiGuard
 from .history import ChatHistory
 from .installer import Installer
@@ -68,6 +69,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     data.box = Box(hass)
     data.installer = Installer(hass, data)
     entry.async_on_unload(data.installer.start_listening())
+    data.extras = Extras(hass)
     data.logins = Logins(hass)
     data.timings = Timings(hass)
     await data.timings.async_load()

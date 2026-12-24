@@ -13,7 +13,7 @@ from homeassistant.config_entries import SOURCE_USER
 from homeassistant.core import HomeAssistant
 from homeassistant.loader import async_get_integration_descriptions
 
-from . import connect, wording
+from . import connect, extras, wording
 
 # What homes have, in the order they tend to have it. A shelf shows only what this Home Assistant knows.
 SHELVES = {
@@ -30,6 +30,12 @@ SHELVES = {
 # Pieces of Home Assistant itself, and its makers' own test pieces: nothing a person connects.
 NOT_SHOWN = frozenset({"helper", "system", "entity", "hardware"})
 NOT_THINGS = frozenset({"demo", "kitchen_sink", "sunrise", "console"})
+# Add-ons that volunteers make (extras.py), for what people ask for and Home Assistant doesn't come with. The rest are found by name.
+EXTRAS = (
+    "alexa_media", "wyzeapi", "tapo_control", "bambu_lab", "dreame_vacuum", "localthings", "mail_and_packages", "kia_uvo", "fordpass",
+    "tesla_custom", "icloud3", "garmin_connect", "sonoff", "meross_lan", "anker_solix", "midea_ac_lan", "smartthinq_sensors", "xiaomi_home",
+    "waste_collection_schedule",
+)
 
 
 async def listing(hass: HomeAssistant) -> dict[str, Any]:
@@ -66,6 +72,9 @@ async def listing(hass: HomeAssistant) -> dict[str, Any]:
         {"name": wording.SHELVES[key], "domains": sorted((d for d in domains if d in rows and rows[d]["how"] != "hand"), key=lambda d: rows[d]["how"] == "key")}
         for key, domains in SHELVES.items()
     ]
+    more = [extra.row() for extra in await extras.listing(hass) if extra.domain not in rows]
+    rows |= {row["domain"]: row for row in more}
+    shelves.append({"name": wording.EXTRA_SHELF, "domains": [domain for domain in EXTRAS if "extra" in rows.get(domain, {})]})
     return {"found": _found(hass, rows), "shelves": [s for s in shelves if s["domains"]],
             "all": sorted(rows.values(), key=lambda r: r["name"].lower()), "how": wording.HOW, "leads": wording.HOW_LEAD, "look_again": wording.SETUP_LOOK_AGAIN, "gives": wording.CONNECT_GIVES}
 

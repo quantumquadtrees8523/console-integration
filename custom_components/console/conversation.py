@@ -28,7 +28,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.json import json_dumps
 
-from . import features, openrouter, preferences, router, timings, toolbox, tools, topics, wording
+from . import connect, features, openrouter, preferences, router, timings, toolbox, tools, topics, wording
 from .const import (
     AGENT_NAME,
     DOMAIN,
@@ -44,6 +44,7 @@ from .const import (
     MODEL_TIMEOUT_S,
     PATH_ASSIST,
     PATH_AUTOMATIONS,
+    PATH_CHAT,
     PATH_SUGGESTIONS,
     PATH_VOICE,
     ROUTE_FALLBACK,
@@ -52,6 +53,7 @@ from .const import (
     ROUTE_LOCAL,
     ROUTE_PRO,
 )
+from .extras import Extra
 from .state import PATH, ConsoleData
 from .trail import LabelGate, Trail, tool_step
 
@@ -63,10 +65,10 @@ actually happened. Never say something worked unless a tool result shows it. Sim
 show tool names or entity ids unless asked. Never say you can't play or find music before trying the music tool.
 When the person wants to be shown around, get started or set the house up, call get_skill for
 the skill named welcome and follow it exactly: a skill's stages, questions and wording replace the brevity rule, one question at a time.
-You can change yourself when they ask (the settings tool) and connect a service, an account or their phone (the
-connect tool, straight away; its button appears under your reply by itself).
+You can change yourself when they ask (the settings tool) and connect or add a service, an account, a brand of device or
+their phone (the connect tool, straight away: it downloads what it needs, and its button appears under your reply by itself).
 When they need something your tools can't do (a web browser, the router's own pages, a shell on the box,
-installing software, files outside Home Assistant), call console_handoff instead of improvising or refusing.
+installing programs on the box, files outside Home Assistant), call console_handoff instead of improvising or refusing.
 End your final reply with one label in double square brackets for the kind of request:
 [[control]] (switching or setting a device), [[status]] (a question about the house), [[customization]]
 (dashboards, routines, names, memory), [[setup]] (adding devices, first-time setup),
@@ -82,6 +84,7 @@ ACTIONABLE = (
     "input_boolean", "lock",
 )  # fmt: skip
 
+SAY = "/console-say/"  # a button under a reply that says its own words for the person (www/console-chat-card.js)
 STILL_GOING = 3  # model calls after which a request that looked simple gets a little thinking
 ESCALATE = "console_escalate"
 ESCALATE_TOOL = {
@@ -240,6 +243,12 @@ def confirmed_reply(calls: list[llm.ToolInput], results: list[conversation.ToolR
     return f"Done. {len(rows)} things changed: {names}{' and more' if len(rows) > 6 else ''}."
 
 
+def ask_first(result: conversation.ToolResultContent) -> str | None:
+    """What to ask the person, when connecting something takes an add-on they haven't said yes to."""
+    data = result.result.data
+    return data["ask"] if _bare(result.tool_name) == "connect" and isinstance(data, dict) and data.get("status") == "ask_first" else None
+
+
 def with_links(reply: str, links: dict[str, str]) -> str:
     """The reply with what a tool gave to tap under it, one to a line. A small model can't be relied on to
     copy an address, so Console adds it. Left out on a speaker, which has nothing to tap."""
@@ -300,6 +309,11 @@ class ConsoleAgent(conversation.ConversationEntity):
         self._earlier(chat_log)
 
         clock = timings.CLOCK.get()
+        user_id = user_input.context.user_id if user_input.context else None
+        if answered := self.data.extras.answered(user_id, user_input.text):
+            return await self._answered(user_input, chat_log, trail, *answered)
+        if user_input.text in (wording.EXTRA_YES, wording.EXTRA_NO):  # a button from a while ago
+            return self._say(user_input, chat_log, wording.EXTRA_PASSED, ROUTE_LOCAL, "setup", True)
         local = await self._local(user_input, chat_log, trail)
         clock.note(home_ms=timings.since(started))
         if local is not None:
@@ -440,6 +454,17 @@ class ConsoleAgent(conversation.ConversationEntity):
             turn.route, category, turn.model_calls, turn.cost_usd, (time.monotonic() - started) * 1000,
         )  # fmt: skip
         return conversation.async_get_result_from_chat_log(user_input, chat_log)
+
+    async def _answered(self, user_input, chat_log, trail: Trail, extra: Extra, yes: bool) -> conversation.ConversationResult:
+        """A yes or a no to an add-on Console just offered (extras.py). The person's own words decide, no model does."""
+        if not yes:
+            trail.step("You said no", "Nothing was fetched or changed.")
+            return self._say(user_input, chat_log, wording.EXTRA_DECLINED, ROUTE_LOCAL, "setup", True)
+        key = trail.begin(wording.extra_getting(extra.name), "You said yes, so Console gets it and sets it up.")
+        came = await connect.fetch(self.hass, extra, user_input.context.user_id)
+        trail.end(key, {"did": came.get("did", []), "status": came["status"]}, False)
+        reply = with_links(connect.says(came), {came["link"]: came["label"]} if came.get("link") else {})
+        return self._say(user_input, chat_log, reply, ROUTE_LOCAL, "setup", came["ok"])
 
     @staticmethod
     def _start_over(chat_log: conversation.ChatLog, keep: int, turn: Turn, trail: Trail) -> None:
@@ -643,6 +668,13 @@ class ConsoleAgent(conversation.ConversationEntity):
                 trail.end(key, result.result.data, bool(result.result.error))
                 if _bare(result.tool_name) == "connect" and isinstance(result.result.data, dict) and result.result.data.get("link"):
                     turn.links[result.result.data["link"]] = result.result.data["label"]
+            if ask := next((asked for result in results if (asked := ask_first(result))), None):
+                # What an add-on is and can do is said in Console's own words, and the turn ends there: the yes is the person's.
+                turn.label = "setup"
+                if PATH.get() == PATH_CHAT:
+                    ask += f"\n\n[{wording.EXTRA_YES}]({SAY}yes) [{wording.EXTRA_NO}]({SAY}no)"
+                chat_log.async_add_assistant_content_without_tools(conversation.AssistantContent(agent_id=self.entity_id, content=ask))
+                return
             if turn.route == ROUTE_FAST and (reply := confirmed_reply(calls, results)):
                 turn.label = "control"
                 rows = [row for result in results for row in result.result.data["results"]]

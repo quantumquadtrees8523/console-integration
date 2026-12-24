@@ -151,9 +151,10 @@ class ConsoleAddCard extends HTMLElement {
   // Opened from a button in the chat or on a phone: go on with that setup. A link never starts one: with none
   // going, it shows what it is and waits for a tap.
   async _linked() {
-    const what = new URLSearchParams(location.search).get("setup"), row = what && this._rows.get(what);
+    const asked = new URLSearchParams(location.search), what = asked.get("setup"), row = what && this._rows.get(what);
     if (!row) return;
     history.replaceState(null, "", location.pathname);
+    if (asked.get("at") && (await this._start({ at: asked.get("at"), resume: true }, row))) return;
     if (!(await this._start({ what, resume: true }, row))) this._about(row);
   }
 
@@ -197,7 +198,8 @@ class ConsoleAddCard extends HTMLElement {
     else if (what === "more") { this._shown += MORE; this._draw(); }
     else if (what === "everything") { this._everything = true; this._draw(); this._box.scrollIntoView({ block: "start", behavior: "smooth" }); }
     else if (what === "about") this._about(row, at.dataset.flow);
-    else if (what === "add") this._start({ what: row.with ? row.name : row.domain, ...(at.dataset.flow ? { flow_id: at.dataset.flow } : {}) }, row);
+    else if (what === "add" && row.how === "extra" && !at.dataset.yes) this._about(row); // an add-on is added from the sheet that says what it is
+    else if (what === "add") this._start({ what: row.with ? row.name : row.domain, ...(at.dataset.flow ? { flow_id: at.dataset.flow } : {}), ...(row.extra ? { extra: row.extra } : {}) }, row);
     else if (what === "ask") { this._close(); go("/console-home/home"); }
     else if (what === "close") this._close();
     else if (what === "choose") this._answer({ choice: at.dataset.value });
@@ -223,6 +225,11 @@ class ConsoleAddCard extends HTMLElement {
     const c = this._catalog, gives = c.gives[row.domain];
     const lead = row.have && !flow ? "It's already in your house." : gives || c.leads[row.how];
     const can = c.is_admin && row.how !== "hand";
+    if (row.how === "extra") {
+      this._open(row, `${this._head(row, row.ask)}${row.about ? `<p class="lead about">In its makers' words: ${esc(row.about)}</p>` : ""}
+        ${can ? `<button class="go" data-act="add" data-yes="1" data-domain="${esc(row.domain)}">Yes, add it</button><button class="go quiet" data-act="close">Not now</button>` : `<p class="lead">Someone who manages this house can add it.</p>`}`);
+      return;
+    }
     this._open(row, `${this._head(row, lead)}
       ${can ? `<button class="go" data-act="add" data-domain="${esc(row.domain)}"${flow ? ` data-flow="${esc(flow)}"` : ""}>${row.have && !flow ? "Add another" : "Set it up"}</button>` : row.how === "hand" ? `<button class="go" data-act="ask">Ask Console</button>` : `<p class="lead">Someone who manages this house can add it.</p>`}`);
   }
@@ -239,7 +246,7 @@ class ConsoleAddCard extends HTMLElement {
         if (this._run === mine && setup) { if (!any && ask.resume) this._open(row, ""); this._show(setup, row); }
         any = any || Boolean(setup); told();
       };
-      const at = waiting ? { setup_id: (await this._post("", { language: this._hass.language, ...ask })).id } : { what: ask.what };
+      const at = waiting ? { setup_id: (await this._post("", { language: this._hass.language, ...ask })).id } : ask.at ? { setup_id: ask.at } : { what: ask.what };
       mine.show = (setup) => { if (this._run === mine && setup) this._show(setup, row); };
       if (this._run !== mine) { this._hass.callWS({ type: "console/setup/stop", setup_id: at.setup_id }).catch(() => {}); return false; }
       const stop = await this._hass.connection.subscribeMessage(show, { type: "console/setup/follow", ...at }, { resubscribe: false });
