@@ -1,6 +1,7 @@
 name: android
 
 # The Android app (android/): its tests on the JVM, then the app itself on an emulator. Runs only when it changes.
+# On main, a higher versionCode is then published: the rolling prerelease `android`, where the apps look for updates.
 on:
   push:
     paths: ["android/**", ".github/workflows/android.yml"]
@@ -24,6 +25,12 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.11.1"
+      - name: Two versions, for the update test
+        run: |
+          for code in 1 2; do
+            gradle :app:assembleDebug -Pcode=$code -Psite=http://10.0.2.2:8378 -Pupdates=http://10.0.2.2:8378
+            cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/$code.apk"
+          done
       - run: gradle --no-daemon :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease :app:compileDebugAndroidTestKotlin
       - name: Let the emulator use the machine's own virtualization
         run: |
@@ -39,7 +46,11 @@ jobs:
           working-directory: android
           script: |
             adb shell "echo 'chrome --disable-fre --no-first-run --no-default-browser-check' > /data/local/tmp/chrome-command-line; am set-debug-app --persistent com.android.chrome"
-            gradle --no-daemon :app:connectedDebugAndroidTest -Psite=http://localhost:8377 -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true; code=$?; adb pull /sdcard/Android/data/com.quantumquadtrees.console/files/pictures pictures; for p in pictures/*.png; do echo "PIC $p"; base64 -w 3000 $p | sed 's/^/B64 /'; done; exit $code
+            gradle --no-daemon :app:connectedDebugAndroidTest -Psite=http://localhost:8377 -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true
+            adb pull /sdcard/Android/data/com.quantumquadtrees.console/files/pictures pictures
+            python3 update_test.py $RUNNER_TEMP/1.apk $RUNNER_TEMP/2.apk
+      - if: always()
+        run: for p in pictures/*.png; do echo "PIC $p"; base64 -w 3000 "$p" | sed 's/^/B64 /'; done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -48,3 +59,56 @@ jobs:
             android/pictures
             android/app/build/reports
             android/app/build/outputs/apk/release/*.apk
+
+  publish:
+    needs: app
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: android-publish
+    defaults:
+      run:
+        working-directory: android
+    env:
+      GH_TOKEN: ${{ github.token }}
+      KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Is it newer than what's out
+        run: |
+          if [ -z "$KEYSTORE" ]; then echo "::warning::No ANDROID_KEYSTORE_B64 secret: nothing published."; exit 0; fi
+          code=$(sed -n 's/.*versionCode = .*?: \([0-9]*\)$/\1/p' app/build.gradle.kts)
+          name=$(sed -n 's/.*versionName = "\(.*\)"$/\1/p' app/build.gradle.kts)
+          [ -n "$code" ] && [ -n "$name" ]
+          out=$(gh release download android -p version.json -O - 2>/dev/null | jq .code || true)
+          if [ "$code" -gt "${out:-0}" ]; then
+            echo "{\"code\": $code, \"name\": \"$name\"}" > "$RUNNER_TEMP/version.json"
+            echo "NAME=$name" >> "$GITHUB_ENV"
+          else echo "$code is already out."; fi
+      - if: env.NAME != ''
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - if: env.NAME != ''
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+      - name: Build, sign and publish
+        if: env.NAME != ''
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/release.keystore
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          echo "$KEYSTORE" | base64 -d > "$ANDROID_KEYSTORE_PATH"
+          gradle --no-daemon :app:assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/console.apk"
+          # A prerelease, and never "latest": HACS and the houses' updates look at Console's own releases only.
+          gh release view android >/dev/null 2>&1 || gh release create android --prerelease --latest=false \
+            --target "$GITHUB_SHA" --title "Console for Android" --notes "The newest APK. The app updates itself from here."
+          # The APK first: the number is what tells phones it's there.
+          gh release upload android "$RUNNER_TEMP/console.apk" --clobber
+          gh release upload android "$RUNNER_TEMP/version.json" --clobber

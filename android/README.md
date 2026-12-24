@@ -26,6 +26,17 @@ a higher `versionCode`. The key isn't here, because this repo is public. The bui
 the APK is unsigned and no phone installs it. The APKs so far use `clients/android/dev.keystore` from the
 private `makaan` repo, branch `frozen/native-clients`.
 
-Don't publish an APK as a GitHub release of this repo: HACS installs Console from the newest one.
+## Updates
 
-`AppTest.kt` runs the app on an emulator against a stand-in for the site (`.github/workflows/android.yml`).
+The app looks for a newer version of itself when it's opened, at most once an hour, and shows **Update** only when
+there is one. One tap downloads it and puts it in. Android asks once, the first time, to let Console install apps;
+Android 11 and older also ask at each update. The app closes when it's done.
+
+To give one out, raise `versionCode` and `versionName` in `app/build.gradle.kts` and merge. The `android` workflow
+signs it and puts `console.apk` and `version.json` (`{"code": 2, "name": "0.2.0"}`) in this repo's one rolling
+prerelease, `android`. HACS skips prereleases. Never make it a full release: HACS would install it as Console. It needs the
+secrets `ANDROID_KEYSTORE_B64` (the keystore, base64), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and
+`ANDROID_KEY_PASSWORD`; without them nothing is published.
+
+`AppTest.kt` runs the app on an emulator against a stand-in for the site (`.github/workflows/android.yml`), and
+`update_test.py` takes an installed app from one version to the next with one tap.

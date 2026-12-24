@@ -12,6 +12,8 @@ import android.net.Uri
 import android.net.http.SslError
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
+import android.provider.Settings
 import android.view.View
 import android.view.WindowInsets
 import android.webkit.CookieManager
@@ -35,6 +37,8 @@ private const val SITE = BuildConfig.SITE
 private const val SWITCH_HOME = "com.quantumquadtrees.console.SWITCH_HOME"
 private const val MICROPHONE = 1
 private const val FILES = 2
+private const val LET_INSTALL = 3
+private const val LOOK_EVERY_MS = 60 * 60 * 1000L
 
 /** The house, in a window of its own: Console's site, with what a browser tab can't do around it. */
 class MainActivity : Activity() {
@@ -43,6 +47,8 @@ class MainActivity : Activity() {
     private var signIn: SignIn? = null
     private var lost = false // the last page didn't load
     private var entering = false // a new sign-in: what came before isn't there to go back to
+    private var looked = 0L // when it last looked for a new version of itself
+    private var updating = false
     private var microphone: PermissionRequest? = null
     private var files: ValueCallback<Array<Uri>>? = null
 
@@ -70,6 +76,7 @@ class MainActivity : Activity() {
         web.setDownloadListener { address, _, _, _, _ ->
             if (address.startsWith("http")) browse(address) else say(R.string.no_download)
         }
+        findViewById<Button>(R.id.update_go).setOnClickListener { update() }
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network)
         when {
             saved == null && intent.action == SWITCH_HOME -> signIn()
@@ -82,7 +89,19 @@ class MainActivity : Activity() {
         web.saveState(out)
     }
 
+    override fun onResume() {
+        super.onResume()
+        val now = SystemClock.elapsedRealtime()
+        if (updating || (looked != 0L && now - looked < LOOK_EVERY_MS)) return
+        looked = now
+        thread {
+            val waiting = Updates.waiting()
+            runOnUiThread { if (!updating) offer(R.string.update_ready, waiting) }
+        }
+    }
+
     override fun onDestroy() {
+        Updates.stopped = null
         getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(network)
         signIn?.close()
         web.destroy()
@@ -165,6 +184,31 @@ class MainActivity : Activity() {
     private fun showHouse() {
         panel.visibility = View.GONE
         web.visibility = View.VISIBLE
+    }
+
+    private fun offer(words: Int, there: Boolean = true) {
+        findViewById<TextView>(R.id.update_words).setText(words)
+        findViewById<View>(R.id.update_go).visibility = if (updating) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.update).visibility = if (there) View.VISIBLE else View.GONE
+    }
+
+    /** One tap. The first time, Android wants the person to let this app install things: that's its own switch. */
+    private fun update() {
+        if (!packageManager.canRequestPackageInstalls()) {
+            val ask = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
+            @Suppress("DEPRECATION")
+            return try { startActivityForResult(ask, LET_INSTALL) } catch (e: ActivityNotFoundException) { say(R.string.no_app) }
+        }
+        updating = true
+        offer(R.string.updating)
+        val stopped = {
+            runOnUiThread {
+                updating = false
+                offer(R.string.update_stopped)
+            }
+        }
+        Updates.stopped = stopped
+        thread { try { Updates.install(applicationContext) } catch (e: Exception) { stopped() } } // the installer throws more than IOException
     }
 
     /** The person's own browser, as a page over this one where it can be. */
@@ -258,6 +302,7 @@ class MainActivity : Activity() {
 
     @Deprecated("The one way without a library")
     override fun onActivityResult(code: Int, result: Int, data: Intent?) {
+        if (code == LET_INSTALL && packageManager.canRequestPackageInstalls()) return update() // carry on
         if (code != FILES) return
         files?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data))
         files = null

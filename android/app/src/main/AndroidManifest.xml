@@ -6,6 +6,9 @@
     <!-- Talking with the house. Asked for at the first tap on the microphone. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- Its own updates (Updates.kt). The second lets Android 12 and later put them in without asking again. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <!-- allowBackup: the house's sign-in is in the web view's storage and must not leave this phone. -->
@@ -43,5 +46,7 @@
                 <data android:scheme="com.quantumquadtrees.console" />
             </intent-filter>
         </activity>
+
+        <receiver android:name=".InstallReceiver" android:exported="false" />
     </application>
 </manifest>

@@ -3,6 +3,9 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+// Where the newest APK and its version.json are: one rolling prerelease, which HACS doesn't look at.
+val updates = (findProperty("updates") as String?)
+    ?: "https://github.com/quantumquadtrees8523/console-integration/releases/download/android"
 val site = (findProperty("site") as String?) ?: "https://console-home.fly.dev"
 
 android {
@@ -13,9 +16,11 @@ android {
         applicationId = "com.quantumquadtrees.console"
         minSdk = 29
         targetSdk = 35
-        versionCode = 1 // one more with every APK that is given out, or a phone won't take it as an update
-        versionName = "0.1.0"
+        // One more with every change: a merge to main then publishes it, and phones offer it (Updates.kt).
+        versionCode = (findProperty("code") as String?)?.toInt() ?: 2
+        versionName = "0.2.0"
         buildConfigField("String", "SITE", "\"$site\"")
+        buildConfigField("String", "UPDATES", "\"$updates\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

@@ -19,4 +19,9 @@
     <string name="unreachable_why">Console couldn\'t be reached. Check this phone\'s internet.</string>
     <string name="no_app">Nothing on this phone can open that.</string>
     <string name="no_download">That can\'t be saved from the app. Open your home in the browser to save it.</string>
+
+    <string name="update_ready">A new version of the app is ready.</string>
+    <string name="update">Update</string>
+    <string name="updating">Updating. The app closes when it\'s done: open it again.</string>
+    <string name="update_stopped">The update didn\'t go in. Nothing was changed.</string>
 </resources>
