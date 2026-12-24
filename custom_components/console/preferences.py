@@ -16,12 +16,17 @@ import re
 from typing import Any
 
 from . import features, wording
-from .const import EFFORT_FULL, EFFORT_HIGH, FAMILIES
+from .const import EFFORT_FAST, EFFORT_FULL, EFFORT_HIGH, EFFORT_MEDIUM, FAMILIES, GLM_FLASH, MODEL_FLASH, MODEL_GPT_OSS, MODEL_NAMES, MODEL_NEMOTRON, MUST_THINK
 
 THINKING, QUIET, BRAIN = "thinking", "quiet_hours", "models"
 # How hard Console thinks about anything that isn't a plain command: the model it starts on, and its effort.
 # Plain commands never think (router.py), whatever this says.
 LEVELS = {"usual": (0, EFFORT_FULL), "more": (0, EFFORT_HIGH), "most": (1, EFFORT_HIGH)}  # 0 the quick model, 1 the stronger
+# What an administrator can pick at the top of the chat, for their own chats and calls (owner, 2026-12-24: "a model picker on
+# the chat screen with the last model i picked being the current default ... thinking levels as well").
+PICKS = (MODEL_FLASH, MODEL_GPT_OSS, MODEL_NEMOTRON, GLM_FLASH)
+AUTO = "auto"  # Console decides how much to think, request by request
+EFFORTS = (AUTO, EFFORT_FAST, EFFORT_FULL, EFFORT_MEDIUM, EFFORT_HIGH)
 # The settings that are an AI feature's own switch, by the name a person would use.
 SWITCHES = {
     "stronger_model": features.PRO,
@@ -69,6 +74,41 @@ def thinking(data) -> tuple[str, str]:
     switched off under AI features, "most" is as far as the first model goes."""
     which, effort = LEVELS[level(data)]
     return models(data)[which if data.feature(features.PRO) else 0], effort
+
+
+def efforts(model: str) -> list[str]:
+    return [e for e in EFFORTS if e != EFFORT_FAST or model not in MUST_THINK]
+
+
+def picked(data, user_id: str | None) -> tuple[str, str] | None:
+    """The model and thinking this person picked for their chats, or None: as the house is set."""
+    kept = (data.data.get("picks") or {}).get(user_id) or {}
+    model, effort = kept.get("model"), kept.get("effort")
+    return (model, effort) if model in PICKS and effort in efforts(model) else None
+
+
+def pick(data, user_id: str, model: str, effort: str) -> None:
+    """Keep what somebody picked. The house's own model with nothing said about thinking is no pick at all."""
+    if model not in PICKS or effort not in EFFORTS:
+        raise Refused(wording.PICK_UNKNOWN)
+    if effort not in efforts(model):
+        effort = AUTO
+    kept = data.data.setdefault("picks", {})
+    if (model, effort) == (models(data)[0], AUTO):
+        kept.pop(user_id, None)
+    else:
+        kept[user_id] = {"model": model, "effort": effort}
+    data.changed()
+
+
+def picker(data, user_id: str) -> dict[str, Any]:
+    """What the picker shows."""
+    model, effort = picked(data, user_id) or (models(data)[0], AUTO)
+    rows = []
+    for one in PICKS:
+        short, about = wording.PICK_MODELS[MODEL_NAMES[one]]
+        rows.append({"id": one, "name": MODEL_NAMES[one], "short": short, "about": about, "efforts": efforts(one)})
+    return {"model": model, "effort": effort, "models": rows, "thinking": [{"id": e, "name": wording.PICK_THINKING[e]} for e in EFFORTS], "note": wording.PICK_NOTE}
 
 
 def _quiet(data) -> str:

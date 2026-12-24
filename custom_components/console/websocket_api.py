@@ -48,6 +48,7 @@ def async_setup(hass: HomeAssistant) -> None:
         ws_chat_cancel,
         ws_tasks,
         ws_tasks_stop,
+        ws_picker,
         ws_chat_threads,
         ws_chat_history,
         ws_chat_thread_delete,
@@ -320,7 +321,7 @@ async def ws_chat(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
     kept = live.kept
     data.history.add(
         user_id, "console", speech, thread_id, after=asked,
-        failed=failed, steps=kept.steps, meta={k: kept.meta.get(k) for k in ("route", "cost_usd", "choices") if k in kept.meta} | {"ms": ms},
+        failed=failed, steps=kept.steps, meta={k: kept.meta.get(k) for k in ("route", "cost_usd", "choices", "model") if k in kept.meta} | {"ms": ms},
     )  # fmt: skip
     live.emit({"kind": "done", "reply": speech, "thread_id": thread_id, "conversation_id": thread_id, "error": failed, "ms": ms, "stopped": live.stop.worked})
 
@@ -539,6 +540,21 @@ async def ws_suggestion_dismiss(hass: HomeAssistant, connection: websocket_api.A
         connection.send_result(msg["id"], await hass.data[DOMAIN].suggestions.dismiss(msg["suggestion_id"], connection.user.id))
     except suggestions.Refused as error:
         connection.send_error(msg["id"], "refused", str(error))
+
+
+@websocket_api.websocket_command({vol.Required("type"): "console/picker", vol.Optional("model"): str, vol.Optional("effort"): str})
+@websocket_api.require_admin
+@callback
+def ws_picker(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """The models and thinking levels to pick from in the chat, and this person's pick; with `model` and `effort`, pick them."""
+    data = hass.data[DOMAIN]
+    try:
+        if "model" in msg:
+            preferences.pick(data, connection.user.id, msg["model"], msg.get("effort", preferences.AUTO))
+    except preferences.Refused as error:
+        connection.send_error(msg["id"], "refused", str(error))
+        return
+    connection.send_result(msg["id"], preferences.picker(data, connection.user.id))
 
 
 # --- AI features (features.py) ----------------------------------------------------------------------
