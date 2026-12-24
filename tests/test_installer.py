@@ -23,7 +23,7 @@ from homeassistant.data_entry_flow import AbortFlow, section
 from homeassistant.helpers import area_registry as ar, device_registry as dr
 from homeassistant.helpers.selector import SelectSelector, SelectSelectorConfig, SerialPortSelector, TextSelector, TextSelectorConfig, TextSelectorType
 
-from custom_components.console import connect, features, openrouter, wording
+from custom_components.console import connect, features, openrouter, preferences, wording
 from custom_components.console.const import GLM_FLASH, MODEL_FLASH, PATH_SETUP
 
 from .conftest import ask, link
@@ -197,7 +197,7 @@ async def test_a_plain_choice_is_the_models_and_it_never_sees_a_name_on_the_page
     assert console.paths()[PATH_SETUP]["spend_usd"] > 0  # and it's counted where it went
 
 
-async def test_glm_is_asked_when_deepseek_cannot_be_reached_and_the_person_when_neither_can(hass, console, model, pretend):
+async def test_the_other_family_is_asked_when_the_houses_own_cannot_be_reached_and_the_person_when_neither_can(hass, console, model, pretend):
     link(console)
     hass.config.country = "SE"
     model.fail(openrouter.ModelError("http 502"))
@@ -206,6 +206,14 @@ async def test_glm_is_asked_when_deepseek_cannot_be_reached_and_the_person_when_
     with mocked:
         assert (await run(hass, console)).status == "done"
     assert [c["model"] for c in model.calls] == [MODEL_FLASH, GLM_FLASH]
+    preferences.change(console, "models", "glm")  # "use GLM" means here too
+    model.calls.clear()
+    model.fail(openrouter.ModelError("http 502"))
+    model.say('{"values": {"region": "europe"}}')
+    mocked, flow = pretend("region")
+    with mocked:
+        assert (await run(hass, console)).status == "done"
+    assert [c["model"] for c in model.calls] == [GLM_FLASH, MODEL_FLASH]
     features.set_on(console, features.SETUP, False)  # no AI for this at all: the setup still works, it just asks
     model.calls.clear()
     mocked, flow = pretend("region")

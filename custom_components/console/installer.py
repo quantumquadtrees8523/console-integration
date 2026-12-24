@@ -39,8 +39,8 @@ from homeassistant.helpers import area_registry as ar, config_validation as cv, 
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.translation import async_get_translations
 
-from . import connect, features, openrouter, wording
-from .const import EFFORT_FULL, MODEL_SETUP, PATH_SETUP
+from . import connect, features, openrouter, preferences, wording
+from .const import EFFORT_FULL, PATH_SETUP
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -548,7 +548,7 @@ class Installer:
         return None
 
     async def _model(self, page: dict[str, Any], setup: Setup) -> dict[str, Any]:
-        """Ask a model about one page: DeepSeek, then GLM if it can't be reached. Nothing when AI is off or used up:
+        """Ask a model about one page: this house's quick one, then the other family's if it can't be reached. Nothing when AI is off or used up:
         the person is asked instead, and the setup still works."""
         if not self.data.feature(features.SETUP) or self.data.cloud_state() not in ("ok", "near_limit") or (inference := self.data.key()) is None:
             return {}
@@ -556,7 +556,7 @@ class Installer:
         facts = {"setting_up": setup.name, "country": config.country, "language": config.language, "time_zone": config.time_zone,
                  "units": "metric" if config.units.length_unit == "km" else "US", "rooms": [a.name for a in ar.async_get(self.hass).async_list_areas()][:40]}
         messages = [{"role": "system", "content": wording.SETUP_PROMPT}, {"role": "user", "content": json.dumps({"house": facts, **page}, ensure_ascii=False)}]
-        for model in MODEL_SETUP:
+        for model in (preferences.models(self.data)[0], preferences.spare(self.data)):
             try:
                 done = await openrouter.complete(async_get_clientsession(self.hass), inference, model, messages, [], EFFORT_FULL)
             except (openrouter.LimitReached, openrouter.KeyRejected):

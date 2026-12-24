@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from pytest_homeassistant_custom_component.common import MockConfigEntry, MockUser, async_mock_service
-
 from homeassistant.core import Context
 
 from custom_components.console import about, connect, features, openrouter, preferences, wording

@@ -34,8 +34,8 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
 - **Adding things** (`installer.py`, `catalog.py`, `setup_api.py`, `connect.py`, `www/console-add.js`): the Add
   tab shows what Home Assistant can connect to, by brand; one tap, or "connect X" in the chat, and Console runs
   Home Assistant's own setup itself. It hands over only for what a person alone can do (a sign-in, a key, a
-  button on the thing, an address it couldn't find), and says which. Rules do most of it; the model
-  (`MODEL_SETUP`) only picks among a page's own plain options, and never sees a field that is, or might be, a
+  button on the thing, an address it couldn't find), and says which. Rules do most of it; the
+  house's quick model only picks among a page's own plain options, and never sees a field that is, or might be, a
   password, key, code or account. What a person types goes to Home Assistant's own setup and nowhere else.
   A setup can be taken out again from the same sheet. Admins only, over HTTP because some makers send the
   person back to the address they came from.

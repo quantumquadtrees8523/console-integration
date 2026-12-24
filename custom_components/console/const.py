@@ -15,7 +15,6 @@ GLM_FLASH = "z-ai/glm-5.3-flash"
 GLM_PRO = "z-ai/glm-5.4"
 FAMILIES = {"deepseek": (MODEL_FLASH, MODEL_PRO), "glm": (GLM_FLASH, GLM_PRO)}
 MODEL_NAMES = {MODEL_FLASH: "DeepSeek V4.1 Flash", MODEL_PRO: "DeepSeek V4 Pro", GLM_FLASH: "GLM 5.3 Flash", GLM_PRO: "GLM 5.4"}
-MODEL_SETUP = (MODEL_FLASH, GLM_FLASH)  # who reads a setup page (installer.py), and who's asked when they can't
 EFFORT_FAST = "none"  # plain device commands: thinking off
 EFFORT_FULL = "low"  # everything else: a little thinking
 EFFORT_HIGH = "high"  # everything else, when the household asked Console to think harder (preferences.py)
