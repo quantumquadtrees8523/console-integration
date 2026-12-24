@@ -27,10 +27,18 @@ from .const import DOMAIN, PATH_CHAT
 _LOGGER = logging.getLogger(__name__)
 
 HEAR = "openai/whisper-large-v3-turbo"  # tells the language by itself
-# (model, voice, format, dollars a character). The provider doesn't say what a clip of speech cost, so it is
-# counted by its length, at the dearer of the prices listed on 2026-12-23.
-SAY = ("hexgrad/kokoro-82m", "af_heart", "mp3", 4.0e-6)
-SAY_ANY_LANGUAGE = ("google/gemini-3.8-flash-lite-tts", "Kore", "wav", 1.2e-5)
+SAY = "hexgrad/kokoro-82m"  # open, like every model here (PRINCIPLES.md)
+# Dollars a character. The provider doesn't say what a clip of speech cost, so it is counted by its length, at the
+# dearer of the prices listed on 2026-12-23.
+PRICE = 4.0e-6
+VOICE = "af_heart"
+# The scripts it has a voice of its own for: first and last letter, and the voice.
+VOICES = ((0x3040, 0x30FF, "jf_alpha"), (0x0900, 0x097F, "hf_alpha"), (0x4E00, 0x9FFF, "zf_xiaoxiao"))
+# And the ones it can't speak. There the phone reads the words itself, with a voice it already has (console-call.js).
+OWN_VOICE = (
+    (0x0C00, 0x0C7F, "te"), (0x0B80, 0x0BFF, "ta"), (0x0C80, 0x0CFF, "kn"), (0x0D00, 0x0D7F, "ml"), (0x0980, 0x09FF, "bn"), (0x0A80, 0x0AFF, "gu"),
+    (0x0A00, 0x0A7F, "pa"), (0x0600, 0x06FF, "ar"), (0x0590, 0x05FF, "he"), (0x0400, 0x04FF, "ru"), (0x0370, 0x03FF, "el"), (0xAC00, 0xD7AF, "ko"), (0x0E00, 0x0E7F, "th"),
+)  # fmt: skip
 
 MOST_BYTES = 2_000_000  # a minute of what the card records (16 kHz, 16 bits)
 MOST_LETTERS = 1000
@@ -56,10 +64,19 @@ def refused(data) -> str | None:
     return why or (None if data.feature(features.AGENT) else wording.AGENT_OFF)
 
 
-def voice_for(text: str) -> tuple[str, str, str, float]:
-    """The English voice for Latin letters, and one that speaks most languages for any other script."""
-    letters = [c for c in text if c.isalpha()]
-    return SAY_ANY_LANGUAGE if sum(ord(c) > 0x24F for c in letters) * 5 > len(letters) else SAY
+def voice_for(text: str) -> tuple[str | None, str]:
+    """The voice that can say this, or None and the language the phone has to say it in ("" when that isn't known)."""
+    letters = [ord(c) for c in text if c.isalpha()]
+
+    def many(first: int, last: int) -> bool:
+        return sum(first <= letter <= last for letter in letters) * 5 > len(letters)
+
+    if not letters or sum(letter > 0x24F for letter in letters) * 5 <= len(letters):
+        return VOICE, "en"
+    for first, last, voice in VOICES:
+        if many(first, last):
+            return voice, ""
+    return None, next((language for first, last, language in OWN_VOICE if many(first, last)), "")
 
 
 async def _ask(hass: HomeAssistant, path: str, body: dict[str, Any], sound: bool) -> Any:
@@ -95,16 +112,15 @@ async def hear(hass: HomeAssistant, wav: bytes) -> str:
     return str(answer.get("text") or "").strip()
 
 
-async def say(hass: HomeAssistant, text: str) -> tuple[bytes, str]:
-    model, voice, kind, price = voice_for(text)
-    body = {"model": model, "input": text, "voice": voice, "response_format": kind}
+async def say(hass: HomeAssistant, text: str, voice: str) -> bytes:
+    body = {"model": SAY, "input": text, "voice": voice, "response_format": "mp3"}
     started = time.monotonic()
     sound = await _ask(hass, "/audio/speech", body, sound=True)
-    hass.data[DOMAIN].timings.add("say", model=model, ms=timings.since(started), letters=len(text))
+    hass.data[DOMAIN].timings.add("say", model=SAY, ms=timings.since(started), letters=len(text))
     if not isinstance(sound, bytes) or not sound:
         raise openrouter.ModelError("no sound")
-    hass.data[DOMAIN].add_spend(len(text) * price, path=PATH_CHAT, model=model)
-    return sound, "audio/mpeg" if kind == "mp3" else "audio/wav"
+    hass.data[DOMAIN].add_spend(len(text) * PRICE, path=PATH_CHAT, model=SAY)
+    return sound
 
 
 class _View(HomeAssistantView):
@@ -168,11 +184,14 @@ class SayView(_View):
         text = body.get("text") if isinstance(body, dict) else None
         if not isinstance(text, str) or not (text := text.strip()) or len(text) > MOST_LETTERS:
             return self.json_message(f"Send text, up to {MOST_LETTERS} letters.", 400)
+        voice, language = voice_for(text)
+        if voice is None:
+            return self.json({"own_voice": language})
         try:
-            sound, kind = await say(hass, text)
+            sound = await say(hass, text, voice)
         except FAILURES as error:
             return self._failed(hass, error)
-        return web.Response(body=sound, content_type=kind, headers={"Cache-Control": "no-store"})
+        return web.Response(body=sound, content_type="audio/mpeg", headers={"Cache-Control": "no-store"})
 
 
 class TimingView(_View):

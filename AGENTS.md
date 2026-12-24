@@ -42,8 +42,16 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
 - **A request always ends** (`_enough` in `conversation.py`): one that goes in circles, takes too long or costs too
   much gets a last model call with no tools, to say what's done and what isn't. A tool that never comes back ends it
   too. Nobody waits on a spinner, and one request can't use up the month.
+- **"I have some speakers"** (`guide.py`): somebody who wants to add something and doesn't know what it's called is
+  helped with no model: what already showed up on the network first, then one short question (the name on the
+  front), then on into the setup in the same chat. Only sentences that are about nothing else are taken. What can
+  be tapped under a reply (`choices`) is made by Console and sent beside the words; nothing in a reply's own words
+  can become a button.
+- **Everything can be stopped** (`stop.py`; owner, 2026-12-23: "all chats should be cancelable"): the Stop button,
+  "stop" typed or said, and Escape. The model's answer is cut off, no new tool starts, and a tool already running
+  gets a moment to answer. The reply then says what was already done. New waiting goes through `stop.race`.
 - **One yes, then it's done** (`extras.py`): what Home Assistant doesn't come with, Console can fetch from its
-  Marketplace and set up, for its own agent and for Claude (`console__connect` in `llm.py`). Nobody is sent to
+  Marketplace and set up, for its own agent and for any other (`console__connect` in `llm.py`). Nobody is sent to
   another page to do it. Four things hold: only add-ons many people use and somebody still looks after are offered,
   and none that lets people or programs in; the person is told what it can do in `wording.py`'s words, never a
   model's; the yes is read from the person's own next message (or their tap), never decided by a model, and is for
@@ -56,6 +64,9 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
 - **People who were invited just use the house** (owner, 2026-12-23: "the user should not be asked to download
   anything"). Nothing in the house asks anyone to connect Claude, get an app or finish a setup, and a screen
   someone can't use isn't shown to them (`dashboard.py`: Add is for admins).
+- **Open models only** (owner, 2026-12-23: "we also should not be using claude. we should be building entirely around
+  open models"). That goes for the voice too: Whisper hears, Kokoro speaks, and a language it can't speak is left to
+  the phone's own voice. No household text sends anyone to another company's assistant; a test checks it.
 - The two model families are DeepSeek and GLM (`const.py`, `FAMILIES`; the `settings` tool changes which is
   used). When one is out of reach before anything was done, the other's quick model takes the turn.
 - What the agent is doing during a turn (`trail.py`) goes to the cards showing that chat, and its steps are

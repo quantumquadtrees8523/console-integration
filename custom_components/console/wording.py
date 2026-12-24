@@ -33,7 +33,7 @@ OFF_SWITCHES = {
     },
     "switch.console_ai": {
         "name": "AI in this house",
-        "on": "Console, Claude and other agents can read and change things here.",
+        "on": "Console and any other agent you connected can read and change things here.",
         "off": "No AI agent can read or change anything here. Plain commands still work.",
     },
 }
@@ -55,7 +55,7 @@ def over_limit(reset: datetime, plan: dict[str, Any]) -> str:
     day = f"{reset.strftime('%B')} {reset.day}"
     return (
         f"Console's cloud agent is paused until {day}: this month's allowance is used up. Your house still "
-        f"works. Lights, routines and plain commands run at home, and Claude is unaffected. {_more(plan)}"
+        f"works. Lights, routines and plain commands run at home. {_more(plan)}"
     )
 
 
@@ -66,13 +66,32 @@ NOT_LINKED = (
 
 OVER_LIMIT_REPLY = (
     "I couldn't do that one: Console's cloud agent is paused because this month's allowance is used up. "
-    "Plain commands like “turn off the kitchen lights” still work, and so does Claude."
+    "Plain commands like “turn off the kitchen lights” still work."
 )
 
 NOT_LINKED_REPLY = (
     "I couldn't do that one: I can't reach Console's cloud agent right now. Plain commands like "
     "“turn off the kitchen lights” still work."
 )
+
+SETUP_LEFT = "That setup was stopped before it finished."
+STOPPED_CHANGED = {  # what a tool changed, when it did before Stop
+    "routine": "a routine", "registry_edit": "a name or a room", "fix_device": "a device's setup", "discovered": "something new in the house",
+    "music": "the music", "settings": "one of my settings", "memory_write": "a note", "memory_delete": "a note", "dashboard": "a dashboard",
+}  # fmt: skip
+
+
+def stopped(switched: list[str], changed: list[str], still: bool, so_far: str = "") -> str:
+    """The reply after Stop: what was already done, going only by what the house confirmed."""
+    words = ["Stopped."]
+    if switched:
+        words.append(f"Already done: {', '.join(switched[:6])}{' and more' if len(switched) > 6 else ''}. Say “undo that” to put it back.")
+    if changed:
+        words.append(f"I'd {'also ' if switched else ''}already changed {' and '.join(changed)}.")
+    if still:
+        words.append("Something was already under way and may still finish.")
+    return "\n\n".join(filter(None, [so_far.strip(), " ".join(words)]))
+
 
 MODEL_FAILED_PARTWAY = "Something went wrong on my side partway through. Some of it may already be done, so have a look before asking me again."
 MODEL_FAILED_REPLY = (
@@ -119,7 +138,7 @@ CLOUD_OFF = (
     "on from inside the house, in Console settings."
 )
 AI_OFF = (
-    "AI is turned off for this house: Console's cloud agent, Claude and any other AI agent can't read or "
+    "AI is turned off for this house: Console's cloud agent and any other AI agent can't read or "
     "change anything here. Plain commands still run at home. Turn it back on in Console settings."
 )
 CLOUD_OFF_REPLY = (
@@ -145,33 +164,18 @@ _SECRET = re.compile(r"(eyJ[\w-]{8,}\.[\w-]+\.[\w-]+|sk-[\w-]{16,}|\b[A-Za-z0-9_
 
 
 def _clean(text: Any) -> str:
-    """A field of a handoff, with anything that looks like a key or token taken out."""
+    """A field a model filled in, with anything that looks like a key or token taken out."""
     return _SECRET.sub("[removed]", str(text or "").strip())
 
 
-def handoff(args: dict[str, Any]) -> str:
-    """The reply when the chat hands a request to Claude Code: plain steps, then one block to paste."""
-    asked, why = _clean(args.get("asked")), _clean(args.get("why"))
-    found, nxt = _clean(args.get("found")), _clean(args.get("next"))
-    block = [
-        "I'm working on my Home Assistant house, which runs Console and Sunrise.",
-        f"What I asked Console's chat: {asked}",
-    ]
-    if found:
-        block.append(f"What Console's chat found: {found}")
-    block += [
-        f"What I need you to do: {nxt}",
-        "Use the Sunrise tools (the MCP server named console or sunrise) for anything inside Home Assistant.",
-        "Tell me what you're about to change before you change it, and never ask me to paste a password or a key: if a sign-in is needed, open the page and let me type it.",
-    ]
-    reason = f" ({why})" if why else ""
-    return (
-        f"I can't do that from this chat{reason}. Claude Code can.\n\n"
-        "1. Open Claude Code on a computer on your home network.\n"
-        "2. Paste this, as it is:\n\n"
-        "```text\n" + "\n".join(block) + "\n```\n\n"
-        "If Claude Code isn't connected to this house yet, Console settings has the steps."
-    )
+def cannot(args: dict[str, Any]) -> str:
+    """The reply when Console's tools can't do something: why, and the nearest thing the person can do."""
+    why, found = _clean(args.get("why")).rstrip("."), _clean(args.get("found"))
+    steps = [step for each in (args.get("steps") or []) if isinstance(each, str) and (step := _clean(each))][:5] if isinstance(args.get("steps"), list) else []
+    parts = [f"I can't do that one yet: {why}." if why else "I can't do that one yet.", found]
+    if steps:
+        parts.append("You can do it like this:\n\n" + "\n".join(f"{n}. {step}" for n, step in enumerate(steps, 1)))
+    return "\n\n".join(part for part in parts if part)
 
 
 # --- changing Console by asking (preferences.py) -------------------------------------------------------
@@ -279,7 +283,7 @@ def connect_unknown(what: str, near: list[str]) -> str:
 
 
 def connect_by_hand(name: str) -> str:
-    return f"{name} has no sign-in page. Somebody has to add it to Home Assistant's configuration file, which Claude Code can do."
+    return f"{name} has no sign-in page. It has to be written into Home Assistant's own files, which I can't do yet."
 
 
 def connect_needs_key(name: str) -> str:
@@ -339,6 +343,10 @@ You get the page's own words, its fields, and a few facts about the house. Answe
 - Answer with the JSON only."""
 
 
+def _or(names: list[str]) -> str:
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} or {names[-1]}"
+
+
 def _and(names: list[str]) -> str:
     return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
 
@@ -374,7 +382,7 @@ def extra_failed(name: str) -> str:
 
 
 def extra_by_hand(name: str) -> str:
-    return f"The add-on for {name} has to be written into Home Assistant's own files, so I took it out again. Claude Code can do that one."
+    return f"The add-on for {name} has to be written into Home Assistant's own files, which I can't do yet, so I took it out again."
 
 
 def extra_restart(name: str) -> str:
@@ -467,6 +475,59 @@ SETUP_NOW = {
 def setup_is_in(name: str) -> str:
     return f"I've added {name}."
 
+
+def setup_is_ready(name: str) -> str:
+    return f"I've started on {name}."
+
+
+# Help with adding something nobody has named yet (guide.py). Short, one question at a time, and never a dead end.
+GUIDE_ALL = "All of them"
+GUIDE_ELSE = "Something else"
+GUIDE_NO_NAME = "There's no name"
+GUIDE_NONE = "None of these"
+GUIDE_KINDS = {"lights": "Lights", "speakers": "Speakers", "tv": "A TV", "cameras": "Cameras"}
+GUIDE_WHAT = "Gladly. What do you have? Lights, speakers, a TV, cameras, a lock, or an account like Google Calendar: just say it."
+GUIDE_SEE_ALL = "See everything I can add"
+GUIDE_TELL_ME = "What is it? The name on the front is best."
+GUIDE_BLUETOOTH = (
+    "Speakers with only Bluetooth or a cable can't join the house by themselves: I reach things over Wi-Fi. "
+    "Many have Wi-Fi as well. Does yours, or its box, say Google Cast, AirPlay or Alexa?"
+)
+
+
+def guide_add(name: str) -> str:
+    return f"Add {name}"
+
+
+def guide_found(names: list[str]) -> str:
+    if len(names) == 1:
+        return f"I looked on your network and found {names[0]}. Shall I add it?"
+    return f"I looked on your network and found {_and(names)}. Which shall I add?"
+
+
+def guide_name(have: list[str], examples: list[str], looked: bool = True) -> str:
+    here = f"You already have {_and(have)} connected. " if have else ""
+    seen = "I looked on your network and nothing new has shown up yet. " if looked else ""
+    return f"{here}{seen}What name is on the front? For example {_or(examples)}."
+
+
+def guide_says(says: list[str], name: str = "") -> str:
+    start = f"I can't connect {name} by its own name, but it may still work." if name else "No problem."
+    return f"{start} Does it, its box or its app say {_or(says)}?"
+
+
+def guide_near(names: list[str]) -> str:
+    return f"I know a few like that. Is it {_or(names)}?"
+
+
+def guide_label(speakers: bool) -> str:
+    first = "Then look for a small label on the back or underneath. It has a maker and a model on it: tell me what it says, and I'll find out what it needs."
+    return first + (" If it only plays over Bluetooth or a cable, a small streaming box plugged into it would bring it in." if speakers else "")
+
+
+def guide_member(names: list[str]) -> str:
+    who = _or(names[:2]) if names else "whoever set this house up"
+    return f"New things are added by the people who look after this house. Tell {who} what you have, and they can do it by asking me."
 
 def setup_still(name: str) -> str:
     return f"I'm getting {name} ready. It can take a minute or two."
@@ -683,7 +744,7 @@ FEATURES = {
         ),
         "off": (
             "Off: only plain commands are answered. Anything else gets a reply saying the cloud agent is switched "
-            "off. Claude through the connector isn't affected."
+            "off. Another agent you connected yourself isn't affected."
         ),
     },
     "pro": {

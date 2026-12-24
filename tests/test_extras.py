@@ -110,7 +110,7 @@ async def say(hass, console, text: str, user, conversation_id: str | None = None
 async def test_one_yes_and_it_is_fetched_and_set_up(hass, console, model, store, hass_admin_user):
     model.call_tool("console__connect", {"what": "Wyze"})
     asked, chat = await say(hass, console, "connect my wyze cameras", hass_admin_user)
-    assert asked == wording.extra_ask("Wyze", "maker", 1020) + "\n\n[Yes, add it](/console-say/yes) [Not now](/console-say/no)"
+    assert asked == wording.extra_ask("Wyze", "maker", 1020)
     assert "see and control everything" in asked and "doesn't check it" in asked  # what they say yes to says the risk
     assert store["wyzeapi"].fetched == 0 and len(model.calls) == 1  # nothing is fetched, and no model words the question
     said, _ = await say(hass, console, "Yes, add it", hass_admin_user, chat)

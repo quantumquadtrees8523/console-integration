@@ -49,11 +49,11 @@ class Service:
     brand: str = ""  # its own id: the same as domain, but for a brand another integration runs
 
 
-def _plain(text: str) -> str:
+def plain(text: str) -> str:
     return re.sub(r"[^a-z0-9]", "", text.lower())
 
 
-async def _services(hass: HomeAssistant) -> list[Service]:
+async def services(hass: HomeAssistant) -> list[Service]:
     """Everything Home Assistant knows how to add, brands opened up into what they hold."""
     found = await async_get_integration_descriptions(hass)
     out: dict[str, Service] = {}
@@ -76,20 +76,20 @@ async def _services(hass: HomeAssistant) -> list[Service]:
 
 async def find(hass: HomeAssistant, what: str) -> tuple[Service | None, list[str]]:
     """The service a person means, or None and the closest names there are."""
-    wanted = _plain(what)
-    services = await _services(hass)
+    wanted = plain(what)
+    known = await services(hass)
     if not wanted:
         return None, []
     for told_by in (lambda s: s.brand, lambda s: s.name):
-        for service in services:
-            if wanted == _plain(told_by(service)):
+        for service in known:
+            if wanted == plain(told_by(service)):
                 return service, []
-    near = [s for s in services if len(wanted) > 2 and (wanted in _plain(s.name) or (len(_plain(s.name)) > 3 and _plain(s.name) in wanted))]
+    near = [s for s in known if len(wanted) > 2 and (wanted in plain(s.name) or (len(plain(s.name)) > 3 and plain(s.name) in wanted))]
     if len(near) == 1:
         return near[0], []
     names = sorted({s.name for s in near}, key=len)
     if not names:
-        by_plain = {_plain(s.name): s.name for s in services}
+        by_plain = {plain(s.name): s.name for s in known}
         names = [by_plain[key] for key in difflib.get_close_matches(wanted, by_plain, n=NEAREST, cutoff=0.6)]
     return None, names[:NEAREST]
 
@@ -152,6 +152,14 @@ async def start(hass: HomeAssistant, what: str, user_id: str | None, agent: bool
         return {"ok": bool(site), "connects": "phone", "steps": wording.connect_phone(site)} | (
             {"link": f"{site}/_console/", "label": wording.CONNECT_PHONE_LABEL} if site else {}
         )
+    from . import guide  # noqa: PLC0415 (it goes on into this one)
+
+    if user_id and (kind := guide.kind_only(what)):  # "my speakers": whose they are comes first
+        open_ = hass.data[DOMAIN].guide
+        said = await open_.open(user_id, kind)
+        if agent:
+            open_.forget(user_id)
+        return {"ok": True, "status": "ask_which", "ask": said.words, "choices": said.choices}
     service, near = await find(hass, what)
     if (service is None or not service.config_flow) and (extra := await extras.search(hass, service.name if service else what, loosely=not near)):
         maker = extras.AGENT if agent else extras.CHAT
@@ -202,10 +210,18 @@ async def _came_of(hass: HomeAssistant, setup: Setup, out: dict[str, Any], wait:
                   **({"needs": wording.SETUP_NEEDS[setup.ask["kind"]], "kind": setup.ask["kind"], "sent_to": await _to_phones(hass, setup)} if waiting else {})}
 
 
-def says(came: dict[str, Any]) -> str:
+async def start_found(hass: HomeAssistant, domain: str, flow_id: str, name: str, user_id: str | None) -> dict[str, Any]:
+    """Set up something that had already shown up on the network."""
+    setup = await hass.data[DOMAIN].installer.start(domain, user_id, hass.config.language, flow_id)
+    return await _came_of(hass, setup, {"service": name}, SOON_S, False)
+
+
+def says(came: dict[str, Any], fetched: bool = True) -> str:
     """What a setup came to, in words for its person: what Console answers when no model does."""
     if came["status"] == "done":
         return came["says"]
     if came["status"] == "stopped":
         return came["why"]
-    return f"{wording.setup_is_in(came['service'])} {wording.SETUP_NOW[came['kind']]}" if came["status"] == "needs_person" else wording.setup_still(came["service"])
+    if came["status"] == "needs_person":
+        return f"{(wording.setup_is_in if fetched else wording.setup_is_ready)(came['service'])} {wording.SETUP_NOW[came['kind']]}"
+    return wording.setup_still(came["service"])

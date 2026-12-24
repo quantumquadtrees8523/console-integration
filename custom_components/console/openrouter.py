@@ -22,6 +22,7 @@ import aiohttp
 from .const import MAX_PRICE, MODEL_TIMEOUT_S
 
 STREAM_TIMEOUT_S = 90
+SETTLE_S = (2, 5, 15)  # when to ask what a cut-off answer cost: OpenRouter knows a few seconds later
 
 
 class ModelError(Exception):
@@ -56,7 +57,7 @@ def _stats(usage: Any, provider: Any) -> dict[str, Any]:
     }
 
 
-Delta = Callable[[str, str], None]  # ("thinking" | "text", the new piece)
+Delta = Callable[[str, str], None]  # ("thinking" | "text", the new piece), and once ("id", the answer's own id)
 
 
 def _refuse(status: int, error: Any) -> None:
@@ -131,6 +132,7 @@ async def _stream(
     calls: dict[int, dict[str, Any]] = {}
     usage: dict[str, Any] = {}
     provider, first_ms, started = None, None, time.monotonic()
+    named = False
     try:
         async with asyncio.timeout(STREAM_TIMEOUT_S):
             async with session.post(url, json=body, headers=headers) as answer:
@@ -153,6 +155,9 @@ async def _stream(
                         continue
                     if chunk.get("error"):
                         raise ModelError("error in the stream")
+                    if chunk.get("id") and not named:
+                        named = True
+                        on_delta("id", str(chunk["id"]))
                     if chunk.get("model"):
                         used = str(chunk["model"])
                     provider = chunk.get("provider") or provider
@@ -187,3 +192,23 @@ async def _stream(
             for _, c in sorted(calls.items())
         ]
     return Completion(message=message, cost_usd=cost, model=used, thinking=thinking, stats=_stats(usage, provider) | {"first_ms": first_ms})
+
+
+async def cost_of(session: aiohttp.ClientSession, inference: dict[str, Any], generation: str) -> float | None:
+    """What an answer that was cut off cost: the price comes at the end of an answer, and this one had none."""
+    for wait in SETTLE_S:
+        await asyncio.sleep(wait)
+        try:
+            async with (
+                asyncio.timeout(10),
+                session.get(
+                    inference["base_url"].rstrip("/") + "/generation",
+                    params={"id": generation},
+                    headers={"Authorization": f"Bearer {inference['key']}"},
+                ) as answer,
+            ):
+                if answer.status == 200:
+                    return float((await answer.json(content_type=None))["data"]["total_cost"] or 0.0)
+        except (aiohttp.ClientError, TimeoutError, KeyError, TypeError, ValueError):
+            continue
+    return None

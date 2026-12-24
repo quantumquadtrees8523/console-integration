@@ -79,6 +79,11 @@ async def listing(hass: HomeAssistant) -> dict[str, Any]:
             "all": sorted(rows.values(), key=lambda r: r["name"].lower()), "how": wording.HOW, "leads": wording.HOW_LEAD, "look_again": wording.SETUP_LOOK_AGAIN, "gives": wording.CONNECT_GIVES}
 
 
+async def found(hass: HomeAssistant) -> list[dict[str, Any]]:
+    """The same for the chat (guide.py), which needs no shelves around it."""
+    return _found(hass, {service.domain: {"name": service.name} for service in await connect.services(hass)})
+
+
 def _found(hass: HomeAssistant, rows: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
     """What Home Assistant already found in this house and nobody added yet."""
     out = []

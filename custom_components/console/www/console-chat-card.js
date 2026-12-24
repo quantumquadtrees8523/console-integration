@@ -25,7 +25,7 @@
 // on screen: what's said next goes on with it, until New chat. Earlier chats opens the feed.
 //
 // Three ways in, side by side: type, speak into the box (Dictation), or talk and hear the answer (Call).
-import { firstName, hello, houseLine } from "./console-hearth.js";
+import { firstName, halts, hello, houseLine } from "./console-hearth.js";
 
 const SENSOR = "sensor.console_cloud_agent";
 const PAGE = 10;
@@ -38,6 +38,7 @@ const LAST = "console-chat-last";       // the chat that was on screen, so a loo
 const LAST_MS = 30 * 60 * 1000;
 const MIC = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-3.1A7 7 0 0 0 19 11h-2z"/></svg>`;
 const TALK = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 3h2v18h-2zM7 7h2v10H7zm8 0h2v10h-2zM3 10h2v4H3zm16 0h2v4h-2z"/></svg>`;
+const STOP = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>`;
 const SEND = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 20V7.8l-5.6 5.6L4 12l8-8 8 8-1.4 1.4L13 7.8V20z"/></svg>`;
 
 const STYLE = `
@@ -115,17 +116,18 @@ const STYLE = `
   form { display: flex; gap: 8px; padding: 8px 12px 10px; align-items: flex-end; }
   textarea { flex: 1; min-width: 0; min-height: 42px; max-height: 140px; padding: 10px 14px; border-radius: 21px; border: 1px solid var(--divider-color); background: var(--card-background-color); color: var(--primary-text-color); font: inherit; font-size: 15px; line-height: 20px; resize: none; box-sizing: border-box; }
   textarea:focus { outline: 2px solid var(--primary-color); outline-offset: -1px; }
-  button.send, button.call, button.dictate { flex: none; width: 44px; height: 44px; border-radius: 50%; border: 0; cursor: pointer; display: grid; place-items: center; padding: 0; background: var(--primary-color); color: var(--text-primary-color, #fff); }
+  button.send, button.call, button.dictate, button.halt { flex: none; width: 44px; height: 44px; border-radius: 50%; border: 0; cursor: pointer; display: grid; place-items: center; padding: 0; background: var(--primary-color); color: var(--text-primary-color, #fff); }
   button.dictate { background: none; color: var(--secondary-text-color); }
   button.dictate.on { color: var(--text-primary-color, #fff); background: var(--error-color, #db4437); box-shadow: 0 0 0 calc(var(--level, 0) * 10px) color-mix(in srgb, var(--error-color, #db4437) 30%, transparent); }
   form svg { width: 22px; height: 22px; fill: currentColor; }
-  button.send[disabled] { opacity: .5; cursor: default; }
+  button.halt[disabled] { opacity: .5; cursor: default; }
   button:focus-visible, a:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
   .note { padding: 6px 20px 0; font-size: 14px; color: var(--error-color, #db4437); }
   .msg a { color: var(--primary-color); }
   .msg a.tap { display: inline-flex; align-items: center; min-height: 44px; padding: 0 20px; border-radius: 22px; background: var(--primary-color); color: var(--text-primary-color, #fff); font-weight: 600; text-decoration: none; }
   .msg .say { min-height: 44px; padding: 0 20px; border-radius: 22px; border: 0; background: var(--primary-color); color: var(--text-primary-color, #fff); font: inherit; font-weight: 600; cursor: pointer; }
-  .msg .say + .say { margin-inline-start: 4px; background: none; border: 1px solid var(--divider-color); color: var(--primary-text-color); }
+  .msg .says { display: flex; flex-wrap: wrap; gap: 8px; }
+  .msg .say + .say { background: none; border: 1px solid var(--divider-color); color: var(--primary-text-color); }
   .msg .say:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
   .bar, .welcome { display: none; }
 
@@ -191,15 +193,7 @@ const copyText = async (text, button) => {
 
 // --- Markdown, built as DOM nodes (never as HTML), so nothing in a reply can run -------------------
 // A page of this house opens here, in place; anything else in a tab of its own.
-// A reply can also hold buttons that say something for the person: only these, whatever a reply claims.
-const SAYS = ["Yes, add it", "Not now"];
 function anchor(text, address) {
-  if (address.startsWith("/console-say/")) {
-    const b = el("button", "say", text); b.type = "button";
-    if (SAYS.includes(text)) b.addEventListener("click", () => b.dispatchEvent(new CustomEvent("console-say", { bubbles: true, composed: true, detail: text })));
-    else b.disabled = true;
-    return b;
-  }
   const a = el("a", "", text); a.href = address;
   if (address[0] === "/") a.addEventListener("click", (event) => { event.preventDefault(); go(address); });
   else { a.target = "_blank"; a.rel = "noopener noreferrer"; }
@@ -219,6 +213,19 @@ function inline(parent, text) {
     last = match.index + token.length;
   }
   if (last < text.length) parent.appendChild(document.createTextNode(text.slice(last)));
+}
+
+// What can be said back with a tap. The box sends them beside the reply (guide.py, extras.py); nothing in a reply's own
+// words can become one, whatever it claims.
+function says(target, choices) {
+  if (!Array.isArray(choices) || !choices.length) return;
+  const row = el("p", "says");
+  for (const text of choices.slice(0, 8)) {
+    const b = el("button", "say", String(text)); b.type = "button";
+    b.addEventListener("click", () => b.dispatchEvent(new CustomEvent("console-say", { bubbles: true, composed: true, detail: String(text) })));
+    row.appendChild(b);
+  }
+  target.appendChild(row);
 }
 
 function markdown(target, source) {
@@ -344,7 +351,8 @@ class ConsoleChatCard extends HTMLElement {
         <form><textarea rows="1" placeholder="${ASK}" aria-label="Ask Console" enterkeyhint="send"></textarea>
         <button class="dictate" type="button" aria-pressed="false" aria-label="Speak instead of typing" title="Speak instead of typing">${MIC}</button>
         <button class="call" type="button" aria-label="Talk to Console" title="Talk, and hear the answer">${TALK}</button>
-        <button class="send" type="submit" aria-label="Send" title="Send" hidden>${SEND}</button></form>
+        <button class="send" type="submit" aria-label="Send" title="Send" hidden>${SEND}</button>
+        <button class="halt" type="button" aria-label="Stop" title="Stop" hidden>${STOP}</button></form>
         <div class="strip quick" hidden><div class="row" role="group" aria-label="Quick actions"></div></div>
       </ha-card>`;
     if (this._config.title) root.querySelector("ha-card").setAttribute("header", this._config.title);
@@ -358,10 +366,12 @@ class ConsoleChatCard extends HTMLElement {
     const submit = async () => {
       if (this._dictation) await this._dictation.stop();   // the last words said are part of it
       const text = area.value.trim();
+      if (this._running && halts(text)) { area.value = ""; this._sized(); this._halt(); return; }
       if (text && !this._busy && this._loaded) { area.value = ""; this._sized(); this._send(text, this._on()); }
     };
     root.querySelector("form").addEventListener("submit", (event) => { event.preventDefault(); submit(); });
-    area.addEventListener("keydown", (event) => { if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); submit(); } });
+    area.addEventListener("keydown", (event) => { if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); submit(); } if (event.key === "Escape" && this._running) this._halt(); });
+    root.querySelector("button.halt").addEventListener("click", () => this._halt());
     area.addEventListener("input", () => { this._note(""); this._sized(); });
     root.addEventListener("console-say", (event) => {
       const at = event.composedPath()[0], post = [...this._posts.values()].find((p) => p.node.contains(at)) || this._on();
@@ -417,13 +427,34 @@ class ConsoleChatCard extends HTMLElement {
     root.querySelector(".welcome .now").textContent = line;
   }
 
-  // The box grows with what's in it, and offers Send once there is something to send.
+  // The box grows with what's in it, and offers Send once there is something to send. While Console works it offers Stop.
   _sized() {
     const area = this._area, form = area.form, some = Boolean(area.value.trim());
     area.style.height = "auto";
     area.style.height = area.value ? `${Math.min(area.scrollHeight + 2, 140)}px` : "";
-    form.querySelector(".send").hidden = !some;
-    form.querySelector(".call").hidden = some;
+    form.querySelector(".halt").hidden = !this._running;
+    form.querySelector(".send").hidden = !some || Boolean(this._running);
+    form.querySelector(".call").hidden = some || Boolean(this._running);
+  }
+
+  // The chat Console is answering in, or none.
+  _runs(post) {
+    const halt = this.shadowRoot.querySelector("button.halt"), had = this.shadowRoot.activeElement === halt;
+    this._running = post; this._halting = false; halt.disabled = false;
+    this._sized();
+    if (had && !post && matchMedia("(pointer: fine)").matches) this._area.focus({ preventScroll: true });
+  }
+
+  // Stop. The turn ends on the box, and its own reply says what was already done. Closing the card isn't a Stop.
+  async _halt() {
+    const post = this._running;
+    if (!post || this._halting) return;
+    this._halting = true;
+    this.shadowRoot.querySelector("button.halt").disabled = true;
+    for (let i = 0; !post.id && i < 30; i++) await new Promise((go) => setTimeout(go, 100));   // a new chat learns its id with its first event
+    let heard = false;
+    try { heard = (await this._ws({ type: "console/chat/cancel", thread_id: post.id })).stopping; } catch (e) { /* the connection went: the person can press it again */ }
+    if (!heard && this._running === post) { this._halting = false; this.shadowRoot.querySelector("button.halt").disabled = false; }
   }
 
   _note(text) { const note = this.shadowRoot.querySelector(".note"); note.textContent = text; note.hidden = !text; }
@@ -712,7 +743,7 @@ class ConsoleChatCard extends HTMLElement {
     this._seq += 1;
     if (this._stop) { try { this._stop(); } catch (e) { /* already closed */ } this._stop = null; }
     this._busy = false;
-    this.shadowRoot.querySelector("button.send").disabled = false;
+    this._runs(null);
     this._log.querySelectorAll(".post").forEach((node) => node.remove());
     this._posts.clear();
     this._from = 0; this._more = false;
@@ -794,6 +825,7 @@ class ConsoleChatCard extends HTMLElement {
     const node = el("div", `turn ${who}`), body = el("div", "cb"), shell = el("div", "bubble");
     const bubble = el("div", `msg${opts.error ? " error" : ""}`);
     if (who === "me") bubble.textContent = text; else markdown(bubble, text);
+    if (who === "it" && !(opts.at && Date.now() - Date.parse(opts.at) > 600000)) says(bubble, opts.choices);   // the box forgets what it asked after ten minutes
     if (opts.at && Date.now() - new Date(opts.at).getTime() > SAY_MS) this._unsay(bubble);
     shell.append(el("span", "who", who === "me" ? this._me() : "Console"), bubble);
     const foot = el("div", "foot");
@@ -847,7 +879,7 @@ class ConsoleChatCard extends HTMLElement {
   // A message as the box keeps it. Console's replies come with their steps.
   _stored(message, post) {
     if (message.who === "you") return this._turn("me", message.text, { at: message.at, post });
-    const turn = this._turn("it", message.text, { error: message.failed, at: message.at, post });
+    const turn = this._turn("it", message.text, { error: message.failed, at: message.at, post, choices: (message.meta || {}).choices });
     const work = this._work(turn);
     for (const step of message.steps || []) {
       if (step.kind === "think") { work.thinking = null; work.think(step.detail || ""); continue; }
@@ -869,9 +901,8 @@ class ConsoleChatCard extends HTMLElement {
   // The reply being written: its work as it happens, then its words. Returns what to do with each event.
   _live(post) {
     const seq = this._seq;
-    const send = this.shadowRoot.querySelector("button.send");
     this._busy = true;
-    send.disabled = true;
+    this._runs(post);
     const turn = this._turn("it", "", { post });
     turn.bubble.hidden = true; turn.foot.hidden = true;
     const work = this._work(turn);
@@ -891,12 +922,12 @@ class ConsoleChatCard extends HTMLElement {
       if (seq !== this._seq) return;   // the feed was drawn again meanwhile: this reply is in its chat
       const was = this._atBottom();
       turn.text = event.reply || streamed || "Done.";
-      markdown(turn.bubble, turn.text);
+      markdown(turn.bubble, turn.text); says(turn.bubble, meta.choices);
       turn.bubble.hidden = false; turn.foot.hidden = false;
       if (event.error) turn.bubble.classList.add("error");
       this._name(post, event.thread_id);
       work.close(meta, event.ms || performance.now() - started);
-      this._busy = false; send.disabled = false;
+      this._busy = false; this._runs(null);
       this._sig = "";   // the feed on the box moved on: the next look reads it again
       if (this._stop) { try { this._stop(); } catch (e) { /* already closed */ } this._stop = null; }
       this._drawActs(post);
@@ -923,7 +954,8 @@ class ConsoleChatCard extends HTMLElement {
       else if (event.kind === "reset") { streamed = ""; repaint(); }
       else if (event.kind === "meta") { meta = event; }
       else if (event.kind === "done") { finish(event); }
-      else if (event.kind === "gone") { done = true; turn.node.remove(); post.count -= 1; this._busy = false; send.disabled = false; this._resync(true); }   // it ended a moment ago: read the feed
+      else if (event.kind === "stopping") { work.label.textContent = "Stopping…"; if (call) call.progress("Stopping"); }
+      else if (event.kind === "gone") { done = true; turn.node.remove(); post.count -= 1; this._busy = false; this._runs(null); this._resync(true); }   // it ended a moment ago: read the feed
       this._follow(was);
     };
     return { onEvent, finish, seq };
@@ -976,7 +1008,7 @@ class ConsoleChatCard extends HTMLElement {
     try {
       const { Call } = await import("./console-call.js");
       this._call = new Call({
-        host: this.shadowRoot.querySelector("ha-card"), audio, ask, language: this._hass.language,
+        host: this.shadowRoot.querySelector("ha-card"), audio, ask, halt: () => this._halt(), language: this._hass.language,
         fetch: (path, options) => this._hass.fetchWithAuth(path, options),
         ended: () => { this._call = null; this._heard = null; if (this.isConnected) { this.shadowRoot.querySelector(this._view === "start" ? "button.orb" : "button.call").focus(); this._bottom(); } },
       });

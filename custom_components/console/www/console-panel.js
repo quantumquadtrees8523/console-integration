@@ -1,8 +1,8 @@
 // Console settings, in Home Assistant's sidebar.
 // Tabs: "Plan and usage", "What the house knows about you", "AI features", "This box" (administrators) and "General".
 const CATEGORY_NAMES = { control: "Controlling things", status: "Questions about the house", customization: "Customizing", setup: "Setting up", troubleshooting: "Fixing problems", other: "Other" };
-const ROUTE_NAMES = { local: "Answered at home (no cloud)", flash_fast: "Cloud agent, quick", flash: "Cloud agent", pro: "Cloud agent, stronger model", fallback: "Cloud agent unavailable", other_agent: "Another agent (Claude)" };
-const AGENT_NAMES = { console: "Console", other_agents: "Other agents (Claude)" };
+const ROUTE_NAMES = { local: "Answered at home (no cloud)", flash_fast: "Cloud agent, quick", flash: "Cloud agent", pro: "Cloud agent, stronger model", fallback: "Cloud agent unavailable", other_agent: "Another agent" };
+const AGENT_NAMES = { console: "Console", other_agents: "Other agents" };
 const STATE_NAMES = { ok: "Working", near_limit: "Working, allowance running low", over_limit: "Paused until next month", not_linked: "Not connected", cloud_off: "Off: cloud access is turned off (General → Cloud access)", ai_off: "Off: AI is turned off (General → AI in this house)" };
 const TABS = [["plan", "Plan and usage"], ["knows", "What the house knows about you"], ["features", "AI features"], ["box", "This box"], ["settings", "General"]];
 const TITLE = "Console settings";
@@ -56,8 +56,8 @@ const STYLE = PAGE + `
 ` + PAGE_AFTER;
 
 const PATH_NAMES = { chat: "Chat card", voice: "Voice", assist: "Assist in the app", suggestions: "Suggested routines", style: "Weekly reply style", setup: "Setting things up", automations: "Automations and scripts",
-  suggestion_taps: "Taps on suggestions and quick actions", claude: "Claude and other agents", support: "While support mode was on" };
-const PATH_NOTES = { suggestion_taps: "they run at home", claude: "on your own Claude plan", support: "Console's operator, or anyone's Claude while it was on" };
+  suggestion_taps: "Taps on suggestions and quick actions", claude: "Other agents you connected", support: "While support mode was on" };
+const PATH_NOTES = { suggestion_taps: "they run at home", claude: "on that agent's own plan", support: "Console's operator, or anyone's agent while it was on" };
 const credits = (n) => `${n} credit${Number(n) === 1 ? "" : "s"}`;
 const esc = (text) => String(text ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const day = (iso) => (iso ? new Date(iso).toLocaleDateString(undefined, { month: "long", day: "numeric" }) : "");
@@ -169,7 +169,7 @@ class ConsolePanel extends HTMLElement {
       <section>
         <h2>Cloud agent</h2>
         <p>${STATE_NAMES[s.cloud_agent] || esc(s.cloud_agent)}</p>
-        <p class="soft">When the cloud agent is paused or out of reach, your house still works: lights, routines and plain commands run at home, and Claude is unaffected.</p>
+        <p class="soft">When the cloud agent is paused or out of reach, your house still works: lights, routines and plain commands run at home.</p>
       </section>
       ${this._whereItWent()}
       <section>
@@ -202,7 +202,7 @@ class ConsolePanel extends HTMLElement {
     const learned = k.learned.length ? `<table>${k.learned.map((l) => `<tr><td>“${esc(l.sentence)}”<div class="soft">${esc(l.names || "")} · learned ${day(l.learned_at)} · used ${l.uses || 0} times</div></td><td>${admin ? `<button class="act" data-do="forget" data-id="${esc(l.id)}">Forget</button>` : ""}</td></tr>`).join("")}</table>` : `<p class="soft">None yet. When you ask for the same thing the same way three times, Console teaches it to Home Assistant so it runs at home.</p>`;
     return `
       <section><h2>Notes the agents keep</h2>
-        <p class="soft">Sunrise's memory: what Console's agent and Claude have written down about this house and what you prefer. Kept on this box only. Open a note to read, change or delete it.</p>${memory}</section>
+        <p class="soft">Sunrise's memory: what Console and any other agent have written down about this house and what you prefer. Kept on this box only. Open a note to read, change or delete it.</p>${memory}</section>
       <section><h2>Who's home</h2>
         <p class="soft">What Home Assistant thinks right now. To change who is tracked, or how: Settings → People.</p>${presence}
         <div class="row"><a href="/config/person">Open People</a></div></section>
@@ -233,18 +233,16 @@ class ConsolePanel extends HTMLElement {
       <section><h2>Off switches</h2>
         <p class="soft">These two switch everything off at once. To switch off one use of AI and keep the rest, see the AI features tab.</p>
         <p><b>Cloud access: ${s.switches.cloud ? "on" : "off"}</b></p>
-        <p class="soft">Off: this house is off Console's relay. Nothing reaches it from outside: no opening it away from home, no Claude through the connector, no access for Console's operator. And Console sends nothing out: its cloud agent is off, no key is renewed, no usage totals are reported. Plain commands still work. <b>It can only be turned back on from inside the house</b>, on your home network. It is not a firewall: other things on this box that use the internet by themselves (Home Assistant Cloud, a music service, HACS) carry on.</p>
+        <p class="soft">Off: this house is off Console's relay. Nothing reaches it from outside: no opening it away from home, no other agent through the connector, no access for Console's operator. And Console sends nothing out: its cloud agent is off, no key is renewed, no usage totals are reported. Plain commands still work. <b>It can only be turned back on from inside the house</b>, on your home network. It is not a firewall: other things on this box that use the internet by themselves (Home Assistant Cloud, a music service, HACS) carry on.</p>
         <div class="row"><button class="act ${s.switches.cloud ? "danger" : ""}" data-do="switch" data-entity="switch.console_cloud_access" data-on="${s.switches.cloud ? "0" : "1"}">${s.switches.cloud ? "Turn cloud access off" : "Turn cloud access on"}</button></div>
         <p style="margin-top:14px"><b>AI in this house: ${s.switches.ai ? "on" : "off"}</b></p>
-        <p class="soft">Off: no AI agent can read or change anything in this house through its tools. That means Console's cloud agent, Claude through the connector, and any other AI set up in Home Assistant. Only Home Assistant's own sentence matching answers, so plain commands still work. Two limits: an add-on that reloads is covered again within 15 seconds, and something holding a Home Assistant password or token of its own is not stopped by this switch.</p>
+        <p class="soft">Off: no AI agent can read or change anything in this house through its tools. That means Console's cloud agent, an agent you connected, and any other AI set up in Home Assistant. Only Home Assistant's own sentence matching answers, so plain commands still work. Two limits: an add-on that reloads is covered again within 15 seconds, and something holding a Home Assistant password or token of its own is not stopped by this switch.</p>
         <div class="row"><button class="act ${s.switches.ai ? "danger" : ""}" data-do="switch" data-entity="switch.console_ai" data-on="${s.switches.ai ? "0" : "1"}">${s.switches.ai ? "Turn all AI off" : "Turn AI back on"}</button></div>
         <p class="soft">Both are also switches in Home Assistant (<code>switch.console_cloud_access</code>, <code>switch.console_ai</code>) and tiles on the Home dashboard.</p>
       </section>
-      ${admin ? `<section><h2>Connect Claude</h2>
-        <p class="soft">Claude can work on this house with the same tools as the chat, plus the things the chat can't do (a browser, the router's pages, a shell). ${s.site ? `In a terminal, add this house to Claude Code:` : "This house isn't linked to Console's site yet."}</p>
-        ${s.site ? `<pre>claude mcp add --transport http --scope user console ${esc(s.site)}/api/mcp/sunrise</pre>
-        <p class="soft">Then, inside Claude Code, type <code>/mcp</code>, pick <b>console</b> and choose <b>Authenticate</b>. A browser opens: sign in with Google if it asks, then with your Home Assistant username and password. (Newer versions of Claude Code can also do this step from the terminal: <code>claude mcp login console</code>.)</p>
-        <p class="soft">In Claude on the web or phone: Settings → Connectors → Add custom connector, with the address <code>${esc(s.site)}/api/mcp/sunrise</code>.</p>` : ""}
+      ${admin && s.site ? `<section><h2>Use another agent</h2>
+        <p class="soft">Console needs nothing else. If you use another AI app that can connect to tools (MCP), it can work on this house with the same tools as the chat. Give it this address, then sign in and press <b>Allow</b>:</p>
+        <pre>${esc(s.site)}/api/mcp/sunrise</pre>
       </section>` : ""}
       <section><h2>Backups and your recovery code</h2>
         ${this._backup && this._backup.available ? `

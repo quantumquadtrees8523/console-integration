@@ -13,6 +13,7 @@ from typing import Any
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.storage import Store
 
+from .stop import Stop
 from .timings import CLOCK
 from .const import (
     CATEGORIES,
@@ -100,6 +101,7 @@ class ConsoleData:
         # Held in memory for the length of the turn only.
         self.streams: dict[str, Callable[[dict[str, Any]], None]] = {}
         self.live: dict[str, Any] = {}  # thread id -> trail.LiveTurn
+        self.stops: dict[str, Stop] = {}  # conversation id -> its Stop, while a request that has one is running
         self.earlier: dict[str, list[dict[str, Any]]] = {}
         # Requests whose path the caller knows (the chat card, the suggestions run), by context id, for one turn.
         self.via: dict[str, str] = {}

@@ -41,10 +41,17 @@ async def test_a_reply_becomes_sound_in_a_voice_that_can_say_it(hass, client, ai
     before = data.month()["spend_usd"]
     answer = await client.post(SAY, json={"text": "The café lights are on."})
     assert answer.status == 200 and await answer.read() == b"sound" and answer.content_type == "audio/mpeg"
-    assert aioclient_mock.mock_calls[-1][2]["model"] == voice.SAY[0]
+    assert aioclient_mock.mock_calls[-1][2] | {"input": ""} == {"model": voice.SAY, "input": "", "voice": "af_heart", "response_format": "mp3"}
     assert data.month()["spend_usd"] > before
-    answer = await client.post(SAY, json={"text": "వంటగది లైట్లు ఆన్ చేశాను."})
-    assert answer.content_type == "audio/wav" and aioclient_mock.mock_calls[-1][2]["model"] == voice.SAY_ANY_LANGUAGE[0]
+    for text, its in (("रसोई की बत्ती जल रही है।", "hf_alpha"), ("キッチンの電気をつけました", "jf_alpha"), ("厨房的灯开了", "zf_xiaoxiao")):
+        assert (await client.post(SAY, json={"text": text})).status == 200 and aioclient_mock.mock_calls[-1][2]["voice"] == its
+
+
+@pytest.mark.parametrize(("text", "language"), [("వంటగది లైట్లు ఆన్ చేశాను.", "te"), ("Свет на кухне включён.", "ru"), ("부엌 불을 켰어요.", "ko"), ("የወጥ ቤት መብራት", "")])
+async def test_a_language_the_voice_cant_speak_is_left_to_the_phones_own(hass, client, aioclient_mock, text, language):
+    answer = await client.post(SAY, json={"text": text})
+    assert answer.status == 200 and await answer.json() == {"own_voice": language}
+    assert not aioclient_mock.mock_calls and hass.data[DOMAIN].month()["spend_usd"] == 0
 
 
 @pytest.mark.parametrize(

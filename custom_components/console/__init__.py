@@ -26,6 +26,7 @@ from .box import Box
 from .nudges import Nudges
 from .extras import Extras
 from .guard import AiGuard
+from .guide import Guide
 from .history import ChatHistory
 from .installer import Installer
 from .learned import Learned
@@ -71,6 +72,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     data.installer = Installer(hass, data)
     entry.async_on_unload(data.installer.start_listening())
     data.extras = Extras(hass, data)
+    data.guide = Guide(hass, data)
     entry.async_on_unload(async_at_started(hass, data.extras.tidy))
     data.logins = Logins(hass)
     data.timings = Timings(hass)

@@ -84,7 +84,7 @@ class AboutTool(llm.Tool):
     description = (
         "Console's own facts, read live: versions, the plan and this month's credits, the two off switches, "
         "support mode, the relay's address, how the box is doing (memory, disk, processor, temperature), which tools and music services this house has, and what this "
-        "chat can't do and hands to Claude Code. Call it before answering anything about Console itself."
+        "chat can't do. Call it before answering anything about Console itself."
     )
     parameters = vol.Schema({})
     annotations = llm.ToolAnnotations(read_only=True, destructive=False, idempotent=True, open_world=False)
@@ -203,7 +203,7 @@ class ConnectTool(llm.Tool):
         "as far as it can. status=done: say what it brought. status=needs_person: say in one sentence what is needed "
         "(needs); Console shows the button under your reply and has sent it to the phones in sent_to, so never write a "
         "link yourself. ok=false says why in words: pass that on, with the closest names if there are some. "
-        "needs_key means the maker wants a key first: say so, and offer to hand it to Claude Code. status=ask_first: Console "
+        "needs_key means the maker wants a key first: say so. status=ask_first: Console "
         "asks them itself, so add nothing. Say what_it_gives "
         "when it's there. Never ask for a password, code or key."
     )
