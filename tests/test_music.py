@@ -115,8 +115,8 @@ async def test_the_chat_plays_a_song_by_name_in_one_tool_call(hass, console, mod
     reply = await ask(hass, "play redrum by 21 savage on the kitchen speaker at 60 percent")
     assert reply == "Playing redrum by 21 Savage in the Kitchen at 60%."
     offered = {tool["function"]["name"]: tool["function"] for tool in model.calls[0]["tools"]}
-    assert "console__music" in offered and "console__about" in offered and "console_handoff" in offered
-    assert "use the music tool" in model.calls[0]["messages"][0]["content"]
+    assert "console__music" in offered and "console__more_tools" in offered and "console_handoff" in offered
+    assert "`music` runs anything about music" in model.calls[0]["messages"][0]["content"]
     result = json.loads(model.calls[1]["messages"][-1]["content"])["data"]
     assert result["result"] == "CHECKED" and result["title"] == "redrum"
     assert console.summary()["by_category"]["control"] == 1

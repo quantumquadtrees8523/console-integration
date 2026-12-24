@@ -13,6 +13,7 @@ from typing import Any
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.storage import Store
 
+from .timings import CLOCK
 from .const import (
     CATEGORIES,
     DEFAULT_PLAN,
@@ -256,6 +257,8 @@ class ConsoleData:
         self, route: str, category: str, ok: bool, agent: str = "console", topic: str | None = None,
         path: str | None = None,
     ) -> None:
+        if agent == "console" and (clock := CLOCK.get()):
+            clock.note(route=route, category=category, ok=ok)
         if path := path or PATH.get():
             self._path_row(path)["turns"] += 1
         if topic:

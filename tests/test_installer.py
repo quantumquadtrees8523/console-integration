@@ -529,7 +529,7 @@ async def test_a_brand_is_found_by_its_own_name_before_one_that_shares_its_setup
     assert (service.name, service.domain) == ("Sonos", "sonos")
 
 
-# --- what a review of 0.24 found (2026-12-23): every one of these did the wrong thing once ---------------------
+# --- what a review of 0.25 found (2026-12-23): every one of these did the wrong thing once ---------------------
 
 
 def pages(hass, monkeypatch, words, **steps):

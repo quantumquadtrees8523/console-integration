@@ -11,5 +11,5 @@
   "issue_tracker": "https://github.com/quantumquadtrees8523/console-integration/issues",
   "requirements": ["psutil-home-assistant==0.0.1"],
   "single_config_entry": true,
-  "version": "0.24.0"
+  "version": "0.25.0"
 }
