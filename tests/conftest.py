@@ -42,7 +42,7 @@ class Model:
     def fail(self, error: Exception) -> None:
         self.script.append(error)
 
-    async def complete(self, session, inference, model, messages, tools, effort, timeout_s=25, on_delta=None):
+    async def complete(self, session, inference, model, messages, tools, effort, timeout_s=25, on_delta=None, chat=None):
         self.calls.append({"model": model, "messages": messages, "tools": tools, "effort": effort, "key": inference["key"]})
         assert self.script, f"the model was called more often than the test expected: {messages[-1]}"
         answer = self.script.pop(0)
@@ -55,7 +55,7 @@ class Model:
             text = answer.get("content") or ""
             for start in range(0, len(text), 7):
                 on_delta("text", text[start : start + 7])
-        return openrouter.Completion(message=answer, cost_usd=self.cost, model=model, thinking=thinking)
+        return openrouter.Completion(message=answer, cost_usd=self.cost, model=model, thinking=thinking, stats={"provider": "Test", "prompt_tokens": 100, "cached_tokens": 50})
 
 
 @pytest.fixture

@@ -51,6 +51,12 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
 - Each use of the cloud agent is an AI feature with its own switch and its cost in words (`features.py`,
   the AI features tab). A new one gets a row there. `cloud_state()` is what the relay is told: a feature
   switch never changes it.
+- **Waiting is measured** (owner, 2026-12-23: "telemetry for all agent interactions"). `timings.py` keeps every turn, model
+  call, tool, voice step and other agent's tool call on the box: numbers and fixed names, never words, devices or
+  arguments. Agents read it with `console__timings` (`llm.py`). A new way to reach an agent records its time there.
+- **A request takes only the tools and instructions it needs** (owner: "as needed on demand tool loading", `toolbox.py`).
+  A new tool of Console's or Sunrise's goes in one of its groups, or it is read by the model on every call. Thinking is
+  off unless the request needs it (`router.needs_thought`), and the soonest provider is asked for, within `MAX_PRICE`.
 - Usage is shown to a household in credits (one cent each, `credits.py`), never dollars. A plan's price stays in dollars.
 - The relay's requests to the box are in `relay_api.py`, and their contract is `protocol/tunnel.md` in
   `console-relay`. Change the contract there first.

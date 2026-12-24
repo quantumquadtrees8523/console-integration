@@ -2,7 +2,7 @@
 
 1. Home Assistant's own agent (built-in and learned sentences): free, on the home network.
 2. Flash with thinking off, for a plain device command.
-3. Flash with a little thinking, for everything else.
+3. Flash for everything else, with a little thinking only when the request needs it.
 4. Pro, only after Flash fails or hands a hard case up.
 """
 
@@ -29,6 +29,19 @@ def plain_command(text: str) -> bool:
     """A short imperative about a device ("turn off the desk lamp", "play jazz in the kitchen")."""
     text = text.strip()
     return len(text.split()) <= 12 and bool(_COMMAND.match(text)) and not _NOT_PLAIN.search(text)
+
+
+# Work worth a pause: arranging things, finding out why, weighing up. Asking what is on isn't.
+_THOUGHT = re.compile(
+    r"\b(automat\w*|routines?|schedul\w*|every|whenever|if|unless|until|why|how come|how (?:do|can|should|would)|fix|broken?|diagnos\w*|"
+    r"offline|wrong|not working|(?:doesn|isn|won|don)['’]?t|plan|design|dashboards?|set ?up|install|compare|figure|suggest\w*|recommend\w*|"
+    r"should|best|better|explain|instead|ideas?|improve|when (?!did|was|is|will|does))\b",
+    re.IGNORECASE,
+)
+
+
+def needs_thought(text: str) -> bool:
+    return len(text.split()) > 25 or bool(_THOUGHT.search(text))
 
 
 def first_route(text: str) -> tuple[str, str]:
@@ -71,6 +84,7 @@ _TOOL_CATEGORY = {
     "usage": "status",
     "memory_read": "status",
     "memory_list": "status",
+    "timings": "status",
 }
 _ORDER = ("setup", "troubleshooting", "customization", "control", "status", "other")
 _SETUP_SKILLS = ("welcome", "add-a-device", "learn-the-house", "install", "onboard")

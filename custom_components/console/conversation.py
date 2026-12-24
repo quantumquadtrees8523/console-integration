@@ -28,7 +28,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.json import json_dumps
 
-from . import features, openrouter, preferences, router, tools, topics, wording
+from . import features, openrouter, preferences, router, timings, toolbox, tools, topics, wording
 from .const import (
     AGENT_NAME,
     DOMAIN,
@@ -60,26 +60,17 @@ _LOGGER = logging.getLogger(__name__)
 
 PROMPT = """You are Console, this home's assistant, answering inside Home Assistant. Be brief and plain:
 one or two short sentences unless the person asks for more. Do the thing with your tools, then say what
-actually happened. Never say something worked unless a tool result shows it. You may use simple
-Markdown (bold, lists, code) when it helps; never show tool names or entity ids unless asked.
-Music: for anything about music, radio, podcasts, playlists or speakers, use the music tool. It
-searches the household's music services (Spotify and the rest, through Music Assistant), reads their
-playlists and library, plays by name on a room's speaker, shows and moves the queue, and pauses, skips
-and sets volume. Never say you can't search or play music before you have tried it.
-When the person wants to be shown around, to get started or to set the house up, call get_skill for
-the skill named welcome and follow it exactly: its stages, its questions and its own wording replace the
-brevity rule above, and you ask one thing at a time and wait for the answer. The same goes for any skill
-you follow.
-You can change yourself: when they ask you to think harder or less, to stay quiet at night, or to turn one
-of your own features on or off, use the settings tool. When they want to connect or add a service, an account
-or their phone, use the connect tool straight away; the sign-in button appears under your reply by itself.
-When the person needs something your tools can't do (a web browser, the router's own pages, a shell on
-the box, installing software, files outside Home Assistant), don't improvise and don't just refuse: call
-console_handoff with what they asked, what you found, and what should happen next. They get instructions
-and a block to paste into Claude Code, which can do those things.
-End your final reply with one label in double square brackets saying what kind of request this was:
+actually happened. Never say something worked unless a tool result shows it. Simple Markdown is fine; never
+show tool names or entity ids unless asked. Never say you can't play or find music before trying the music tool.
+When the person wants to be shown around, get started or set the house up, call get_skill for
+the skill named welcome and follow it exactly: a skill's stages, questions and wording replace the brevity rule, one question at a time.
+You can change yourself when they ask (the settings tool) and connect a service, an account or their phone (the
+connect tool, straight away; its button appears under your reply by itself).
+When they need something your tools can't do (a web browser, the router's own pages, a shell on the box,
+installing software, files outside Home Assistant), call console_handoff instead of improvising or refusing.
+End your final reply with one label in double square brackets for the kind of request:
 [[control]] (switching or setting a device), [[status]] (a question about the house), [[customization]]
-(changing dashboards, routines, names, memory), [[setup]] (adding devices or first-time setup),
+(dashboards, routines, names, memory), [[setup]] (adding devices, first-time setup),
 [[troubleshooting]] (something is broken) or [[other]]."""
 
 DEVICES_HEADER = (
@@ -92,6 +83,7 @@ ACTIONABLE = (
     "input_boolean", "lock",
 )  # fmt: skip
 
+STILL_GOING = 3  # model calls after which a request that looked simple gets a little thinking
 ESCALATE = "console_escalate"
 ESCALATE_TOOL = {
     "type": "function",
@@ -148,6 +140,9 @@ class Turn:
     calls: list[tuple[str, dict]] = field(default_factory=list)
     label: str | None = None
     model_calls: int = 0
+    groups: set[str] = field(default_factory=set)  # the kinds of tool it has (toolbox.py)
+    eased: bool = False  # thinking was turned off because the request looked simple, not because the household wants less
+    system: str = ""  # the whole instructions, before what this request doesn't need is left out
     links: dict[str, str] = field(default_factory=dict)  # what a tool gave to tap (address: words), shown under the reply
 
 
@@ -289,9 +284,13 @@ class ConsoleAgent(conversation.ConversationEntity):
         self, user_input: conversation.ConversationInput, chat_log: conversation.ChatLog
     ) -> conversation.ConversationResult:
         token = PATH.set(path_of(self.data, user_input))  # every count and spend in this turn goes to its path
+        clock = timings.Clock()
+        ticking = timings.CLOCK.set(clock)
         try:
             return await self._handle(user_input, chat_log)
         finally:
+            self.data.timings.finish(clock, PATH.get())
+            timings.CLOCK.reset(ticking)
             PATH.reset(token)
 
     async def _handle(
@@ -301,7 +300,9 @@ class ConsoleAgent(conversation.ConversationEntity):
         trail = Trail(self.data.streams.get(chat_log.conversation_id))
         self._earlier(chat_log)
 
+        clock = timings.CLOCK.get()
         local = await self._local(user_input, chat_log, trail)
+        clock.note(home_ms=timings.since(started))
         if local is not None:
             return local
 
@@ -323,6 +324,7 @@ class ConsoleAgent(conversation.ConversationEntity):
             trail.step("The cloud agent wasn't used", "This house has no cloud-agent key right now")
             return self._say(user_input, chat_log, wording.NOT_LINKED_REPLY, ROUTE_FALLBACK, "other", False)
 
+        preparing = time.monotonic()
         apis = {api.id for api in llm.async_get_apis(self.hass)}
         sunrise = LLM_API_SUNRISE in apis
         try:
@@ -348,12 +350,22 @@ class ConsoleAgent(conversation.ConversationEntity):
         if route == ROUTE_FULL and not unattended:  # as hard as this household asked it to think
             model, effort = preferences.thinking(self.data)
             route = ROUTE_PRO if model == MODEL_PRO else route
-        turn = Turn(route=route, text=user_input.text)
+        used = {_bare(call.tool_name) for content in chat_log.content for call in getattr(content, "tool_calls", None) or []}
+        earlier = set().union(*(toolbox.of_tool(name) for name in used))
+        groups = earlier | toolbox.for_text(user_input.text)
+        eased = False
+        if effort == EFFORT_FULL and not earlier and "notes_and_skills" not in groups and not router.needs_thought(user_input.text):
+            effort, eased = EFFORT_FAST, True  # "what's on?" needs an answer, not a think; following a skill does
+        turn = Turn(route=route, text=user_input.text, eased=eased, groups=set(toolbox.ALL) if unattended or route == ROUTE_PRO else groups)
+        turn.system = chat_log.content[0].content
+        clock.note(prepare_ms=timings.since(preparing))
         trail.step(
             "Sent to the cloud agent",
             "DeepSeek V4.1 Flash, thinking off: suggested routines never use thinking or the stronger model."
             if unattended
             else "DeepSeek V4.1 Flash, thinking off: this reads as a plain command."
+            if route == ROUTE_FAST
+            else "DeepSeek V4.1 Flash, thinking off: this can be answered straight away."
             if effort == EFFORT_FAST
             else "DeepSeek V4 Pro, thinking hard: this house asked for the most thinking."
             if model == MODEL_PRO
@@ -373,7 +385,7 @@ class ConsoleAgent(conversation.ConversationEntity):
                 # Flash failed or handed it up: start the turn again on Pro.
                 _LOGGER.info("Console: Flash gave the turn to Pro (%s)", type(why).__name__)
                 del chat_log.content[keep:]
-                turn.route, turn.calls, turn.label, turn.links = ROUTE_PRO, [], None, {}
+                turn.route, turn.calls, turn.label, turn.links, turn.groups = ROUTE_PRO, [], None, {}, set(toolbox.ALL)
                 trail.reset()
                 trail.step(
                     "Handed to the stronger model",
@@ -537,14 +549,19 @@ class ConsoleAgent(conversation.ConversationEntity):
     ) -> None:
         """Model calls and tool calls until the model answers in words."""
         session = async_get_clientsession(self.hass)
-        offered: list[dict[str, Any]] = []
+        clock = timings.CLOCK.get()
+        schemas: dict[str, dict[str, Any]] = {}
         if chat_log.llm_api:
             serializer = chat_log.llm_api.custom_serializer
-            offered = [_tool_schema(tool, serializer) for tool in chat_log.llm_api.tools]
-        offered.append(HANDOFF_TOOL)
-        if escalate:
-            offered.append(ESCALATE_TOOL)
-        for _ in range(MAX_TOOL_ROUNDS if turn.route == ROUTE_FAST else MAX_TOOL_ROUNDS_FULL):
+            schemas = {tool.name: _tool_schema(tool, serializer) for tool in chat_log.llm_api.tools}
+        for n in range(MAX_TOOL_ROUNDS if turn.route == ROUTE_FAST else MAX_TOOL_ROUNDS_FULL):
+            offered = [schema for name, schema in schemas.items() if toolbox.offered(_bare(name), turn.groups)]
+            offered.append(HANDOFF_TOOL)
+            if escalate:
+                offered.append(ESCALATE_TOOL)
+            if n == STILL_GOING and turn.eased and turn.route == ROUTE_FULL:
+                effort = EFFORT_FULL  # more to it than it looked
+            chat_log.content[0] = conversation.SystemContent(content=toolbox.instructions(turn.system, turn.groups))
             messages = [m for content in chat_log.content if (m := _to_message(content))]
             gate = LabelGate()
 
@@ -554,11 +571,14 @@ class ConsoleAgent(conversation.ConversationEntity):
                 elif shown := gate.feed(piece):
                     trail.text(shown)
 
+            asked = time.monotonic()
             done = await openrouter.complete(
                 session, inference, model, messages, offered, effort,
                 timeout_s=MODEL_TIMEOUT_HIGH_S if effort == EFFORT_HIGH else MODEL_TIMEOUT_S,
                 on_delta=on_delta if trail.live else None,
+                chat=chat_log.conversation_id,
             )
+            clock.model(model=model, effort=effort, ms=timings.since(asked), tools=len(offered), **done.stats)
             turn.model_calls += 1
             turn.cost_usd += done.cost_usd
             self.data.add_spend(done.cost_usd, model=model)
@@ -590,12 +610,17 @@ class ConsoleAgent(conversation.ConversationEntity):
             if text:
                 trail.said(router.split_label(text)[0])
             keys = [trail.begin(*tool_step(_bare(call.tool_name), call.tool_args)) for call in calls]
+            running = time.monotonic()
             results = [
                 result
                 async for result in chat_log.async_add_assistant_content(
                     conversation.AssistantContent(agent_id=self.entity_id, content=None, tool_calls=calls)
                 )
             ]
+            names = [_bare(call.tool_name) for call in calls]
+            clock.tool(names, timings.since(running), any(result.result.error for result in results))
+            for call, name in zip(calls, names, strict=True):
+                turn.groups |= {str(call.tool_args.get("kind"))} & toolbox.ALL if name == toolbox.MORE else toolbox.of_tool(name)
             for key, result in zip(keys, results, strict=False):
                 trail.end(key, result.result.data, bool(result.result.error))
                 if _bare(result.tool_name) == "connect" and isinstance(result.result.data, dict) and result.result.data.get("link"):

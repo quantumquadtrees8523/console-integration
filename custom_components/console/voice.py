@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import logging
+import time
 from typing import Any
 
 import aiohttp
@@ -20,7 +21,7 @@ from homeassistant.components.http import HomeAssistantView
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from . import features, openrouter, wording
+from . import features, openrouter, timings, wording
 from .const import DOMAIN, PATH_CHAT
 
 _LOGGER = logging.getLogger(__name__)
@@ -85,7 +86,9 @@ async def _ask(hass: HomeAssistant, path: str, body: dict[str, Any], sound: bool
 
 async def hear(hass: HomeAssistant, wav: bytes) -> str:
     body = {"model": HEAR, "input_audio": {"data": base64.b64encode(wav).decode(), "format": "wav"}}
+    started = time.monotonic()
     answer = await _ask(hass, "/audio/transcriptions", body, sound=False)
+    hass.data[DOMAIN].timings.add("hear", model=HEAR, ms=timings.since(started), sound_ms=round((len(wav) - 44) / 32))
     usage = answer.get("usage")
     cost = float((usage.get("cost") if isinstance(usage, dict) else 0) or 0.0)
     hass.data[DOMAIN].add_spend(cost, path=PATH_CHAT, model=HEAR)
@@ -95,7 +98,9 @@ async def hear(hass: HomeAssistant, wav: bytes) -> str:
 async def say(hass: HomeAssistant, text: str) -> tuple[bytes, str]:
     model, voice, kind, price = voice_for(text)
     body = {"model": model, "input": text, "voice": voice, "response_format": kind}
+    started = time.monotonic()
     sound = await _ask(hass, "/audio/speech", body, sound=True)
+    hass.data[DOMAIN].timings.add("say", model=model, ms=timings.since(started), letters=len(text))
     if not isinstance(sound, bytes) or not sound:
         raise openrouter.ModelError("no sound")
     hass.data[DOMAIN].add_spend(len(text) * price, path=PATH_CHAT, model=model)
@@ -170,4 +175,22 @@ class SayView(_View):
         return web.Response(body=sound, content_type=kind, headers={"Cache-Control": "no-store"})
 
 
-VIEWS = (HearView, SayView)
+class TimingView(_View):
+    """What the person waited, as the card measured it: from the end of their words to the first sound back."""
+
+    url = "/api/console/voice/timing"
+    name = "api:console:voice:timing"
+
+    async def post(self, request: web.Request) -> web.Response:
+        try:
+            body = await request.json()
+        except ValueError:
+            body = None
+        steps = {k: body.get(k) for k in timings.CALL_STEPS} if isinstance(body, dict) else {}
+        if not steps or any(type(v) is not int or not 0 <= v <= 600_000 for v in steps.values()):
+            return self.json_message("Send " + ", ".join(timings.CALL_STEPS) + ".", 400)
+        request.app["hass"].data[DOMAIN].timings.add("call", **steps)
+        return self.json({"ok": True})
+
+
+VIEWS = (HearView, SayView, TimingView)

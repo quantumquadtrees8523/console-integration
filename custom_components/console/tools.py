@@ -17,26 +17,16 @@ import probatio as vol
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import llm
 
-from . import connect, dashboard, music, preferences, wording
+from . import connect, dashboard, music, preferences, toolbox, wording
 from .const import DOMAIN, NAME
 
 API_ID = DOMAIN
 
 PROMPT = (
-    "Console's tools: `music` is for anything about music and speakers: search the household's music "
-    "services, read their playlists and library, play by name or uri on a room's speaker, show the queue, "
-    "move it to another room, pause, skip, seek and set volume. For a request like \"play X by Y in the kitchen "
-    "at 60\", call it once with op=play, what, artist, room and volume; search first only when the name is "
-    "unclear, then play the result's uri. `dashboard` makes a quick dashboard for rooms or things the person names "
-    "(op=create), and for anything richer (a map of where people and devices are, graphs, conditional cards) "
-    "reads, dry-runs and writes a whole dashboard config (op=get, check, save; op=undo puts it back). `about` returns "
-    "Console's own facts (versions, the plan and credits, the off switches, what this chat can and can't do): "
-    "call it before answering a question about Console itself. `chat_history` reads the person's own "
-    "earlier messages in Console's chat (theirs only, read-only): use it for the match-my-style skill or "
-    "when they ask about something they said before. `settings` changes Console itself when the person asks "
-    "for it: how hard it thinks, quiet hours for their phones, and its optional AI features (op=list, op=set). "
-    "`connect` starts connecting a service, an account or their phone, by name: call it as soon as they ask. It "
-    "gives a link that is shown to them as a button by itself, and sends it to their own phone if it has the app."
+    "Each tool's description says how to use it. `music` runs anything about music and speakers: for \"play X by Y in the "
+    "kitchen at 60\" call it once with op=play, what, artist, room and volume; search first only when the name is "
+    "unclear. `more_tools` brings the tools you don't see: call it before saying you can't do something. Call `about` "
+    "before answering a question about Console itself."
 )
 
 
@@ -225,6 +215,25 @@ class ConnectTool(llm.Tool):
         return llm.ToolResult(data=await connect.start(hass, str((tool_input.tool_args or {}).get("what") or ""), user_id), error=False)
 
 
+class MoreTools(llm.Tool):
+    """The rest of the tools, by kind. The agent's loop (conversation.py) offers them from its next call."""
+
+    integration = DOMAIN
+    name = toolbox.MORE
+    title = "Get more tools"
+    description = (
+        "You see only the tools most requests need. This brings more, ready for your next step. kind is one of: routines "
+        "(automations, schedules, what changed, undo, checkpoints), devices (diagnose, fix, network, find and add new "
+        "ones, names and rooms), dashboards, console (its settings, facts, usage, speed, updates, this person's "
+        "earlier chats), notes_and_skills (remember and forget things, step-by-step skills)."
+    )
+    parameters = vol.Schema({vol.Required("kind", description="which kind of tools"): vol.In(list(toolbox.GROUPS))})
+    annotations = llm.ToolAnnotations(read_only=True, destructive=False, idempotent=True, open_world=False)
+
+    async def async_call(self, hass: HomeAssistant, tool_input: llm.ToolInput, llm_context: llm.LLMContext) -> llm.ToolResult:
+        return llm.ToolResult(data={"ready": list(toolbox.GROUPS[tool_input.tool_args["kind"]])}, error=False)
+
+
 HISTORY_MAX = 200
 
 
@@ -286,4 +295,4 @@ class ConsoleAPI(llm.API):
         super().__init__(hass=hass, id=API_ID, name=NAME)
 
     async def async_get_api_instance(self, llm_context: llm.LLMContext) -> llm.APIInstance:
-        return llm.APIInstance(api=self, api_prompt=PROMPT, llm_context=llm_context, tools=[MusicTool(), DashboardTool(), AboutTool(), ChatHistoryTool(), SettingsTool(), ConnectTool()])
+        return llm.APIInstance(api=self, api_prompt=PROMPT, llm_context=llm_context, tools=[MusicTool(), DashboardTool(), AboutTool(), ChatHistoryTool(), SettingsTool(), ConnectTool(), MoreTools()])

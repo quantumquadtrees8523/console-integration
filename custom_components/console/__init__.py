@@ -14,7 +14,7 @@ from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, Platform
 from homeassistant.core import CoreState, HomeAssistant, ServiceCall
-from homeassistant.helpers import llm
+from homeassistant.helpers import llm as ha_llm  # this folder has an llm.py of its own
 
 from . import dashboard, music_app, relay_api, theme, tools, voice, websocket_api, wording
 from .const import DOMAIN, PANEL_URL, STATIC_URL, VERSION
@@ -26,6 +26,7 @@ from .learned import Learned
 from .others import OtherAgents
 from .people import Logins
 from .state import ConsoleData
+from .timings import Timings
 from .style import Style
 from .suggestions import Suggestions
 from .support import Support
@@ -51,6 +52,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     data.alerts = UsageAlerts(hass, data)
     data.nudges = Nudges(hass, data)
     data.logins = Logins(hass)
+    data.timings = Timings(hass)
+    await data.timings.async_load()
     data.history = ChatHistory(hass)
     await data.history.async_load()
     hass.data[DOMAIN] = data
@@ -106,7 +109,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         )
 
     entry.async_on_unload(theme.async_setup(hass))
-    entry.async_on_unload(llm.async_register_api(hass, tools.ConsoleAPI(hass)))
+    entry.async_on_unload(ha_llm.async_register_api(hass, tools.ConsoleAPI(hass)))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     data.learned.start()
     data.others.start()

@@ -81,5 +81,10 @@ class OtherAgents:
                 topic=topics.for_turn(calls, category),
                 path=PATH_SUPPORT if self.data.support.on() else PATH_CLAUDE,
             )
+            self.data.timings.add(
+                "other_agent",
+                ms=round((max(c["ts"] + (c.get("ms") or 0) / 1000 for c in group) - group[0]["ts"]) * 1000),
+                tools=[{"name": c.get("tool", ""), "ms": c.get("ms")} for c in group],
+            )
             counted += 1
         return counted

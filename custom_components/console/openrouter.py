@@ -11,13 +11,15 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+import hashlib
 import json
+import time
 from typing import Any
 
 import aiohttp
 
-from .const import MODEL_TIMEOUT_S
+from .const import MAX_PRICE, MODEL_TIMEOUT_S
 
 STREAM_TIMEOUT_S = 90
 
@@ -40,6 +42,18 @@ class Completion:
     cost_usd: float
     model: str
     thinking: str = ""
+    stats: dict[str, Any] = field(default_factory=dict)  # for timings.py: numbers and the provider's name
+
+
+def _stats(usage: Any, provider: Any) -> dict[str, Any]:
+    usage = usage if isinstance(usage, dict) else {}
+    return {
+        "provider": str(provider)[:40] if provider else None,
+        "prompt_tokens": usage.get("prompt_tokens"),
+        "cached_tokens": (usage.get("prompt_tokens_details") or {}).get("cached_tokens"),
+        "completion_tokens": usage.get("completion_tokens"),
+        "thinking_tokens": (usage.get("completion_tokens_details") or {}).get("reasoning_tokens"),
+    }
 
 
 Delta = Callable[[str, str], None]  # ("thinking" | "text", the new piece)
@@ -66,8 +80,14 @@ async def complete(
     effort: str,
     timeout_s: float = MODEL_TIMEOUT_S,
     on_delta: Delta | None = None,
+    chat: str | None = None,
 ) -> Completion:
     body: dict[str, Any] = {"model": model, "messages": messages, "reasoning": {"effort": effort}}
+    # The provider that starts answering soonest, within a price; and the same one for a whole chat, which
+    # keeps what it has already read ready.
+    body["provider"] = {"sort": "latency"} | ({"max_price": MAX_PRICE[model]} if model in MAX_PRICE else {})
+    if chat:
+        body["session_id"] = hashlib.sha256(chat.encode()).hexdigest()[:32]
     if tools:
         body["tools"] = tools
     headers = {"Authorization": f"Bearer {inference['key']}", "X-Title": "Console"}
@@ -99,6 +119,7 @@ async def complete(
         cost_usd=cost,
         model=str(data.get("model") or model),
         thinking=str(message.get("reasoning") or ""),
+        stats=_stats(data.get("usage"), data.get("provider")),
     )
 
 
@@ -108,6 +129,8 @@ async def _stream(
     """The same call, read as it is written: server-sent events, one JSON chunk per `data:` line."""
     text, thinking, cost, used = "", "", 0.0, model
     calls: dict[int, dict[str, Any]] = {}
+    usage: dict[str, Any] = {}
+    provider, first_ms, started = None, None, time.monotonic()
     try:
         async with asyncio.timeout(STREAM_TIMEOUT_S):
             async with session.post(url, json=body, headers=headers) as answer:
@@ -132,12 +155,16 @@ async def _stream(
                         raise ModelError("error in the stream")
                     if chunk.get("model"):
                         used = str(chunk["model"])
+                    provider = chunk.get("provider") or provider
+                    usage = chunk.get("usage") or usage
                     if (chunk.get("usage") or {}).get("cost") is not None:
                         cost = float(chunk["usage"]["cost"] or 0.0)
                     for choice in chunk.get("choices") or []:
                         if choice.get("finish_reason") == "error":
                             raise ModelError("finish_reason error")
                         delta = choice.get("delta") or {}
+                        if first_ms is None and any(delta.get(k) for k in ("reasoning", "content", "tool_calls")):
+                            first_ms = round((time.monotonic() - started) * 1000)
                         if piece := delta.get("reasoning"):
                             thinking += piece
                             on_delta("thinking", piece)
@@ -159,4 +186,4 @@ async def _stream(
             {"id": c["id"], "type": "function", "function": {"name": c["name"], "arguments": c["arguments"] or "{}"}}
             for _, c in sorted(calls.items())
         ]
-    return Completion(message=message, cost_usd=cost, model=used, thinking=thinking)
+    return Completion(message=message, cost_usd=cost, model=used, thinking=thinking, stats=_stats(usage, provider) | {"first_ms": first_ms})

@@ -103,6 +103,8 @@ _TITLES = {
     "GetLiveContext": "Read what's on right now",
     "about": "Looked up Console's own facts",
     "settings": "Looked at its own settings",
+    "more_tools": "Got the right tools out",
+    "timings": "Looked at how long things take",
 }
 
 
