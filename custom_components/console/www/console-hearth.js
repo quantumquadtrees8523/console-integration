@@ -143,6 +143,23 @@ export const rooms = (config) => {
   return list.length ? [{ name: "", entities: list }] : [];
 };
 
+const and = (names) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
+const first = (name) => { const word = String(name || "").trim().split(/\s+/)[0]; return word ? word[0].toUpperCase() + word.slice(1) : ""; };
+export const hello = (hour) => (hour < 5 ? "Hello" : hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening");
+export const firstName = first;
+// How the house is, in a line: who's home, how many lights are on, whether the doors are locked.
+export function houseLine(states, { people, lights, locks }) {
+  const of = (list) => ids(list).map((id) => states[id]).filter(Boolean), parts = [];
+  const known = of(people), home = known.filter((p) => p.state === "home").map((p) => first(nameOf(p, p.entity_id)));
+  if (known.length) parts.push(home.length ? `${and(home)} ${home.length > 1 ? "are" : "is"} home` : "Nobody's home");
+  const all = of(lights), on = all.filter((l) => l.state === "on").length;
+  if (all.length) parts.push(on ? `${on} ${on === 1 ? "light" : "lights"} on` : "All lights off");
+  const doors = of(locks).filter((l) => !unreachable(l)), open = doors.filter((l) => l.state !== "locked").length;
+  if (doors.length === 1) parts.push(`${nameOf(doors[0], doors[0].entity_id)} ${open ? "unlocked" : "locked"}`);
+  else if (doors.length) parts.push(open ? `${open} ${open === 1 ? "door" : "doors"} unlocked` : "Doors locked");
+  return parts.join(" · ");
+}
+
 // What every Hearth card does the same way: keep the config, redraw only when one of its own things
 // changed, hold still while a slider is being dragged, keep the keyboard's place across a redraw, and
 // send clicks to `act(name, element)`.

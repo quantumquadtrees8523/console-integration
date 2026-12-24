@@ -13,7 +13,7 @@ import probatio as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 
-from . import backups, dashboard, features, knows, suggestions, voice, wipe, wording
+from . import backups, dashboard, features, knows, preferences, suggestions, voice, wipe, wording
 from .const import DOMAIN, PATH_CHAT, ROUTE_LOCAL
 from .history import new_id
 from .status import status
@@ -57,6 +57,7 @@ def async_setup(hass: HomeAssistant) -> None:
         ws_suggestion_dismiss,
         ws_features,
         ws_features_set,
+        ws_settings_set,
         ws_usage_paths,
         ws_update_now,
         ws_chat_feed,
@@ -493,6 +494,21 @@ def ws_features(hass: HomeAssistant, connection: websocket_api.ActiveConnection,
 def ws_features_set(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     data = hass.data[DOMAIN]
     connection.send_result(msg["id"], {"feature": msg["feature"], "on": features.set_on(data, msg["feature"], msg["on"])})
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "console/settings/set", vol.Required("setting"): vol.In(list(wording.SETTINGS)), vol.Required("value"): str}
+)
+@websocket_api.require_admin
+@callback
+def ws_settings_set(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """The settings a person can also change by asking the chat (preferences.py)."""
+    try:
+        done = preferences.change(hass.data[DOMAIN], msg["setting"], msg["value"])
+    except preferences.Refused as error:
+        connection.send_error(msg["id"], "refused", str(error))
+        return
+    connection.send_result(msg["id"], {"setting": done.setting, "was": done.was, "now": done.now})
 
 
 @websocket_api.websocket_command({vol.Required("type"): "console/usage/paths"})

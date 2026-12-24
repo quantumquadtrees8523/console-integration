@@ -310,7 +310,20 @@ class ConsolePanel extends HTMLElement {
         <p class="soft">This month so far: ${f.credits.used} of ${credits(f.credits.allowed)}. The Plan and usage tab shows where they went.</p>
         ${admin ? "" : `<p class="soft">Only a Home Assistant administrator can turn a feature on or off.</p>`}
         <p class="soft">${esc(this._said)}</p></section>
+      ${this._asked(f.settings || [], admin)}
       ${rows}`;
+  }
+
+  // What can also be changed by asking the chat (preferences.py): how hard Console thinks, and quiet hours.
+  _asked(settings, admin) {
+    const thinking = settings.find((x) => x.setting === "thinking"), quiet = settings.find((x) => x.setting === "quiet_hours");
+    if (!thinking || !quiet) return "";
+    const levels = Object.entries(thinking.choices).map(([key, what]) => `<tr><td>${key[0].toUpperCase() + key.slice(1)}${key === thinking.now ? ` <span class="tag on">Now</span>` : ""}</td><td>${esc(what)}${admin && key !== thinking.now ? ` <button class="act" data-do="set" data-key="thinking" data-value="${esc(key)}">Use this</button>` : ""}</td></tr>`).join("");
+    return `<section><h2>${esc(thinking.name)}</h2>
+        <p class="soft">${esc(thinking.about)} You can also just ask Console: “think harder”.</p><table class="facts">${levels}</table></section>
+      <section><h2>${esc(quiet.name)}</h2>
+        <p>${quiet.now === "off" ? "There are none right now." : `From ${esc(quiet.now.replace("-", " to "))}.`}</p>
+        <p class="soft">${esc(quiet.about)} To change them, ask Console: “no notifications from 9 at night to 7”.</p></section>`;
   }
 
   // Under "Suggested routines": the last run, the routines waiting or in use, and the ones kept.
@@ -393,6 +406,7 @@ class ConsolePanel extends HTMLElement {
         if (at.key === "suggestions" && at.on === "1" && !confirm("Turn suggested routines on? The cloud agent will check what the house heard every hour, and look at the whole house on Mondays. Every run uses some of this month's credits. This page shows what they used.")) return;
         await this._ws({ type: "console/features/set", feature: at.key, on: at.on === "1" }); this._said = "";
       }
+      else if (what === "set") { await this._ws({ type: "console/settings/set", setting: at.key, value: at.value }); this._said = ""; }
       else if (what === "sugg-keep") {
         if (!confirm(`Let “${at.name}” run by itself? From now on it runs on its own trigger, without a tap. You can undo it from the chat.`)) return;
         const r = await this._ws({ type: "console/suggestions/keep", suggestion_id: at.id }); this._suggSaid = r.reply;

@@ -28,18 +28,21 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.json import json_dumps
 
-from . import features, openrouter, router, tools, topics, wording
+from . import features, openrouter, preferences, router, tools, topics, wording
 from .const import (
     AGENT_NAME,
     DOMAIN,
     EFFORT_FAST,
     EFFORT_FULL,
+    EFFORT_HIGH,
     LLM_API_ASSIST,
     LLM_API_SUNRISE,
     MAX_TOOL_ROUNDS,
     MAX_TOOL_ROUNDS_FULL,
     MODEL_FLASH,
     MODEL_PRO,
+    MODEL_TIMEOUT_HIGH_S,
+    MODEL_TIMEOUT_S,
     PATH_ASSIST,
     PATH_AUTOMATIONS,
     PATH_SUGGESTIONS,
@@ -67,6 +70,9 @@ When the person wants to be shown around, to get started or to set the house up,
 the skill named welcome and follow it exactly: its stages, its questions and its own wording replace the
 brevity rule above, and you ask one thing at a time and wait for the answer. The same goes for any skill
 you follow.
+You can change yourself: when they ask you to think harder or less, to stay quiet at night, or to turn one
+of your own features on or off, use the settings tool. When they want to connect or add a service, an account
+or their phone, use the connect tool straight away; the sign-in button appears under your reply by itself.
 When the person needs something your tools can't do (a web browser, the router's own pages, a shell on
 the box, installing software, files outside Home Assistant), don't improvise and don't just refuse: call
 console_handoff with what they asked, what you found, and what should happen next. They get instructions
@@ -142,6 +148,7 @@ class Turn:
     calls: list[tuple[str, dict]] = field(default_factory=list)
     label: str | None = None
     model_calls: int = 0
+    links: dict[str, str] = field(default_factory=dict)  # what a tool gave to tap (address: words), shown under the reply
 
 
 async def async_setup_entry(
@@ -239,6 +246,14 @@ def confirmed_reply(calls: list[llm.ToolInput], results: list[conversation.ToolR
     return f"Done. {len(rows)} things changed: {names}{' and more' if len(rows) > 6 else ''}."
 
 
+def with_links(reply: str, links: dict[str, str]) -> str:
+    """The reply with what a tool gave to tap under it, one to a line. A small model can't be relied on to
+    copy an address, so Console adds it. Left out on a speaker, which has nothing to tap."""
+    if PATH.get() == PATH_VOICE:
+        return reply
+    return "\n\n".join([reply, *(f"[{words}]({link})" for link, words in links.items() if link not in reply)])
+
+
 def path_of(data: ConsoleData, user_input: conversation.ConversationInput) -> str:
     """Where a request came from: the chat card and the suggestions run mark their own requests;
     otherwise a speaker says which it is, someone signed in is Assist in an app, and a request with
@@ -329,6 +344,10 @@ class ConsoleAgent(conversation.ConversationEntity):
         unattended = PATH.get() == PATH_SUGGESTIONS
         if unattended:
             route, effort = ROUTE_FULL, EFFORT_FAST
+        model = MODEL_FLASH
+        if route == ROUTE_FULL and not unattended:  # as hard as this household asked it to think
+            model, effort = preferences.thinking(self.data)
+            route = ROUTE_PRO if model == MODEL_PRO else route
         turn = Turn(route=route, text=user_input.text)
         trail.step(
             "Sent to the cloud agent",
@@ -336,6 +355,10 @@ class ConsoleAgent(conversation.ConversationEntity):
             if unattended
             else "DeepSeek V4.1 Flash, thinking off: this reads as a plain command."
             if effort == EFFORT_FAST
+            else "DeepSeek V4 Pro, thinking hard: this house asked for the most thinking."
+            if model == MODEL_PRO
+            else "DeepSeek V4.1 Flash, thinking hard: this house asked for more thinking."
+            if effort == EFFORT_HIGH
             else "DeepSeek V4.1 Flash, with a little thinking: this isn't a plain command.",
         )
         keep = len(chat_log.content)
@@ -343,14 +366,14 @@ class ConsoleAgent(conversation.ConversationEntity):
         stronger = self.data.feature(features.PRO) and not unattended
         try:
             try:
-                await self._run(chat_log, inference, MODEL_FLASH, effort, turn, trail, escalate=stronger and route != ROUTE_FAST)
+                await self._run(chat_log, inference, model, effort, turn, trail, escalate=stronger and route == ROUTE_FULL)
             except (openrouter.ModelError, Escalate) as why:
                 if not stronger:  # the stronger model is switched off under AI features: this is where it ends
                     raise openrouter.ModelError(f"no stronger model to hand to ({why})") from why
                 # Flash failed or handed it up: start the turn again on Pro.
                 _LOGGER.info("Console: Flash gave the turn to Pro (%s)", type(why).__name__)
                 del chat_log.content[keep:]
-                turn.route, turn.calls, turn.label = ROUTE_PRO, [], None
+                turn.route, turn.calls, turn.label, turn.links = ROUTE_PRO, [], None, {}
                 trail.reset()
                 trail.step(
                     "Handed to the stronger model",
@@ -532,7 +555,9 @@ class ConsoleAgent(conversation.ConversationEntity):
                     trail.text(shown)
 
             done = await openrouter.complete(
-                session, inference, model, messages, offered, effort, on_delta=on_delta if trail.live else None
+                session, inference, model, messages, offered, effort,
+                timeout_s=MODEL_TIMEOUT_HIGH_S if effort == EFFORT_HIGH else MODEL_TIMEOUT_S,
+                on_delta=on_delta if trail.live else None,
             )
             turn.model_calls += 1
             turn.cost_usd += done.cost_usd
@@ -557,6 +582,7 @@ class ConsoleAgent(conversation.ConversationEntity):
                 if not text:
                     raise openrouter.ModelError("empty answer")
                 reply, turn.label = router.split_label(text)
+                reply = with_links(reply, turn.links)
                 chat_log.async_add_assistant_content_without_tools(
                     conversation.AssistantContent(agent_id=self.entity_id, content=reply)
                 )
@@ -572,6 +598,8 @@ class ConsoleAgent(conversation.ConversationEntity):
             ]
             for key, result in zip(keys, results, strict=False):
                 trail.end(key, result.result.data, bool(result.result.error))
+                if _bare(result.tool_name) == "connect" and isinstance(result.result.data, dict) and result.result.data.get("link"):
+                    turn.links[result.result.data["link"]] = result.result.data["label"]
             if turn.route == ROUTE_FAST and (reply := confirmed_reply(calls, results)):
                 turn.label = "control"
                 rows = [row for result in results for row in result.result.data["results"]]

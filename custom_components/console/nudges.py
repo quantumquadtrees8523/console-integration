@@ -90,6 +90,15 @@ class Nudges:
             stop()
         self._stop = []
 
+    @callback
+    def set_quiet(self, start: str, end: str) -> None:
+        """New quiet hours; the same time twice means none. What was held goes out at the new end."""
+        self.state["quiet"] = [start, end]
+        self.data.changed()
+        if self._stop:  # the morning's clock was set for the old end
+            self.stop()
+            self.start()
+
     # --- sending ----------------------------------------------------------------------------------
 
     def _phones(self) -> list[str]:

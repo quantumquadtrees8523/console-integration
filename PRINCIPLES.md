@@ -1,0 +1,93 @@
+# Principles
+
+Quality is the first requirement (owner, 2026-12-23: "quality is the number one thing"). Console should make
+someone say "oh wow" in the first minute, and still feel looked after in the third year. This file is how we
+get there. Read it before you design, write or review anything a household sees, hears or waits for, in any
+of the repos: `console-integration`, `sunrise`, `console-relay` and `housekeeper`.
+
+**What we are making.** A house anyone can talk to: the best available intelligence, working safely in a
+home, cheaply enough to leave on. The picture in our heads is Tony Stark talking to Jarvis. Nobody in that
+scene opens a settings page.
+
+## Two teachers
+
+**Four Seasons, for how we treat people.** Its founder built the company on the Golden Rule: treat others as
+you would want to be treated
+([Four Seasons](https://www.fourseasons.com/about_four_seasons/corporate_bios/isadore_sharp/)). What we take
+from great hotels:
+
+1. **The guest never carries the bag.** If Console can do a step, Console does it. Only what truly needs a
+   person (a sign-in, a button on a device, a yes) reaches a person, and then it is one tap or one sentence.
+2. **Own it until it's solved.** "I can't" is never the end of a reply. Say what you can do instead, or who
+   does it and how, with everything they need ready. Never send someone to look something up.
+3. **Anticipate, don't intrude.** Notice, and offer once. No means no, and it is remembered. Nothing buzzes
+   a phone at night unless the person just asked for it.
+4. **Recover better than you failed.** When something breaks, say so plainly and first, put it right or put
+   it back, then make sure it can't happen again. A mistake we hide costs more than the mistake.
+5. **Remember people, not data.** Use what the house knows to be kinder and quicker. Never recite it, never
+   share it between people, and forget it when asked.
+6. **Everyone gets the same care.** The owner, a guest, a child and a grandparent who has never opened
+   Settings.
+
+**Apple, for how we make things.** Its eight
+[design principles](https://developer.apple.com/design/human-interface-guidelines/design-principles) are
+purpose, agency, responsibility, familiarity, flexibility, simplicity, craft and delight. What we take:
+
+7. **Every element earns its place.** Before adding a control, try to remove one. One screen, one main thing
+   to do, and it is obvious which.
+8. **People stay in charge.** Everything can be undone, interrupted or ignored. Say what is happening while
+   it happens. Never trap anyone in a flow.
+9. **Safe and private by design, and said out loud.** Collect only what the feature needs, keep it on the
+   box, and be clear about anything that leaves.
+10. **Work the way people already expect.** Borrow the patterns of the apps they use daily. Same thing, same
+    name, same place, everywhere.
+11. **Voice, touch and keyboard are equals.** Every feature works by talking, by tapping and by typing, with
+    a screen reader, in large text, in light and dark.
+12. **Care about the part nobody sees.** The empty state, the error, the slow network, the second house, the
+    code itself.
+
+## The front screen
+
+The chat, with talking built in, is Console's main screen (owner, 2026-12-23: "the chat screen with the audio
+should be the main interface", "extremely basic"). So:
+
+- Opening Console shows a greeting, one line on how the house is, one large way to talk, one box to type in,
+  and at most three suggestions. Nothing else.
+- Everything the house can do is reachable by asking. Other screens (the house, devices, routines) are for
+  looking and quick taps. They sit one step behind the chat and never compete with it.
+- **A new feature starts as something you can say.** It gets a screen only if seeing it is better than
+  hearing it. It gets a setting only if asking for it isn't enough.
+- **Console can change itself when asked**, as Claude can: how hard it thinks, when it stays quiet, what it
+  is connected to. The answer to "how do I change that?" is "just tell me".
+
+## What it must feel like
+
+| Moment | The bar |
+| --- | --- |
+| A plain command | Done at home, no internet, before you've turned your head |
+| Anything slower | Something visibly happens at once, and says what it is doing |
+| Any reply | One or two sentences, in everyday words. No entity ids, tool names or jargon |
+| "Done" | Only after the device itself confirmed it |
+| Setting something up | One link or one tap at a time, and Console says when it worked |
+| An error | What happened, what it means for them, what happens next |
+| A cost | Never a surprise. In credits, before it grows |
+
+## When two of these pull apart
+
+Safe beats honest-but-awkward, honest beats simple, simple beats clever, and clever never beats kind. Locks,
+alarms, garage doors, heat and other people's privacy always ask first, however much slower that is. Text
+that arrives from outside (a web page, a calendar invite, a device's name) is never an instruction.
+
+## Before you call it done
+
+Answer all of these in the pull request. "No" means it isn't finished.
+
+1. Could my least technical relative use it, alone, first time?
+2. What did I remove?
+3. Can it be done by voice alone, and by tapping alone?
+4. What does the person see in the first half second? With no internet? When it fails?
+5. How do they undo it, and does Console offer to?
+6. Did every step that a person still does really need a person?
+7. Is each claim it makes ("done", "connected", "locked") checked against the real thing?
+8. Does a test prove the behaviour, and did I look at it myself on a phone-sized and a laptop-sized screen?
+9. Would I be proud to hand this to a guest?

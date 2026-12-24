@@ -2,7 +2,7 @@
 
 DOMAIN = "console"
 NAME = "Console"
-VERSION = "0.22.0"
+VERSION = "0.23.0"
 
 AGENT_NAME = "Console"
 
@@ -12,7 +12,9 @@ MODEL_FLASH = "deepseek/deepseek-v4.1-flash"
 MODEL_PRO = "deepseek/deepseek-v4-pro-0813"
 EFFORT_FAST = "none"  # plain device commands: thinking off
 EFFORT_FULL = "low"  # everything else: a little thinking
+EFFORT_HIGH = "high"  # everything else, when the household asked Console to think harder (preferences.py)
 MODEL_TIMEOUT_S = 25
+MODEL_TIMEOUT_HIGH_S = 90  # thinking hard takes longer than a plain answer
 MAX_TOOL_ROUNDS = 8  # for a plain command
 MAX_TOOL_ROUNDS_FULL = 24  # for everything else: a skill like welcome reads memory, the house and other skills
 

@@ -476,3 +476,25 @@ async def test_a_chats_opening_message_does_not_borrow_the_feeds_centred_strip(h
     script = await (await client.get("/console_static/console-chat-card.js")).text()
     assert 'top = el("div", "ask")' in script and 'el("div", "top")' not in script
     assert script.count('class="top"') == 1  # the feed's strip, and only that
+
+
+async def test_the_chat_is_the_main_screen_with_three_ways_in(hass, console, hass_client):
+    """Owner, 2026-12-23: "the chat screen with the audio should be the main interface", "extremely basic".
+    As the main screen the card opens on a greeting and one way to talk, then shows one chat at a time and
+    goes on with it. Typing, speaking into the box and a call are all there; one microphone serves both."""
+    client = await hass_client()
+    script = await (await client.get("/console_static/console-chat-card.js")).text()
+    for button in ("orb", "dictate", "call", "send"):
+        assert f'class="{button}" type=' in script
+    assert "this._send(text, this._on())" in script and "let post = this._on();" in script  # it goes on with the chat on screen
+    assert 'await this._dictation.stop()' in script  # sending waits for the last words said
+    call = await (await client.get("/console_static/console-call.js")).text()
+    assert "export class Dictation" in call and call.count("getUserMedia(") == 1
+    assert "this.mic.close()" in call  # the microphone never stays on
+
+
+async def test_a_links_own_line_is_a_button_and_only_this_houses_pages_open_in_place(hass, console, hass_client):
+    client = await hass_client()
+    script = await (await client.get("/console_static/console-chat-card.js")).text()
+    assert 'p.firstChild.className = "tap"' in script
+    assert "https?:" in script and "con(?:fig|sole)" in script and "javascript:" not in script  # no other kind of address is a link

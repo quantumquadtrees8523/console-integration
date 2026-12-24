@@ -102,6 +102,7 @@ _TITLES = {
     "GetDateTime": "Checked the date and time",
     "GetLiveContext": "Read what's on right now",
     "about": "Looked up Console's own facts",
+    "settings": "Looked at its own settings",
 }
 
 
@@ -120,6 +121,10 @@ def tool_step(name: str, args: Any) -> tuple[str, str]:
         title = f"Music: {a.get('op', '')} {what}".strip()
     elif name == "dashboard":
         title = f"Dashboard: {a.get('op', '')} {a.get('title', '')}".strip()
+    elif name == "connect":
+        title = f"Getting {a.get('what') or 'it'} ready to connect"
+    elif name == "settings" and a.get("op") == "set":
+        title = f"Changing its own setting: {str(a.get('setting', '')).replace('_', ' ')}"
     elif name in ("routine", "registry_edit", "backup", "diagnose_device", "fix_device", "undo", "discovered"):
         title = f"{name.replace('_', ' ').capitalize()}: {a.get('op') or a.get('target') or ''}".strip(": ")
     elif name.startswith("Hass"):

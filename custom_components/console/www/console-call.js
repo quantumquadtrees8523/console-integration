@@ -1,6 +1,7 @@
 // A voice call with Console's agent, over the chat card (console-chat-card.js). It listens, sends each
 // thing the person says as a message in one chat, and reads the reply aloud. The house turns speech into
 // words and back (voice.py). The microphone is on only from the tap that starts a call until it ends.
+// Speaking into the box you type in (Dictation) uses the same ear and the same half of voice.py.
 const RATE = 16000;
 const FRAME = 320;            // 20 ms at 16 kHz
 const BEFORE = 15;            // frames kept from before the person was heard to speak: 300 ms
@@ -98,10 +99,97 @@ const STYLE = `
   button:focus-visible { outline: 3px solid var(--primary-color); outline-offset: 2px; }
 `;
 
+// The microphone, from the tap that opens it until `close`: each 20 ms goes to `heard`. A call and speaking
+// into the box both listen through it. Its refusals are sentences for the person.
+export class Mic {
+  constructor({ audio, fetch, heard, ended }) { Object.assign(this, { audio, fetch, heard, ended }); this.closed = false; }
+  async open() {
+    const may = await this.fetch("/api/console/voice/hear");
+    if (!may.ok) throw new Error((await may.json().catch(() => ({}))).message || "I can't listen right now.");
+    if (this.closed) return;
+    if (!navigator.mediaDevices || !window.AudioWorkletNode) throw new Error("This page can't use the microphone. Open the house at its https address.");
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
+    catch (error) { throw error.name === "NotAllowedError" || error.name === "NotFoundError" ? new Error("I need the microphone. Allow it for this site or app, then try again.") : error; }
+    if (this.closed) { stream.getTracks().forEach((track) => track.stop()); return; }
+    this.stream = stream;
+    const url = URL.createObjectURL(new Blob([TAP], { type: "text/javascript" }));
+    await this.audio.audioWorklet.addModule(url);
+    URL.revokeObjectURL(url);
+    if (this.closed) return;
+    const tap = new AudioWorkletNode(this.audio, "console-ear", { numberOfOutputs: 1 });
+    tap.port.onmessage = ({ data }) => { if (!this.closed) this.heard(data); };
+    this.audio.createMediaStreamSource(stream).connect(tap).connect(this.audio.destination);   // silent: it writes nothing out
+    stream.getTracks()[0].addEventListener("ended", () => { if (!this.closed) this.ended(); });
+  }
+  on(yes) { if (this.stream) this.stream.getAudioTracks().forEach((track) => { track.enabled = yes; }); }
+  close() {
+    this.closed = true;
+    if (this.stream) this.stream.getTracks().forEach((track) => track.stop());
+  }
+}
+
+// One recording, as words. Throws a sentence for the person.
+export async function words(fetch, frames, language) {
+  const answer = await fetch("/api/console/voice/hear", { method: "POST", headers: { "Content-Type": "audio/wav" }, body: wav(frames) });
+  const heard = await answer.json().catch(() => ({}));
+  if (!answer.ok) throw new Error(heard.message || "I didn't catch that.");
+  const text = tidy(heard.text || "", language);
+  return /[\p{L}\p{N}]/u.test(text) ? text : "";
+}
+
+// What was said, as it would be written: without the ums. English only: "um" is a word in German and Portuguese.
+export const tidy = (text, language) => {
+  if (!/^en\b/i.test(language || "en")) return text;
+  const out = text.replace(/(?:^|,?\s+)(?:u+m+|u+h+|e+r+m+)\b[,.…]*(?=\s|$)/gi, "").trim();
+  return out ? out[0].toUpperCase() + out.slice(1) : "";
+};
+
+// Speaking instead of typing: what's said is written into the box, a phrase at each pause, to read over and
+// send. It stops at a tap, or after a few seconds of quiet.
+const ENOUGH_MS = 4000;       // quiet for this long: they're done
+const NOTHING_MS = 10000;     // and this long when they never started
+export class Dictation {
+  constructor({ audio, fetch, language, wrote, level, ended }) {
+    Object.assign(this, { audio, fetch, language, wrote, level, ended });
+    this.ear = new Ear(); this.last = Date.now(); this.said = false; this.writing = Promise.resolve(); this.over = false; this.why = "";
+    this.mic = new Mic({ audio, fetch, heard: (samples) => this._frame(samples), ended: () => this.stop() });
+  }
+  async start() {
+    try { await this.mic.open(); this.last = Date.now(); }
+    catch (error) { this.why = error.message; this.stop(); }
+  }
+  _frame(samples) {
+    if (this.over) return;
+    const what = this.ear.frame(samples);
+    this.level(this.ear.level);
+    if (what === "start" || this.ear.speaking) this.last = Date.now();
+    else if (what && what.said) this._write(what.said);
+    if (Date.now() - this.last > (this.said ? ENOUGH_MS : NOTHING_MS)) this.stop();
+  }
+  _write(frames) {
+    this.said = true; this.last = Date.now();
+    this.writing = this.writing.then(async () => {   // one after another, so the phrases stay in order
+      try { const text = await words(this.fetch, frames, this.language); if (text) this.wrote(text); } catch (error) { this.why = error.message; }
+    });
+  }
+  // Ends listening; resolves when the last words are in the box.
+  stop() {
+    if (!this.over) {
+      this.over = true;
+      if (this.ear.speaking && this.ear.voiced >= SHORTEST) this._write(this.ear.kept);
+      this.mic.close();
+      if (this.audio.state !== "closed") this.audio.close().catch(() => {});
+      this.done = this.writing.then(() => this.ended(this.why));
+    }
+    return this.done;
+  }
+}
+
 // `ask(text, progress)` sends one message and resolves to the reply; `fetch(path, options)` is signed in.
 export class Call {
-  constructor({ host, audio, ask, fetch, ended }) {
-    Object.assign(this, { host, audio, ask, fetch, ended });
+  constructor({ host, audio, ask, fetch, language, ended }) {
+    Object.assign(this, { host, audio, ask, fetch, language, ended });
     this.ear = new Ear(); this.muted = false; this.over = false; this.turn = 0; this.heard = Date.now();
     this.node = document.createElement("div");
     this.node.attachShadow({ mode: "open" }).innerHTML = `<style>${STYLE}</style><div class="orb" aria-hidden="true"></div>
@@ -116,28 +204,15 @@ export class Call {
 
   async start() {
     try {
-      const may = await this.fetch("/api/console/voice/hear");
-      if (!may.ok) throw new Error((await may.json().catch(() => ({}))).message || "A call can't start right now.");
+      this.mic = new Mic({ audio: this.audio, fetch: this.fetch, heard: (samples) => this._frame(samples), ended: () => this.end() });
+      await this.mic.open();
       if (this.over) return;
-      if (!navigator.mediaDevices || !window.AudioWorkletNode) throw new Error("This page can't use the microphone. Open the house at its https address.");
-      const mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-      if (this.over) { mic.getTracks().forEach((track) => track.stop()); return; }
-      this.mic = mic;
-      const url = URL.createObjectURL(new Blob([TAP], { type: "text/javascript" }));
-      await this.audio.audioWorklet.addModule(url);
-      URL.revokeObjectURL(url);
-      if (this.over) return;
-      const tap = new AudioWorkletNode(this.audio, "console-ear", { numberOfOutputs: 1 });
-      tap.port.onmessage = ({ data }) => this._frame(data);
-      this.audio.createMediaStreamSource(this.mic).connect(tap).connect(this.audio.destination);   // silent: it writes nothing out
-      this.mic.getTracks()[0].addEventListener("ended", () => this.end());
       try { this.awake = await navigator.wakeLock.request("screen"); } catch (e) { /* the screen may sleep */ }
       if (this.over) { if (this.awake) this.awake.release(); return; }
       this.clock = setInterval(() => { if (this.state === "listening" && Date.now() - this.heard > HANG_UP_MS) this.end(); }, 2000);
       this._listen();
     } catch (error) {
-      const refused = error && (error.name === "NotAllowedError" || error.name === "NotFoundError");
-      this._show("stopped", "The call didn't start", refused ? "I need the microphone. Allow it for this site or app, then try again." : error.message);
+      this._show("stopped", "I can't listen yet", error.message);
       this._quiet();
       this.$(".mute").hidden = true; this.$(".end").textContent = "Close";
     }
@@ -165,13 +240,11 @@ export class Call {
     const turn = ++this.turn, mine = () => !this.over && turn === this.turn;
     this._show("thinking", "One moment");
     try {
-      const answer = await this.fetch("/api/console/voice/hear", { method: "POST", headers: { "Content-Type": "audio/wav" }, body: wav(frames) });
-      const heard = await answer.json().catch(() => ({}));
+      const heard = await words(this.fetch, frames, this.language);
       if (!mine()) return;
-      if (!answer.ok) throw new Error(heard.message || "I didn't catch that.");
-      if (!/[\p{L}\p{N}]/u.test(heard.text || "")) { this._listen(); return; }
-      this._show("thinking", "One moment", heard.text);
-      const reply = await this.ask(heard.text, (step) => { if (mine()) this.$(".state").textContent = step; });
+      if (!heard) { this._listen(); return; }
+      this._show("thinking", "One moment", heard);
+      const reply = await this.ask(heard, (step) => { if (mine()) this.$(".state").textContent = step; });
       if (mine()) await this._speak(reply, mine);
       if (mine()) this._listen();
     } catch (error) { if (mine()) this._listen(error.message || "That didn't work. Say it again."); }
@@ -203,14 +276,14 @@ export class Call {
 
   mute() {
     this.muted = !this.muted; this.ear.reset(); this.heard = Date.now();
-    if (this.mic) this.mic.getAudioTracks().forEach((track) => { track.enabled = !this.muted; });
+    if (this.mic) this.mic.on(!this.muted);
     const button = this.$(".mute"); button.textContent = this.muted ? "Unmute" : "Mute"; button.setAttribute("aria-pressed", String(this.muted));
     if (this.state === "listening") this._listen(); else this._show(this.state, this.$(".state").textContent);
   }
 
   _quiet() {
     this._hush(); clearInterval(this.clock);
-    if (this.mic) this.mic.getTracks().forEach((track) => track.stop());
+    if (this.mic) this.mic.close();
     if (this.awake) this.awake.release().catch(() => {});
     if (this.audio.state !== "closed") this.audio.close().catch(() => {});
   }

@@ -146,7 +146,7 @@ async def test_an_edit_to_the_home_dashboard_sticks_and_undo_puts_it_back(hass, 
     got = await dashboard.get(hass, console, "/console-home", "")
     original = got["config"]
     edited = json.loads(json.dumps(original))
-    edited["views"][0]["sections"].append({"type": "grid", "cards": [{"type": "markdown", "content": "Hello"}]})
+    edited["views"][1]["sections"].append({"type": "grid", "cards": [{"type": "markdown", "content": "Hello"}]})
 
     saved = await dashboard.save(hass, console, "/console-home", "", edited)
     assert saved["created"] is False
