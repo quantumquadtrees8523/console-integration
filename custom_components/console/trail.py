@@ -24,6 +24,7 @@ class Trail:
     def __init__(self, send: Callable[[dict[str, Any]], None] | None) -> None:
         self._send = send
         self._n = 0
+        self.came: str | None = None  # how it turned out, once that's known
 
     @property
     def live(self) -> bool:
@@ -65,6 +66,13 @@ class Trail:
     def reset(self) -> None:
         """The reply so far is void (another model is starting the request again)."""
         self._emit({"kind": "reset"})
+
+    def outcome(self, how: str) -> None:
+        """How it turned out, the moment it's known and before there are words for it: "done", "failed" or "asks" (it
+        needs something from the person). A call plays a sound for each (www/console-call.js)."""
+        if how != self.came:
+            self.came = how
+            self._emit({"kind": "outcome", "outcome": how})
 
     def meta(self, **facts: Any) -> None:
         self._emit({"kind": "meta", **facts})

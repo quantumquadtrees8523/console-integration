@@ -20,31 +20,90 @@ const ear = new Ear(), events = [];
 for (const [n, frame] of [[20, quiet], [40, loud], [20, quiet], [30, loud], [60, quiet]])
   for (let i = 0; i < n; i++) { const what = ear.frame(frame); if (what) events.push(what === "start" || what === "nothing" ? what : what.maybe ? ["maybe", what.maybe.length] : ["said", what.said.length, what.still]); }
 
-// A call with everything around it pretended: what does it send, and which answer does it use?
-const sent = [], asked = [];
-const call = Object.create(Call.prototype);
-Object.assign(call, {
-  ear: new Ear(), turn: 0, over: false, muted: false, state: "listening", language: "en",
-  node: { style: { setProperty() {} } }, _show(state) { this.state = state; }, _listen() { this.state = "listening"; }, $: () => ({}),
-  fetch: async (path, options) => { sent.push(options.body.size); const text = `heard ${sent.length}`; return { ok: true, json: async () => ({ text, ms: 5 }) }; },
-  ask: async (text) => { asked.push(text); return ""; }, _speak: async (reply, mine, began) => {},
-});
-const play = async (parts) => { for (const [n, frame] of parts) for (let i = 0; i < n; i++) { call._frame(frame); if (i % 10 === 0) await new Promise((r) => setTimeout(r)); } await new Promise((r) => setTimeout(r, 20)); };
-await play([[10, quiet], [40, loud], [45, quiet]]);             // one go: the guess is the answer
-await play([[10, quiet], [40, loud], [20, quiet], [30, loud], [45, quiet]]);   // a pause in the middle: the first guess is dropped
-console.log(JSON.stringify({ events, sent: sent.length, asked }));
+// A call with everything around it pretended: what does it send, ask, play and say, and when?
+const wait = (ms = 0) => new Promise((r) => setTimeout(r, ms));
+const pretend = (hears) => {
+  const log = [], open = [];
+  const call = Object.create(Call.prototype);
+  Object.assign(call, {
+    ear: new Ear(), over: false, muted: false, state: "listening", language: "en", jobs: new Set(), line: Promise.resolve(), quietUntil: 0,
+    sounds: { done: { chime: "done", duration: 0 }, failed: { chime: "failed", duration: 0 }, asks: { chime: "asks", duration: 0 }, "Done.": { say: "Done." } },
+    node: { style: { setProperty() {} } }, $: () => ({ textContent: "", classList: {} }), _hush() { log.push("hush"); if (this.finish) this.finish(); },
+    audio: { destination: {}, createBufferSource: () => ({ connect() {}, start() { log.push(`sound ${this.buffer.chime}`); } }) },
+    _load: async (text) => ({ say: text }), _play(sound) { log.push(`say ${sound.say}`); return new Promise((r) => { this.finish = r; if (!this.long) setTimeout(r, 1); }); },
+    fetch: async (path, options) => { if (path.endsWith("/hear")) { log.push("heard"); const text = hears.shift(); return { ok: true, json: async () => ({ text, ms: 5 }) }; } log.push("timing"); call.timing = JSON.parse(options.body); return { ok: true }; },
+    ask: (text, on) => { log.push(`ask ${text}`); return new Promise((resolve) => open.push({ text, ...on, resolve })); },
+    halt: () => { log.push("halt"); for (const one of open.splice(0)) one.resolve("Stopped."); },
+  });
+  const play = async (parts) => { for (const [n, frame] of parts) for (let i = 0; i < n; i++) { call._frame(frame); if (i % 10 === 0) await wait(); } await wait(20); };
+  return { call, log, open, play, say: () => play([[10, quiet], [40, loud], [45, quiet]]) };
+};
+const out = { events };
+
+{ const { log, play } = pretend(["one", "dropped", "two"]);
+  await play([[10, quiet], [40, loud], [45, quiet]]);             // one go: the guess is the answer
+  await play([[10, quiet], [40, loud], [20, quiet], [30, loud], [45, quiet]]);   // a pause in the middle: the first guess is dropped
+  out.pause = log; }
+
+{ const { call, log, open, say } = pretend(["Lights off"]);   // done: its sound at once, then the word, whatever the reply says
+  await say(); open[0].outcome("done"); log.push("|"); await wait(5); open[0].resolve("Done. Kitchen light is off."); await wait(30);
+  out.done = log; out.timing = Object.keys(call.timing).sort(); out.after = call.state; }
+
+{ const { log, open, say } = pretend(["Lights off", "And the fan"]);   // the second is asked while the first is still being answered
+  await say(); open[0].outcome("failed"); await say();
+  open[1].outcome("asks"); open[1].resolve("Which fan?"); await wait(30);
+  open[0].resolve("The light isn't answering."); await wait(30); out.beside = log; }
+
+{ const { log, open, say } = pretend(["Lights off", "And the fan", "Stop"]);   // "stop" is for all of them
+  await say(); await say(); await say(); await wait(30); out.stop = log; }
+
+{ const { call, log, open, say } = pretend(["Tell me a story", "And the weather"]);   // speaking over a reply ends that one only
+  call.long = true; await say(); open[0].resolve("Once upon a time."); await wait(30); await say(); call.long = false;
+  open[1].resolve("Sunny."); await wait(30); out.over = log; }
+console.log(JSON.stringify(out));
+process.exit(0);
 """
 
 
-def test_a_pause_is_sent_early_and_dropped_when_they_go_on(tmp_path) -> None:
+@pytest.fixture(scope="module")
+def out(tmp_path_factory) -> dict:
+    tmp_path = tmp_path_factory.mktemp("card")
     for name in ("console-call.js", "console-hearth.js"):  # Node takes them as modules by their folder
         (tmp_path / name).write_text((CARD.parent / name).read_text())
     (tmp_path / "package.json").write_text('{"type": "module"}')
     done = subprocess.run(["node", "--input-type=module", "-e", RUN, str(tmp_path / "console-call.js")], capture_output=True, text=True, timeout=60)
     assert done.returncode == 0, done.stderr
-    out = json.loads(done.stdout)
+    return json.loads(done.stdout)
+
+
+def test_a_pause_is_sent_early_and_dropped_when_they_go_on(out) -> None:
     start, first, second, said = out["events"]
     assert start == "start" and first[0] == second[0] == "maybe" and second[1] > first[1]
     assert said[0] == "said" and said[1] > second[1] and said[2] == 40
-    assert out["sent"] == 3  # once for the first, twice for the one with a pause: never again at the end
-    assert out["asked"] == ["Heard 1", "Heard 3"]
+    assert out["pause"] == ["heard", "ask One", "heard", "heard", "ask Two"]  # never heard again at the end
+
+
+def test_done_is_a_sound_and_a_word_that_are_here_already(out) -> None:
+    assert out["done"] == ["heard", "ask Lights off", "sound done", "|", "say Done.", "timing"]  # the sound doesn't wait for the reply
+    assert out["timing"] == ["hear_ms", "quiet_ms", "reply_ms", "say_ms", "sound_ms", "total_ms", "way_ms"] and out["after"] == "listening"
+
+
+def test_something_else_can_be_asked_meanwhile(out) -> None:
+    assert out["beside"] == ["heard", "ask Lights off", "sound failed", "heard", "ask And the fan", "sound asks", "say Which fan?", "timing", "say The light isn't answering.", "timing"]
+
+
+def test_stop_is_for_everything_and_isnt_asked(out) -> None:
+    assert out["stop"][:6] == ["heard", "ask Lights off", "heard", "ask And the fan", "heard", "halt"]
+    assert "ask Stop" not in out["stop"]
+
+
+def test_speaking_over_a_reply_ends_it(out) -> None:
+    assert out["over"] == ["heard", "ask Tell me a story", "say Once upon a time.", "timing", "hush", "heard", "ask And the weather", "say Sunny.", "timing"]
+
+
+def test_the_sounds_are_there_and_short() -> None:
+    import wave
+
+    for name in ("done", "failed", "asks"):
+        with wave.open(str(CARD.parent / f"sounds/{name}.wav")) as file:
+            assert 0.2 < file.getnframes() / file.getframerate() < 0.7

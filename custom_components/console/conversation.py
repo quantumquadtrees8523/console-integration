@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 from collections import Counter
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 import json
 import logging
@@ -70,6 +71,7 @@ from .stop import GRACE_S, Stop, Stopped
 from .trail import LabelGate, Trail, tool_step
 
 _LOGGER = logging.getLogger(__name__)
+TRAIL: ContextVar[Trail | None] = ContextVar("console_trail", default=None)  # the running request's, for what is said without one
 
 PROMPT = """You are Console, this home's assistant, answering inside Home Assistant. Be brief and plain:
 one or two short sentences unless the person asks for more. Do the thing with your tools, then say what
@@ -80,7 +82,8 @@ the skill named welcome and follow it exactly: a skill's stages, questions and w
 You can change yourself when they ask (the settings tool) and connect or add a service, an account, a brand of device or
 their phone (the connect tool, straight away: it downloads what it needs, and its button appears under your reply by itself).
 When they need something your tools can't do (a web browser, the router's own pages, a shell on the box,
-installing programs on the box, files outside Home Assistant), call console_cannot instead of improvising.
+installing programs on the box, files outside Home Assistant), call console_cannot instead of improvising. When you can't go on without something only the person can say (which one, how much, yes or no to
+something risky), call console_ask with the question: never guess, and never ask what you can find out with a tool.
 End your final reply with one label in double square brackets for the kind of request:
 [[control]] (switching or setting a device), [[status]] (a question about the house), [[customization]]
 (dashboards, routines, names, memory), [[setup]] (adding devices, first-time setup),
@@ -137,6 +140,33 @@ CANNOT_TOOL = {
     },
 }
 
+ASK = "console_ask"
+ASK_TOOL = {
+    "type": "function",
+    "function": {
+        "name": ASK,
+        "description": (
+            "Ask the person the one thing you need before you can do what they asked. Your turn ends with the question, and "
+            "they answer in their next message. Not for offering more help, and not when a tool could tell you."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {"question": {"type": "string", "description": "one short question, in the language they used"}},
+            "required": ["question"],
+        },
+    },
+}
+# Console's own addition to Sunrise's `act`, taken off again before the call is made. True lets the reply come from the
+# read-back; anything else means another model call, so "lights off, and what's the weather?" keeps its second half.
+FINISHES = "finishes"
+FINISHES_FIELD = {
+    "type": "boolean",
+    "description": (
+        "true only when this one call is everything the person asked for: nothing else to do, look up, answer or explain "
+        "afterwards. false when anything is left."
+    ),
+}
+
 
 class Escalate(Exception):
     """Flash handed the turn up to Pro."""
@@ -187,6 +217,8 @@ def _tool_schema(tool: llm.Tool, serializer) -> dict[str, Any]:
     spec: dict[str, Any] = {"name": tool.name, "parameters": schema}
     if tool.description:
         spec["description"] = tool.description
+    if _bare(tool.name) == "act":
+        spec["parameters"] = schema | {"properties": (schema.get("properties") or {}) | {FINISHES: FINISHES_FIELD}}
     return {"type": "function", "function": spec}
 
 
@@ -337,6 +369,16 @@ def confirmed_reply(calls: list[llm.ToolInput], results: list[conversation.ToolR
     return f"Done. {len(rows)} things changed: {names}{' and more' if len(rows) > 6 else ''}."
 
 
+def went_wrong(calls: list[llm.ToolInput], results: list[conversation.ToolResultContent]) -> bool:
+    """Whether something that was to change in the house didn't. Looking something up and not finding it isn't that."""
+    acts = [r for r in results if _bare(r.tool_name) == "act" or _bare(r.tool_name).startswith("Hass")]
+    for result in acts:
+        data = result.result.data if isinstance(result.result.data, dict) else {}
+        if result.result.error or data.get("error") or any(row.get("result", "CHECKED") != "CHECKED" for row in data.get("results") or [] if isinstance(row, dict)):
+            return True
+    return False
+
+
 def ask_first(result: conversation.ToolResultContent) -> tuple[str, list[str]] | None:
     """What to ask the person, and what they can tap to answer: when connecting something takes an add-on they haven't
     said yes to, or when nobody knows yet whose it is."""
@@ -344,6 +386,12 @@ def ask_first(result: conversation.ToolResultContent) -> tuple[str, list[str]] |
     if _bare(result.tool_name) != "connect" or not isinstance(data, dict) or data.get("status") not in ("ask_first", "ask_which"):
         return None
     return data["ask"], data.get("choices") or [wording.EXTRA_YES, wording.EXTRA_NO]
+
+
+def in_english(text: str) -> bool:
+    """Near enough: Console's own "Done" is English, so somebody writing another alphabet gets the model's words."""
+    letters = [c for c in text if c.isalpha()]
+    return sum(c.isascii() for c in letters) * 5 >= len(letters) * 4
 
 
 def _enough(turn: Turn) -> str | None:
@@ -400,9 +448,14 @@ class ConsoleAgent(conversation.ConversationEntity):
         token = PATH.set(path_of(self.data, user_input))  # every count and spend in this turn goes to its path
         clock = timings.Clock()
         ticking = timings.CLOCK.set(clock)
+        joined = self.data.overlaps.join(chat_log)
+        if not joined:
+            self._earlier(user_input, chat_log)
+        request = self.data.overlaps.begin(chat_log)
         try:
             return await self._handle(user_input, chat_log)
         finally:
+            self.data.overlaps.end(request)
             self.data.timings.finish(clock, PATH.get())
             timings.CLOCK.reset(ticking)
             PATH.reset(token)
@@ -411,12 +464,13 @@ class ConsoleAgent(conversation.ConversationEntity):
         self, user_input: conversation.ConversationInput, chat_log: conversation.ChatLog
     ) -> conversation.ConversationResult:
         started = time.monotonic()
-        trail = Trail(self.data.streams.get(chat_log.conversation_id))
-        self._earlier(chat_log)
+        asked = user_input.context.id if user_input.context else None
+        trail = Trail(self.data.streams.get(asked))
+        TRAIL.set(trail)
 
         clock = timings.CLOCK.get()
         user_id = user_input.context.user_id if user_input.context else None
-        stop = self.data.stops.get(chat_log.conversation_id) or Stop()
+        stop = self.data.stops.get(asked) or Stop()
         if answered := self.data.extras.answered(user_id, user_input.text):
             try:
                 return await stop.race(self._answered(user_input, chat_log, trail, *answered))
@@ -547,6 +601,7 @@ class ConsoleAgent(conversation.ConversationEntity):
         except Cannot as said:
             del chat_log.content[keep:]
             trail.step("Can't be done from here", "This needs something Console's tools don't reach yet.")
+            trail.outcome("failed")
             return self._say(
                 user_input, chat_log, said.reply, turn.route, "other", True, trail, turn, topic="handoff.other"
             )
@@ -627,10 +682,10 @@ class ConsoleAgent(conversation.ConversationEntity):
         turn.calls, turn.links = [], {}
         trail.reset()
 
-    def _earlier(self, chat_log: conversation.ChatLog) -> None:
+    def _earlier(self, user_input: conversation.ConversationInput, chat_log: conversation.ChatLog) -> None:
         """A chat picked up where Home Assistant no longer remembers it (a restart, or a long pause):
         give the model the thread's last messages, once, at the start of a fresh chat log."""
-        earlier = self.data.earlier.pop(chat_log.conversation_id, None)
+        earlier = self.data.earlier.pop(user_input.context.id if user_input.context else None, None)
         if not earlier or len(chat_log.content) > 2:
             return
         past: list[conversation.Content] = []
@@ -671,7 +726,8 @@ class ConsoleAgent(conversation.ConversationEntity):
                 trail.step("Answered at home", "Console understood it by itself: no AI, no internet.", ok=plain.ok)
                 topic = topics.for_intent("HassGetState" if plain.category == "question" else "HassTurnOn", plain.domain)
                 return self._say(
-                    user_input, chat_log, plain.words, ROUTE_LOCAL, "status" if plain.category == "question" else "control", plain.ok, trail, turn, topic=topic
+                    user_input, chat_log, plain.words, ROUTE_LOCAL, "status" if plain.category == "question" else "control", plain.ok, trail, turn, topic=topic,
+                    done=plain.category == "control" and plain.domain is not None,
                 )
             else:
                 response = await conversation.async_handle_intents(
@@ -698,6 +754,10 @@ class ConsoleAgent(conversation.ConversationEntity):
             conversation.AssistantContent(agent_id=user_input.agent_id, content=speech)
         )
         ok = response.response_type is not intent.IntentResponseType.ERROR
+        if not ok:
+            trail.outcome("failed")
+        elif category == "control" and (said is None or said.strip(" .!").casefold() == "done"):  # a sentence of the house's own may have more to say
+            trail.outcome("done")
         self.data.count_turn(ROUTE_LOCAL, category, ok, topic=topic)
         trail.step(
             "Answered at home",
@@ -722,6 +782,11 @@ class ConsoleAgent(conversation.ConversationEntity):
             out.append((name, args))
         return out
 
+    def _ask(self, chat_log: conversation.ChatLog, turn: Turn, trail: Trail, question: str) -> None:
+        """The turn ends with a question to the person. What was done before it stays in the chat's memory."""
+        trail.outcome("asks")
+        chat_log.async_add_assistant_content_without_tools(conversation.AssistantContent(agent_id=self.entity_id, content=question))
+
     def _say(
         self,
         user_input: conversation.ConversationInput,
@@ -733,7 +798,10 @@ class ConsoleAgent(conversation.ConversationEntity):
         trail: Trail | None = None,
         turn: Turn | None = None,
         topic: str = topics.NOTHING,
+        done: bool = False,
     ) -> conversation.ConversationResult:
+        if (running := TRAIL.get()) is not None and (how := "failed" if not ok else "asks" if turn and turn.choices else "done" if done else None):
+            running.outcome(how)
         chat_log.async_add_assistant_content_without_tools(
             conversation.AssistantContent(agent_id=user_input.agent_id, content=words)
         )
@@ -766,7 +834,7 @@ class ConsoleAgent(conversation.ConversationEntity):
         for n in range(rounds):
             enough = _enough(turn) or ("too many steps" if n == rounds - 1 and turn.route != ROUTE_FAST else None)
             offered = [schema for name, schema in schemas.items() if toolbox.offered(_bare(name), turn.groups)]
-            offered.append(CANNOT_TOOL)
+            offered += [CANNOT_TOOL, ASK_TOOL]
             if escalate:
                 offered.append(ESCALATE_TOOL)
             if enough:
@@ -788,6 +856,9 @@ class ConsoleAgent(conversation.ConversationEntity):
                     generation.append(piece)
                 elif kind == "thinking":
                     trail.thinking(piece)
+                elif kind == "tool":  # what these two mean is known from the name: the words are still being written
+                    if piece in (ASK, CANNOT):
+                        trail.outcome("asks" if piece == ASK else "failed")
                 elif shown := gate.feed(piece):
                     turn.words += shown
                     trail.text(shown)
@@ -814,6 +885,7 @@ class ConsoleAgent(conversation.ConversationEntity):
             if done.thinking and not trail.live:
                 trail.thinking(done.thinking)
             calls: list[llm.ToolInput] = []
+            question, last = "", None  # `last`: what it said about whether this is all of it
             for call in done.message.get("tool_calls") or []:
                 function = call.get("function") or {}
                 try:
@@ -824,11 +896,21 @@ class ConsoleAgent(conversation.ConversationEntity):
                     raise Escalate
                 if function.get("name") == CANNOT:
                     raise Cannot(wording.cannot(args if isinstance(args, dict) else {}))
+                if function.get("name") == ASK:
+                    question = str((args if isinstance(args, dict) else {}).get("question") or "").strip()
+                    if not question:
+                        raise openrouter.ModelError("a question with no words")
+                    continue
+                if _bare(function["name"]) == "act" and isinstance(args, dict) and FINISHES in args:
+                    last = args.pop(FINISHES) is True and last is not False
                 calls.append(llm.ToolInput(id=call["id"], tool_name=function["name"], tool_args=args))
                 turn.calls.append((function["name"], args if isinstance(args, dict) else {}))
             text = done.message.get("content") or None
             if enough and calls:  # it was given none
                 raise GaveUp("too many tool rounds")
+            if question and not calls:
+                self._ask(chat_log, turn, trail, question)
+                return
             if not calls:
                 if not text:
                     raise openrouter.ModelError("empty answer")
@@ -881,13 +963,22 @@ class ConsoleAgent(conversation.ConversationEntity):
             if asks := next((asked for result in results if (asked := ask_first(result))), None):
                 # What an add-on is and can do is said in Console's own words, and the turn ends there: the yes is the person's.
                 ask, turn.choices = asks
+                trail.outcome("asks")
                 turn.label = "setup"
                 chat_log.async_add_assistant_content_without_tools(conversation.AssistantContent(agent_id=self.entity_id, content=ask))
                 return
-            if turn.route == ROUTE_FAST and (reply := confirmed_reply(calls, results)):
+            if went_wrong(calls, results):
+                trail.outcome("failed")  # heard at once, while the model finds the words for what happened
+            elif question:
+                self._ask(chat_log, turn, trail, question)
+                return
+            # A plain command is all there is unless the model says otherwise; anything longer has to be said to be.
+            whole = last is not False if turn.route == ROUTE_FAST else last is True and in_english(turn.text)
+            if whole and (reply := confirmed_reply(calls, results)):
                 turn.label = "control"
                 rows = [row for result in results for row in result.result.data["results"]]
-                if self.data.learned.observe(turn.text, calls, rows):
+                trail.outcome("done")
+                if turn.route == ROUTE_FAST and self.data.learned.observe(turn.text, calls, rows):
                     reply += " " + wording.LEARNED
                 trail.step("Answered from the read-back", "Every device confirmed the change, so no second model call was needed.")
                 chat_log.async_add_assistant_content_without_tools(

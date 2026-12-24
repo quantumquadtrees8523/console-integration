@@ -422,7 +422,7 @@ async def test_a_streamed_answer_is_put_back_together():
     ])
     done = await openrouter.complete(session, {"key": "k", "base_url": "https://example.test/api/v1"}, "m", [], [], "low", on_delta=lambda kind, piece: heard.append((kind, piece)))
     assert session.sent["stream"] is True
-    assert heard == [("thinking", "Kitchen. "), ("thinking", "Play it."), ("text", "Playing "), ("text", "now.")]
+    assert heard == [("thinking", "Kitchen. "), ("thinking", "Play it."), ("text", "Playing "), ("text", "now."), ("tool", "console__music")]
     assert done.message["content"] == "Playing now." and done.thinking == "Kitchen. Play it." and done.cost_usd == 0.0007
     assert done.message["tool_calls"] == [{"id": "call_9", "type": "function", "function": {"name": "console__music", "arguments": '{"op":"play"}'}}]
 

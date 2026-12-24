@@ -25,7 +25,11 @@
 // on screen: what's said next goes on with it, until New chat. Earlier chats opens the feed.
 //
 // Three ways in, side by side: type, speak into the box (Dictation), or talk and hear the answer (Call).
+//
+// A chat can have several turns at once: what's said while Console is still answering in it goes beside that, with
+// what is known so far (overlap.py). `_lives` holds the turns this card is watching.
 import { firstName, halts, hello, houseLine } from "./console-hearth.js";
+import { draw } from "./console-steps.js";
 
 const SENSOR = "sensor.console_cloud_agent";
 const PAGE = 10;
@@ -98,6 +102,8 @@ const STYLE = `
   .step .t { color: var(--primary-text-color); }
   .step.failed .t { color: var(--error-color, #db4437); }
   .step .d { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; user-select: text; -webkit-user-select: text; }
+  .step .fold { font: inherit; padding: 0 5px; border: 0; border-radius: 6px; background: color-mix(in srgb, var(--primary-text-color) 9%, transparent); color: inherit; cursor: pointer; text-align: left; overflow-wrap: anywhere; }
+  .step .fold:hover { color: var(--primary-text-color); } .step .fold:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 1px; }
   .step.think .d { font-style: italic; }
   .step .more { font: inherit; font-size: 11px; margin-left: 8px; padding: 0; border: 0; background: none; color: var(--primary-color); text-decoration: underline; cursor: pointer; }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -289,7 +295,7 @@ class ConsoleChatCard extends HTMLElement {
     this._more = false;      // whether the feed holds earlier ones
     this._sig = "";          // the feed as it was last read: a change means read it again
     this._seq = 0;           // goes up whenever the feed is drawn again: a late answer for the old one is dropped
-    this._stop = null;       // ends the subscription to the turn being watched
+    this._lives = new Set(); // the turns being watched, oldest first; each has its chat and what ends its subscription
     this._seenSent = "";
   }
 
@@ -367,7 +373,7 @@ class ConsoleChatCard extends HTMLElement {
       if (this._dictation) await this._dictation.stop();   // the last words said are part of it
       const text = area.value.trim();
       if (this._running && halts(text)) { area.value = ""; this._sized(); this._halt(); return; }
-      if (text && !this._busy && this._loaded) { area.value = ""; this._sized(); this._send(text, this._on()); }
+      if (text && this._free(this._on()) && this._loaded) { area.value = ""; this._sized(); this._send(text, this._on()); }
     };
     root.querySelector("form").addEventListener("submit", (event) => { event.preventDefault(); submit(); });
     area.addEventListener("keydown", (event) => { if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); submit(); } if (event.key === "Escape" && this._running) this._halt(); });
@@ -375,7 +381,7 @@ class ConsoleChatCard extends HTMLElement {
     area.addEventListener("input", () => { this._note(""); this._sized(); });
     root.addEventListener("console-say", (event) => {
       const at = event.composedPath()[0], post = [...this._posts.values()].find((p) => p.node.contains(at)) || this._on();
-      if (!this._busy && this._loaded) this._send(event.detail, post);
+      if (this._free(post) && this._loaded) this._send(event.detail, post);
     });
     for (const talk of root.querySelectorAll("button.call, button.orb")) talk.addEventListener("click", () => this._talk());
     root.querySelector("button.dictate").addEventListener("click", () => this._dictate());
@@ -433,8 +439,20 @@ class ConsoleChatCard extends HTMLElement {
     area.style.height = "auto";
     area.style.height = area.value ? `${Math.min(area.scrollHeight + 2, 140)}px` : "";
     form.querySelector(".halt").hidden = !this._running;
-    form.querySelector(".send").hidden = !some || Boolean(this._running);
+    form.querySelector(".send").hidden = !some || !this._free(this._on());
     form.querySelector(".call").hidden = some || Boolean(this._running);
+  }
+
+  // Whether something can be sent into a chat now: nothing is running, or it runs in that very chat.
+  _free(post) { return !this._busy || Boolean(post && post.id && [...this._lives].some((live) => live.post === post)); }
+
+  _unwatch(live) { this._lives.delete(live); if (live.stop) { try { live.stop(); } catch (e) { /* already closed */ } live.stop = null; } }
+
+  // A turn ended: the card is free when it was the last one.
+  _ended(live) {
+    this._unwatch(live);
+    const last = [...this._lives].pop();
+    this._busy = Boolean(last); this._runs(last ? last.post : null);
   }
 
   // The chat Console is answering in, or none.
@@ -620,7 +638,7 @@ class ConsoleChatCard extends HTMLElement {
     post.view.addEventListener("click", () => { if (post.open) this._closeReplies(post); else this._openReplies(post); });
     post.box = el("form", "rbox"); post.box.hidden = true;
     const area = el("textarea"); area.rows = 1; area.placeholder = "Reply in this thread…"; area.setAttribute("aria-label", "Reply in this thread"); area.enterKeyHint = "send";
-    const submit = () => { const text = area.value.trim(); if (text && !this._busy && this._loaded) { area.value = ""; this._send(text, post); } };
+    const submit = () => { const text = area.value.trim(); if (text && this._free(post) && this._loaded) { area.value = ""; this._send(text, post); } };
     post.box.addEventListener("submit", (event) => { event.preventDefault(); submit(); });
     area.addEventListener("keydown", (event) => { if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); submit(); } if (event.key === "Escape") this._setReply(null); });
     post.box.append(this._avatar("me"), area);
@@ -741,7 +759,7 @@ class ConsoleChatCard extends HTMLElement {
 
   _clear() {
     this._seq += 1;
-    if (this._stop) { try { this._stop(); } catch (e) { /* already closed */ } this._stop = null; }
+    for (const live of [...this._lives]) this._unwatch(live);
     this._busy = false;
     this._runs(null);
     this._log.querySelectorAll(".post").forEach((node) => node.remove());
@@ -876,6 +894,17 @@ class ConsoleChatCard extends HTMLElement {
     return work;
   }
 
+  // What a step was asked and what came back, each easy to read (console-steps.js).
+  _details(step) {
+    step.d.replaceChildren(...[["", step.asked], ["→ ", step.gave]].filter(([, text]) => text).map(([mark, text]) => {
+      const block = el("div"), what = el("span");
+      draw(what, text);
+      if (mark && what.textContent.includes("\n")) mark = "→\n";
+      block.append(mark, what);
+      return block;
+    }));
+  }
+
   // A message as the box keeps it. Console's replies come with their steps.
   _stored(message, post) {
     if (message.who === "you") return this._turn("me", message.text, { at: message.at, post });
@@ -885,7 +914,7 @@ class ConsoleChatCard extends HTMLElement {
       if (step.kind === "think") { work.thinking = null; work.think(step.detail || ""); continue; }
       work.thinking = null;
       const row = work.add(step.failed ? "failed" : "", step.title || "Step");
-      row.d.textContent = [step.detail, step.result ? `→ ${step.result}` : ""].filter(Boolean).join("\n");
+      this._details(Object.assign(row, { asked: step.detail, gave: step.result }));
     }
     const meta = message.meta || {};
     work.close(meta, meta.ms);
@@ -899,8 +928,9 @@ class ConsoleChatCard extends HTMLElement {
   // --- a turn as it happens -----------------------------------------------------------------------
 
   // The reply being written: its work as it happens, then its words. Returns what to do with each event.
-  _live(post) {
-    const seq = this._seq;
+  _live(post, call) {   // `call`: a voice call waiting for this reply
+    const seq = this._seq, live = { post, seq, stop: null };
+    this._lives.add(live);
     this._busy = true;
     this._runs(post);
     const turn = this._turn("it", "", { post });
@@ -909,7 +939,6 @@ class ConsoleChatCard extends HTMLElement {
     this._append(post, turn);
     turn.node.scrollIntoView({ block: "nearest" });
     const started = performance.now();
-    const call = this._heard; this._heard = null;   // a voice call is waiting for this reply
     let streamed = "", meta = {}, frame = 0, done = false;
     const paint = () => { frame = 0; const was = this._atBottom(); turn.bubble.hidden = !streamed; if (streamed) markdown(turn.bubble, streamed); this._follow(was); };
     const repaint = () => { if (!frame) frame = requestAnimationFrame(paint); };
@@ -927,23 +956,24 @@ class ConsoleChatCard extends HTMLElement {
       if (event.error) turn.bubble.classList.add("error");
       this._name(post, event.thread_id);
       work.close(meta, event.ms || performance.now() - started);
-      this._busy = false; this._runs(null);
+      this._ended(live);
       this._sig = "";   // the feed on the box moved on: the next look reads it again
-      if (this._stop) { try { this._stop(); } catch (e) { /* already closed */ } this._stop = null; }
       this._drawActs(post);
       this._follow(was);
       this._loadSuggested();   // the house may look different now: what's worth suggesting too
     };
 
     const onEvent = (event) => {
-      if (call && event.kind === "done") call.done(event.reply || "Done.");   // even if the feed was drawn again
+      if (call && event.kind === "outcome") call.outcome(event.outcome);
+      if (call && event.kind === "done") { if (event.error) call.outcome("failed"); call.done(event.reply || "Done."); }   // even if the feed was drawn again
       if (seq !== this._seq || done) return;
       const was = this._atBottom();
       if (event.kind === "thread") this._name(post, event.thread_id);
       else if (event.kind === "step") {
         let step = work.byKey.get(event.key);
-        if (!step) { step = work.add("", event.title || "Step"); work.byKey.set(event.key, step); if (event.detail) step.d.textContent = event.detail; }
-        if (event.result) step.d.textContent = (step.d.textContent ? step.d.textContent + "\n→ " : "") + event.result;
+        if (!step) { step = work.add("", event.title || "Step"); work.byKey.set(event.key, step); step.asked = event.detail; }
+        if (event.result) step.gave = event.result;
+        this._details(step);
         if (event.state === "failed") step.row.classList.add("failed");
         if (event.title) work.label.textContent = event.title + (event.state === "running" ? "…" : "");
         if (event.title && call) call.progress(event.title);
@@ -955,10 +985,10 @@ class ConsoleChatCard extends HTMLElement {
       else if (event.kind === "meta") { meta = event; }
       else if (event.kind === "done") { finish(event); }
       else if (event.kind === "stopping") { work.label.textContent = "Stopping…"; if (call) call.progress("Stopping"); }
-      else if (event.kind === "gone") { done = true; turn.node.remove(); post.count -= 1; this._busy = false; this._runs(null); this._resync(true); }   // it ended a moment ago: read the feed
+      else if (event.kind === "gone") { done = true; turn.node.remove(); post.count -= 1; this._ended(live); this._resync(!this._busy); }   // it ended a moment ago: read the feed
       this._follow(was);
     };
-    return { onEvent, finish, seq };
+    return Object.assign(live, { onEvent, finish });
   }
 
   // One message is one turn: `resubscribe: false` keeps Home Assistant from sending the command again
@@ -966,23 +996,25 @@ class ConsoleChatCard extends HTMLElement {
   async _subscribe(live, message) {
     try {
       const stop = await this._hass.connection.subscribeMessage(live.onEvent, message, { resubscribe: false });
-      if (live.seq === this._seq && this._busy) this._stop = stop; else { try { stop(); } catch (e) { /* already closed */ } }
+      if (this._lives.has(live)) live.stop = stop; else { try { stop(); } catch (e) { /* already closed */ } }
     } catch (error) {
       live.finish({ reply: error && error.code === "busy" ? String(error.message) : "I couldn't reach Console's agent in Home Assistant. Try again in a moment.", error: true });
     }
   }
 
   // What's typed in a thread's own box goes into that chat; what's typed under the feed starts a new chat.
-  async _send(text, into, spoken) {
-    if (this._busy || !this._hass) return;
+  // While Console answers in a chat, what's sent there goes beside that.
+  async _send(text, into, call) {
+    if (!this._free(into) || !this._hass) return;
+    const overlap = this._busy;
     this._busy = true;   // held from here: opening a chat's replies may take a moment
     const seq = this._seq;
     const post = await this._postFor(into || null, text);
-    if (seq !== this._seq) { this._busy = false; return; }
+    if (seq !== this._seq) { this._busy = this._lives.size > 0; return; }
     this._unsay(this._log);
     this._append(post, this._turn("me", text, { post }));
     this._drawActs(post);
-    await this._subscribe(this._live(post), { type: "console/chat", text, thread_id: post.id, ...(spoken ? { spoken: true } : {}) });
+    await this._subscribe(this._live(post, call), { type: "console/chat", text, thread_id: post.id, ...(overlap ? { overlap } : {}), ...(call ? { spoken: true } : {}) });
     return post;
   }
 
@@ -995,14 +1027,18 @@ class ConsoleChatCard extends HTMLElement {
     audio.resume().catch(() => {});
     this._call = {};
     let post = this._on();   // the chat on screen goes on aloud
-    const ask = async (text, progress) => {
-      for (let i = 0; this._busy && i < 240; i++) await new Promise((go) => setTimeout(go, 250));   // the turn they spoke over
-      if (this._busy) throw new Error("Console is still answering. Try again in a moment.");
+    let line = Promise.resolve();   // one is sent after another, though they're answered side by side
+    const ask = (text, { progress, outcome }) => {
+      const send = async (call) => {
+        if (post && post.id) post = this._posts.get(post.id) || null;   // the feed may have been drawn again, or the chat deleted
+        for (let i = 0; !this._free(post) && i < 240; i++) await new Promise((go) => setTimeout(go, 50));   // a new chat learns its id with its first event
+        post = (await this._send(text, post, call)) || null;
+        if (!post) throw new Error("That didn't go through. Say it again.");
+      };
       return new Promise((resolve, reject) => {
         const late = setTimeout(() => reject(new Error("That took too long. Look in the chat for the answer.")), 120000);
-        this._heard = { progress, done: (reply) => { clearTimeout(late); resolve(reply); } };
-        if (post && !this._posts.has(post.id)) post = null;
-        this._send(text, post, true).then((sent) => { if (sent) post = sent; else reject(new Error("That didn't go through. Say it again.")); }, reject);
+        const call = { progress, outcome, done: (reply) => { clearTimeout(late); resolve(reply); } };
+        line = line.then(() => send(call)).catch((error) => { clearTimeout(late); reject(error); });
       });
     };
     try {
@@ -1010,7 +1046,7 @@ class ConsoleChatCard extends HTMLElement {
       this._call = new Call({
         host: this.shadowRoot.querySelector("ha-card"), audio, ask, halt: () => this._halt(), language: this._hass.language,
         fetch: (path, options) => this._hass.fetchWithAuth(path, options),
-        ended: () => { this._call = null; this._heard = null; if (this.isConnected) { this.shadowRoot.querySelector(this._view === "start" ? "button.orb" : "button.call").focus(); this._bottom(); } },
+        ended: () => { this._call = null; if (this.isConnected) { this.shadowRoot.querySelector(this._view === "start" ? "button.orb" : "button.call").focus(); this._bottom(); } },
       });
       await this._call.start();
     } catch (error) { console.warn("console: the call didn't start", error); this._call = null; audio.close().catch(() => {}); }

@@ -44,6 +44,7 @@ async def erase_data(hass: HomeAssistant, confirm: str) -> dict:
     learned = len(data.data["learned"])
     suggested = await data.suggestions.dismiss_all() if getattr(data, "suggestions", None) else 0
     chats = await data.history.async_erase()
+    data.overlaps.forget()
     await data.timings.async_erase()
     await data.async_erase()
     data.data["unlinked"] = True

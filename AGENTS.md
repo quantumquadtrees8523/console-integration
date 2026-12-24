@@ -62,7 +62,16 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   can become a button.
 - **Everything can be stopped** (`stop.py`; owner, 2026-12-23: "all chats should be cancelable"): the Stop button,
   "stop" typed or said, and Escape. The model's answer is cut off, no new tool starts, and a tool already running
-  gets a moment to answer. The reply then says what was already done. New waiting goes through `stop.race`.
+  gets a moment to answer. It stops everything running in that chat. The reply then says what was already done. New waiting goes through `stop.race`.
+- **How it turned out is heard before the words** (owner, 2026-12-24: "success, failure, and input required get their own
+  different types of response"). `Trail.outcome` says `done`, `failed` or `asks` the moment it's known, and a call plays that
+  sound (`www/sounds`, made by `scripts/make_sounds.py`). Done needs no more from a model: the call says "Done" from a sound
+  it already has, and the screen says what changed. For the other two the model finds the words while the sound plays: a
+  question goes through `console_ask`, whose name is known before its words. A longer request ends at "Done" only when the
+  model marked its `act` as `finishes`: anything unsaid means another model call, so no half of a request is dropped.
+- **A chat can have several requests at once** (`overlap.py`, up to `MOST`): a new one never waits for the words of the last,
+  it gets what they are written from. Home Assistant keeps only the last log to finish, so each chat's requests are put
+  together there. What belongs to one running request is keyed by its context id, never by its chat.
 - **One yes, then it's done** (`extras.py`): what Home Assistant doesn't come with, Console can fetch from its
   Marketplace and set up, for its own agent and for any other (`console__connect` in `llm.py`). Nobody is sent to
   another page to do it. Four things hold: only add-ons many people use and somebody still looks after are offered,
