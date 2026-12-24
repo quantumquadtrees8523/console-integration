@@ -121,7 +121,7 @@ async def test_a_sentence_said_three_times_is_learned_and_then_runs_at_home(hass
         assert reply.startswith("Done. Kitchen light is off.")
         assert (wording.LEARNED in reply) == (time_said == LEARN_AFTER)
     assert len(model.calls) == LEARN_AFTER and len(off) == LEARN_AFTER
-    assert "light.kitchen | Kitchen light" in model.calls[0]["messages"][0]["content"]  # the model had the ids
+    assert "Kitchen light | on | light.kitchen" in model.calls[0]["messages"][0]["content"]  # the model had the ids
     learned = console.data["learned"]
     assert [item["sentence"] for item in learned] == [normalize(said)] == ["make the kitchen go dark please"]
     assert console.data["phrases"] == {}

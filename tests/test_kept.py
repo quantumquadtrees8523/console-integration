@@ -93,13 +93,13 @@ async def test_with_the_cloud_agent_away_a_partly_kept_command_is_refused_not_ru
 
 
 async def test_what_anyone_may_do_still_works_at_home(hass, console, rules, robin):
-    hass.states.async_set("lock.front", "unlocked", {"friendly_name": "Front door"})
-    async_expose_entity(hass, "conversation", "lock.front", True)
-    locked, unlocked = async_mock_service(hass, "lock", "lock"), async_mock_service(hass, "lock", "unlock")
-    rules.add("Only I unlock the front door", "lock.front", anyone_may=("lock.lock",))
-    assert "Only I unlock" not in await ask(hass, "lock the front door", robin)
-    assert "Only I unlock" in await ask(hass, "unlock the front door", robin)
-    assert len(locked) == 1 and unlocked == []
+    hass.states.async_set("switch.heater", "on", {"friendly_name": "Bathroom heater"})
+    async_expose_entity(hass, "conversation", "switch.heater", True)
+    on, off = async_mock_service(hass, "homeassistant", "turn_on"), async_mock_service(hass, "homeassistant", "turn_off")
+    rules.add("Only I turn the heater on", "switch.heater", anyone_may=("switch.turn_off",))
+    assert "Only I turn" not in await ask(hass, "turn off the bathroom heater", robin)
+    assert "Only I turn" in await ask(hass, "turn on the bathroom heater", robin)
+    assert len(off) == 1 and on == []
 
 
 async def test_a_sentence_that_names_a_room_and_not_the_thing_is_held(hass, console, rules, robin):
@@ -189,3 +189,17 @@ async def test_with_the_real_sunrise(hass, console, lights_off, robin, hass_admi
     assert lights_off == []
     await ask(hass, "turn off the kitchen light", Context(user_id=hass_admin_user.id))
     assert len(lights_off) == 1
+
+    # Console's own understanding of a plain command (plain.py) goes through Sunrise's `act`: the rest is done, and said.
+    hass.states.async_set("light.hall", "on", {"friendly_name": "Hall light"})
+    hass.states.async_set("lock.front", "locked", {"friendly_name": "Front door"})
+    for thing in ("light.hall", "lock.front"):
+        async_expose_entity(hass, "conversation", thing, True)
+    made = await api.async_call_tool(llm.ToolInput(tool_name="house_rules", tool_args={"op": "add", "words": "Nobody else unlocks the front door", "things": ["lock.front"]}))
+    assert not made.error, made.data
+    reply = await ask(hass, "turn off the kitchen light and the hall light", robin)
+    assert WORDS in reply and [call.data["entity_id"] for call in lights_off[1:]] == [["light.hall"]], reply
+    unlocked = async_mock_service(hass, "lock", "unlock")
+    assert "Nobody else unlocks" in await ask(hass, "unlock the front door", robin)  # at once, not after asking "shall I?"
+    await ask(hass, "yes, unlock it", robin)
+    assert unlocked == []

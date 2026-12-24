@@ -317,6 +317,7 @@ async def test_a_suggestion_another_agent_saved_is_picked_up_and_the_phones_hear
         pushes.append(call.data)
 
     hass.services.async_register("notify", "mobile_app_pixel", phone)
+    console.nudges.set_quiet("00:00", "00:00")  # none: or this test fails at night, when pushes are held
     assert await console.suggestions._poll() == 0  # noqa: SLF001
     fake.handle({"op": "suggest", "config": CONFIG}, None)
     assert await console.suggestions._poll() == 1  # noqa: SLF001

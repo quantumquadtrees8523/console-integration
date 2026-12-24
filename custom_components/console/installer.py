@@ -312,11 +312,19 @@ class Installer:
     def cancel(self, setup_id: str) -> None:
         if setup := self.setups.pop(setup_id, None):
             going, setup.status, setup.over = setup.status in ("working", "yours"), "stopped", True
+            setup.result = setup.result or {"why": wording.SETUP_LEFT}
             if going:
                 self._leave(setup)
             self._listeners.pop(setup_id, None)
             if event := self._waiting.pop(setup_id, None):
                 event.set()
+            self.data.tasks.changed()
+
+    @callback
+    def cancel_since(self, user_id: str | None, since: float) -> None:
+        """Stop in a chat also stops what that chat had just begun to set up. One that waits for its person stays."""
+        for setup in [s for s in self.setups.values() if s.user_id == user_id and s.status == "working" and s.touched >= since]:
+            self.cancel(setup.id)
 
     @callback
     def _leave(self, setup: Setup) -> None:
@@ -372,6 +380,7 @@ class Installer:
 
     @callback
     def changed(self, setup: Setup) -> None:
+        self.data.tasks.changed()
         if event := self._waiting.get(setup.id):
             event.set()
         for listener in list(self._listeners.get(setup.id, ())):

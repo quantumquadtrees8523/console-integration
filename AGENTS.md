@@ -42,8 +42,44 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
 - **A request always ends** (`_enough` in `conversation.py`): one that goes in circles, takes too long or costs too
   much gets a last model call with no tools, to say what's done and what isn't. A tool that never comes back ends it
   too. Nobody waits on a spinner, and one request can't use up the month.
+- **A thing is found by its room and name, never by its entity id.** People move rooms and rename them, and the ids keep
+  the old words: on a real house three of five "off"s reached the wrong bedroom (2026-12-23). `devices_block` lists room and
+  name first and marks an id that names another room.
+- **Plain commands are read on the box** (`plain.py`), before Home Assistant's own agent and with no model: "dim the
+  hallway", "kitchen and hallway lights off", "make it 20 percent", "is the back door locked?". It is strict: a word it
+  doesn't understand means it doesn't take the sentence, because that word may be "don't" or "at 10". Add a phrasing to
+  `SHAPES` with a test for what it takes, and one for what it must leave. Changes go through Sunrise's `act`, so they
+  are read back and can be undone. Once something was tried, the answer is given there: never pass it on, or it may
+  be done twice.
+- **Doors ask first, everywhere** (`guarded` in `plain.py`, `moves_guarded` in `conversation.py`): Home Assistant's own
+  agent would open a garage door the moment it's told to, so those sentences never reach it.
+- **The house test** (`house_test/`) is about a hundred real requests judged by what changed. Run it (free, with
+  `--model none`) after changing how requests are understood. A run with real models costs money: ask the owner first.
+- **"I have some speakers"** (`guide.py`): somebody who wants to add something and doesn't know what it's called is
+  helped with no model: what already showed up on the network first, then one short question (the name on the
+  front), then on into the setup in the same chat. Only sentences that are about nothing else are taken. What can
+  be tapped under a reply (`choices`) is made by Console and sent beside the words; nothing in a reply's own words
+  can become a button.
+- **Everything can be stopped** (`stop.py`; owner, 2026-12-23: "all chats should be cancelable"): the Stop button,
+  "stop" typed or said, and Escape. The model's answer is cut off, no new tool starts, and a tool already running
+  gets a moment to answer. It stops everything running in that chat; when
+  several run, each also has its own Stop (`turn`). What an agent does outside a chat (a run, a fix from a notification, a
+  speaker's or Assist's request, a setup) is listed by `tasks.py` with a Stop in the chat card: anything new that uses
+  a model has one of the two. The reply then says what was already done. New waiting goes through `stop.race`.
+- **How it turned out is heard before the words** (owner, 2026-12-24: "success, failure, and input required get their own
+  different types of response"). `Trail.outcome` says `done`, `failed` or `asks` the moment it's known, and a call plays that
+  sound (`www/sounds`, made by `scripts/make_sounds.py`). Done needs no more from a model: the call says "Done" from a sound
+  it already has, and the screen says what changed. For the other two the model finds the words while the sound plays: a
+  question goes through `console_ask`, whose name is known before its words. A longer request ends at "Done" only when the
+  model marked its `act` as `finishes`: anything unsaid means another model call, so no half of a request is dropped.
+- **A chat can have several requests at once** (`overlap.py`, up to `MOST`): a new one never waits for the words of the last,
+  it gets what they are written from. Home Assistant keeps only the last log to finish, so each chat's requests are put
+  together there. What belongs to one running request is keyed by its context id, never by its chat.
+- **An administrator can pick the model and how much it thinks**, at the top of the chat (`preferences.PICKS`; owner,
+  2026-12-24), for their own chats and calls; the last pick stays. Open models only. A picked model never hands up for a
+  request being hard, only when it can't be reached. Everybody else, and everything outside the chat, uses the house's own.
 - **One yes, then it's done** (`extras.py`): what Home Assistant doesn't come with, Console can fetch from its
-  Marketplace and set up, for its own agent and for Claude (`console__connect` in `llm.py`). Nobody is sent to
+  Marketplace and set up, for its own agent and for any other (`console__connect` in `llm.py`). Nobody is sent to
   another page to do it. Four things hold: only add-ons many people use and somebody still looks after are offered,
   and none that lets people or programs in; the person is told what it can do in `wording.py`'s words, never a
   model's; the yes is read from the person's own next message (or their tap), never decided by a model, and is for
@@ -56,6 +92,9 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
 - **People who were invited just use the house** (owner, 2026-12-23: "the user should not be asked to download
   anything"). Nothing in the house asks anyone to connect Claude, get an app or finish a setup, and a screen
   someone can't use isn't shown to them (`dashboard.py`: Add is for admins).
+- **Open models only** (owner, 2026-12-23: "we also should not be using claude. we should be building entirely around
+  open models"). That goes for the voice too: Whisper hears, Kokoro speaks, and a language it can't speak is left to
+  the phone's own voice. No household text sends anyone to another company's assistant; a test checks it.
 - The two model families are DeepSeek and GLM (`const.py`, `FAMILIES`; the `settings` tool changes which is
   used). When one is out of reach before anything was done, the other's quick model takes the turn.
 - What the agent is doing during a turn (`trail.py`) goes to the cards showing that chat, and its steps are

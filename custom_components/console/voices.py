@@ -29,13 +29,13 @@ from . import wording
 
 LINES = len(wording.VOICE_LINES)
 ENOUGH_S = 1.5  # speech in a line, to learn from it
-ALIKE = 0.5  # how close each line has to be to the others: one person, heard well
+ALIKE = 0.45  # how close each line has to be to those before it: at this, about 1 person in 60 is asked to read one again
 # How close a recording has to be, 1 being the same. Measured on 193 people through one microphone across a room, with
 # music, television and other talk (VOiCES): strangers pass SURE about 3 times in 100, and it misses its owner about 1 in
 # 20 at two seconds. Shorter is harder, for anyone.
 SURE = 0.40  # the recording as a whole is the owner
 PART = 0.50  # a stretch of it is, though the whole isn't: they took turns with someone
-LEAVE = 0.30  # a stretch this far off is somebody else's, and isn't passed on
+LEAVE = 0.35  # a moment this far off is somebody else's, and isn't passed on
 NOT = 0.25  # further than this, it's someone else; between here and SURE, it can't tell
 STRETCH_S, STEP_S = 1.6, 0.4  # of speech
 FORGET_AFTER_S = 600  # lines read and not finished
@@ -92,18 +92,22 @@ def _whose(wav: bytes, print_: bytes) -> Heard:
     best = max((score for _, score in parts), default=whole)
     if whole < SURE and best < PART:
         return Heard(OTHER if whole < NOT else UNSURE)
-    if len(parts) < 2 or min(score for _, score in parts) >= LEAVE:
-        return Heard(YOU, wav)
-    # Every moment counts as the best stretch it's in, so nothing the owner said near the join is cut.
-    moments = np.full(int(voice.speech.sum()), -1.0)
+    # Each moment, by the stretches it's in: most by the one it's in the middle of.
+    frames = int(voice.speech.sum())
+    total, weight = np.zeros(frames), np.zeros(frames)
+    middle = 1 - np.abs(np.linspace(-1, 1, round(STRETCH_S * 100))) * 0.95
     for start, score in parts:
-        span = slice(round(start * 100), round((start + STRETCH_S) * 100))
-        moments[span] = np.maximum(moments[span], score)
-    moments[round((parts[-1][0] + STRETCH_S) * 100) :] = parts[-1][1]
-    theirs = np.zeros(len(voice.speech), bool)
-    theirs[voice.speech] = moments >= LEAVE
+        at = round(start * 100)
+        part = middle[: max(0, frames - at)]
+        total[at : at + len(part)] += part * score
+        weight[at : at + len(part)] += part
+    moments = np.where(weight > 0, total / np.maximum(weight, 1e-6), parts[-1][1] if parts else whole)
+    if moments.min() >= LEAVE or len(parts) < 2:
+        return Heard(YOU, wav)
+    owners = np.zeros(len(voice.speech), bool)
+    owners[voice.speech] = moments >= LEAVE
     spoken = np.maximum.accumulate(np.where(voice.speech, np.arange(len(voice.speech)), 0))  # a pause goes with what came before it
-    keep = np.repeat(theirs[spoken], model.HOP)[: len(sound)]
+    keep = np.repeat(owners[spoken], model.HOP)[: len(sound)]
     return Heard(YOU, model.wav(sound[: len(keep)][keep])) if keep.any() else Heard(UNSURE)
 
 

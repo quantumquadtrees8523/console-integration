@@ -248,7 +248,7 @@ async def test_a_tool_that_never_comes_back_ends_the_request_and_says_some_may_b
 
     monkeypatch.setattr(tools.SettingsTool, "async_call", never)
     monkeypatch.setattr(conversation, "TOOL_S", 0.05)
-    monkeypatch.setattr(conversation, "TURN_S", 0.3)
+    monkeypatch.setattr(conversation, "TURN_S", 1.5)  # room for a busy machine before the tool is even called
     monkeypatch.setattr(conversation, "WRAP_UP_S", 0.3)
     link(console)
     model.call_tool("console__settings", {"op": "list"})

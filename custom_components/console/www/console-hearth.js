@@ -147,6 +147,9 @@ const and = (names) => (names.length < 2 ? names.join("") : `${names.slice(0, -1
 const first = (name) => { const word = String(name || "").trim().split(/\s+/)[0]; return word ? word[0].toUpperCase() + word.slice(1) : ""; };
 export const hello = (hour) => (hour < 5 ? "Hello" : hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening");
 export const firstName = first;
+// A word that ends what Console is doing, typed or said while it works.
+export const halts = (text) => /^\W*(?:(?:no|ok|okay|hey|please|console)\W+)*(?:stop|cancel|never ?mind|forget it|enough|wait)(?:\W+(?:that|it|please|now|console))*\W*$/i.test(text || "")
+  || ["ఆపు", "ఆపండి", "रुको", "रुकिए", "para", "detente", "arrête", "stopp"].includes(String(text || "").toLowerCase().replace(/[\s.!?।]+/g, ""));
 // How the house is, in a line: who's home, how many lights are on, whether the doors are locked.
 export function houseLine(states, { people, lights, locks }) {
   const of = (list) => ids(list).map((id) => states[id]).filter(Boolean), parts = [];

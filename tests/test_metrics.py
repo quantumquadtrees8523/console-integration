@@ -56,14 +56,14 @@ def test_every_ai_feature_is_registered():
 async def test_every_tool_console_gives_an_agent_is_registered(hass, console):
     ctx = llm.LLMContext(platform="test", context=Context(), language="en", assistant="conversation", device_id=None)
     own = [tool.name for tool in (await tools.ConsoleAPI(hass).async_get_api_instance(ctx)).tools]
-    own += [conversation.ESCALATE, conversation.HANDOFF]
-    assert own and not [name for name in own if name not in metrics.IDS["tools"]]
+    own += [conversation.ESCALATE, conversation.CANNOT]
+    assert own and not [name for name in own if metrics.COUNTED_AS.get(name, name) not in metrics.IDS["tools"]]
 
 
 def test_every_tool_console_labels_is_registered():
     """A tool that topics.py or router.py knows by name is one Console expects to see: it must be countable."""
     named = {*topics._PLAIN_TOOLS, *topics._OP_AREA, *router._TOOL_CATEGORY}  # noqa: SLF001
-    assert not sorted(name for name in named if name not in metrics.IDS["tools"])
+    assert not sorted(name for name in named if metrics.COUNTED_AS.get(name, name) not in metrics.IDS["tools"])
 
 
 def _sunrise() -> Path:
@@ -165,7 +165,7 @@ async def test_each_tool_an_agent_calls_is_counted_by_name_and_how_it_went(hass,
     model.call_tool("console__about", {})
     model.say("You're on the Free plan. [[status]]")
     await ask(hass, "what plan is this house on and what does it include")
-    model.call_tool("console_handoff", {"asked": "x", "why": "y", "next": "z"})
+    model.call_tool("console_cannot", {"asked": "x", "why": "y", "next": "z"})
     await ask(hass, "please log in to my router and change the wifi password")
     day = today(console)
     assert day["tools"] == {"assist_intent": {"ok": 1}, "about": {"ok": 1}, "console_handoff": {"ok": 1}}
@@ -305,7 +305,7 @@ def test_the_story_says_what_was_leaned_on_never_touched_and_failed():
         "Tools used most: switching things (7), music (5). "
         "Screens opened: the chat card (5). "
         "Suggestions were tapped 4 times and 1 became quick actions. "
-        "Never used in this window: the stronger model, suggestions and quick actions, Claude and other agents through the connector. "
+        "Never used in this window: the stronger model, suggestions and quick actions, other agents through the connector. "
         "1 of 3 tools were never used. 1 of 1 skills were never used. "
         "Failed or not confirmed more than once: the cloud agent (3 of 12), music (3 of 5), Console's cloud agent (3 of 12)."
     )

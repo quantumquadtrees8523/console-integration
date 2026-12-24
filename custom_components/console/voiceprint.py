@@ -19,6 +19,7 @@ RATE = 16000
 HOP, WINDOW, FFT, BANDS = 160, 400, 512, 80  # 10 ms steps, 25 ms windows: what the network learned from
 WEIGHTS = Path(__file__).with_name("voiceprint.npz")
 BELOW_LOUDEST = 35.0  # dB. A frame this much quieter than the recording's loud ones is a pause, and says nothing of who
+SILENCE = 55.0  # dB, the same scale: only the last bits of the recording move
 BLOCKS = ((12, 1), (24, 2), (16, 2))  # layers in each block, and how far apart the frames they compare are
 FEWEST = 20  # frames of speech, 0.2 s
 
@@ -139,7 +140,7 @@ class Voice:
         frames = np.concatenate([frames[:, :1] * 0.03, frames[:, 1:] - 0.97 * frames[:, :-1]], 1) * window
         power = np.abs(np.fft.rfft(frames, FFT, axis=1)).astype(np.float32) ** 2
         level = 10 * np.log10(power.sum(1) + 1)
-        self.speech = level > np.percentile(level, 95) - BELOW_LOUDEST
+        self.speech = level > max(np.percentile(level, 95) - BELOW_LOUDEST, SILENCE)
         self.seconds = float(self.speech.sum()) * HOP / RATE
         self._seen = None
         if self.speech.sum() >= FEWEST:

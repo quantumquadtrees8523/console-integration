@@ -9,6 +9,18 @@ of the repos: `console-integration`, `sunrise`, `console-relay` and `housekeeper
 home, cheaply enough to leave on. The picture in our heads is Tony Stark talking to Jarvis. Nobody in that
 scene opens a settings page.
 
+**What it runs on.** Open models, and nothing else (owner, 2026-12-23: "we should be building entirely around open
+models like deepseek and glm"). No part of the product needs Claude, or sends anyone to another company's
+assistant. It should still feel "like Claude for running a house": that is the bar for how capable it is.
+
+**Three levels, cheapest first** (owner, same day: "the most efficient agent harness possible"):
+
+1. **No AI.** A plain command, a known question or a guided step is understood and answered at home. Widen this first.
+2. **One quick agent**, on a small open model, with only the tools the request needs.
+3. **The long-job agent**, only for work with many steps: building routines, finding a fault, cleaning up.
+
+A request starts at the lowest level that can do it well. Never spend a stronger model to hide a weaker design.
+
 ## Two teachers
 
 **Four Seasons, for how we treat people.** Its founder built the company on the Golden Rule: treat others as
@@ -35,8 +47,9 @@ purpose, agency, responsibility, familiarity, flexibility, simplicity, craft and
 
 7. **Every element earns its place.** Before adding a control, try to remove one. One screen, one main thing
    to do, and it is obvious which.
-8. **People stay in charge.** Everything can be undone, interrupted or ignored. Say what is happening while
-   it happens. Never trap anyone in a flow.
+8. **People stay in charge.** Everything can be undone, interrupted or ignored. Every chat, call and job has a
+   Stop that works at once, by tap, by typing and by voice, and says what was already done. Say what is
+   happening while it happens. Never trap anyone in a flow.
 9. **Safe and private by design, and said out loud.** Collect only what the feature needs, keep it on the
    box, and be clear about anything that leaves.
 10. **Work the way people already expect.** Borrow the patterns of the apps they use daily. Same thing, same
@@ -59,15 +72,18 @@ should be the main interface", "extremely basic"). So:
   looking and quick taps. They sit one step behind the chat and never compete with it.
 - **A new feature starts as something you can say.** It gets a screen only if seeing it is better than
   hearing it. It gets a setting only if asking for it isn't enough.
-- **Console can change itself when asked**, as Claude can: how hard it thinks, when it stays quiet, what it
+- **Nobody has to install anything.** A browser and a sign-in are enough, at home and away. An app is an extra, for
+  what a browser can't do.
+- **Console can change itself when asked**: how hard it thinks, when it stays quiet, what it
   is connected to. The answer to "how do I change that?" is "just tell me".
 
 ## What it must feel like
 
 | Moment | The bar |
 | --- | --- |
-| A plain command | Done at home, no internet, before you've turned your head |
-| Anything slower | Something visibly happens at once, and says what it is doing |
+| A plain command | Done at home, no internet, before you've turned your head: under half a second typed, under a second after you stop speaking |
+| Anything slower | Something visibly happens within half a second, and says what it is doing. The answer starts within two seconds |
+| Talking | The spoken reply starts within a second and a half. Never slower than Alexa, Siri or Google (owner: "latency latency latency") |
 | Any reply | One or two sentences, in everyday words. No entity ids, tool names or jargon |
 | "Done" | Only after the device itself confirmed it |
 | Setting something up | One link or one tap at a time, and Console says when it worked |
@@ -89,7 +105,9 @@ Answer all of these in the pull request. "No" means it isn't finished.
 3. Can it be done by voice alone, and by tapping alone?
 4. What does the person see in the first half second? With no internet? When it fails?
 5. How do they undo it, and does Console offer to?
-6. Did every step that a person still does really need a person?
-7. Is each claim it makes ("done", "connected", "locked") checked against the real thing?
-8. Does a test prove the behaviour, and did I look at it myself on a phone-sized and a laptop-sized screen?
-9. Would I be proud to hand this to a guest?
+6. Can they stop it halfway, and is what they're told then true?
+7. Did every step that a person still does really need a person?
+8. Is each claim it makes ("done", "connected", "locked") checked against the real thing?
+9. Does a test prove the behaviour, and did I look at it myself on a phone-sized and a laptop-sized screen?
+10. Did I measure how long it takes, on the box and not on my computer?
+11. Would I be proud to hand this to a guest?

@@ -115,7 +115,7 @@ async def test_the_chat_plays_a_song_by_name_in_one_tool_call(hass, console, mod
     reply = await ask(hass, "play redrum by 21 savage on the kitchen speaker at 60 percent")
     assert reply == "Playing redrum by 21 Savage in the Kitchen at 60%."
     offered = {tool["function"]["name"]: tool["function"] for tool in model.calls[0]["tools"]}
-    assert "console__music" in offered and "console__more_tools" in offered and "console_handoff" in offered
+    assert "console__music" in offered and "console__more_tools" in offered and "console_cannot" in offered
     assert "`music` runs anything about music" in model.calls[0]["messages"][0]["content"]
     result = json.loads(model.calls[1]["messages"][-1]["content"])["data"]
     assert result["result"] == "CHECKED" and result["title"] == "redrum"
@@ -130,7 +130,7 @@ async def test_about_gives_console_its_own_facts(hass, console):
     facts = await about.facts(hass)
     assert facts["plan"]["credits_a_month"] == 100 and facts["plan"]["credits_used"] == 12
     assert facts["off_switches"]["Cloud access"]["on"] is True and facts["versions"]["console"]
-    assert any("music" in line for line in facts["this_chat_can"]) and "console_handoff" in facts["when_it_cannot"]
+    assert any("music" in line for line in facts["this_chat_can"]) and "console_cannot" in facts["when_it_cannot"]
     assert "$" not in json.dumps(facts["plan"]["credits_a_month"])
 
 
