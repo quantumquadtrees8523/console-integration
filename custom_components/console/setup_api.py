@@ -32,7 +32,10 @@ def async_setup(hass: HomeAssistant) -> None:
 @websocket_api.websocket_command({vol.Required("type"): "console/catalog"})
 @websocket_api.async_response
 async def ws_catalog(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
-    connection.send_result(msg["id"], await catalog.listing(hass) | {"is_admin": connection.user.is_admin})
+    listing = await catalog.listing(hass)
+    if not connection.user.is_admin:  # what's on the network is for whoever manages the house, as in Home Assistant itself
+        listing["found"] = []
+    connection.send_result(msg["id"], listing | {"is_admin": connection.user.is_admin})
 
 
 @websocket_api.websocket_command({vol.Required("type"): "console/setup/follow", vol.Exclusive("setup_id", "which"): str, vol.Exclusive("what", "which"): str})

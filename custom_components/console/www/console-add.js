@@ -125,7 +125,15 @@ class ConsoleAddCard extends HTMLElement {
     if (first && this.isConnected) this._load();
   }
   connectedCallback() { if (this._hass) this._load(); }
-  disconnectedCallback() { this._drop(); if (this._dialog.open) this._dialog.close(); }
+  disconnectedCallback() { this._listen(false); this._drop(); if (this._dialog.open) this._dialog.close(); }
+  // While a sheet is open, know when the connection to the house comes back.
+  _listen(on) {
+    if (!this._hass) return;
+    const line = this._hass.connection;
+    this._back = this._back || (() => this._again());
+    line.removeEventListener("ready", this._back);
+    if (on) line.addEventListener("ready", this._back);
+  }
 
   async _load() {
     if (this._loading) return;
@@ -206,7 +214,7 @@ class ConsoleAddCard extends HTMLElement {
     this._row = row;
     this._sheet.style.setProperty("--tint", colour || "var(--h-ember)");
     this._sheet.innerHTML = html;
-    if (!this._dialog.open) this._dialog.showModal();
+    if (!this._dialog.open) { this._dialog.showModal(); this._listen(true); }
     this._dialog.scrollTop = 0;
   }
   _head(row, lead) { return `${this._logo(row.domain, row.name)}<h2 id="what">${esc(row.name)}</h2>${lead ? `<p class="lead">${esc(lead)}</p>` : ""}`; }
@@ -232,6 +240,7 @@ class ConsoleAddCard extends HTMLElement {
         any = any || Boolean(setup); told();
       };
       const at = waiting ? { setup_id: (await this._post("", { language: this._hass.language, ...ask })).id } : { what: ask.what };
+      mine.show = (setup) => { if (this._run === mine && setup) this._show(setup, row); };
       if (this._run !== mine) { this._hass.callWS({ type: "console/setup/stop", setup_id: at.setup_id }).catch(() => {}); return false; }
       const stop = await this._hass.connection.subscribeMessage(show, { type: "console/setup/follow", ...at }, { resubscribe: false });
       if (this._run !== mine) { stop().catch(() => {}); return any; }
@@ -267,7 +276,7 @@ class ConsoleAddCard extends HTMLElement {
     const last = working ? setup.log.length - 1 : setup.log.length;
     for (let i = did.children.length; i < Math.max(last, 0); i += 1) did.insertAdjacentHTML("beforeend", `<li>${icon("check")}<span>${esc(setup.log[i].text)}</span></li>`);
     if (working && setup.log.length) did.insertAdjacentHTML("beforeend", `<li class="busy"><span class="spin"></span><span>${esc(setup.log[last].text)}</span></li>`);
-    const key = JSON.stringify(setup.ask);
+    const key = `${setup.turn} ${JSON.stringify(setup.ask)}`; // the same question asked again is a new one: its buttons work again
     if (this._drawn.ask !== key) { this._drawn.ask = key; need.innerHTML = setup.ask ? this._need(setup.ask) : ""; this._ready(need); }
   }
 
@@ -312,10 +321,11 @@ class ConsoleAddCard extends HTMLElement {
   }
 
   async _answer(values) {
-    const setup = this._setup, need = this._sheet.querySelector(".need");
+    const setup = this._setup, run = this._run, need = this._sheet.querySelector(".need");
     for (const button of need.querySelectorAll("button")) button.disabled = true;
     try {
-      await this._post(`/${setup.id}`, values);
+      const now = await this._post(`/${setup.id}`, values);
+      if (run && run.show && this._setup === setup) run.show(now); // in case the live line dropped meanwhile
     } catch (error) {
       for (const button of need.querySelectorAll("button")) button.disabled = false;
       const say = need.querySelector(".bad") || need.querySelector(".turn").appendChild(Object.assign(document.createElement("p"), { className: "bad" }));
@@ -355,6 +365,19 @@ class ConsoleAddCard extends HTMLElement {
     this._start({ what: row.with ? row.name : row.domain }, row);
   }
 
+  // A phone that slept or changed networks lost its live line: pick the setup up where it is now.
+  async _again() {
+    const setup = this._setup, run = this._run;
+    if (!setup || !run || !run.show || !(setup.status === "working" || setup.status === "yours")) return;
+    try {
+      const stop = await this._hass.connection.subscribeMessage((now) => {
+        if (now) run.show(now);
+        else if (this._run === run) this._stopped({ result: { why: "That setup is over. Look in your house for it, or start it again." } }, this._row);
+      }, { type: "console/setup/follow", setup_id: setup.id }, { resubscribe: false });
+      if (this._run === run) this._unfollow = stop; else stop().catch(() => {});
+    } catch (error) { /* the next reconnect tries again */ }
+  }
+
   _drop() { this._run = null; if (this._unfollow) { this._unfollow().catch(() => {}); this._unfollow = null; } }
 
   // Closing the sheet stops a setup that's still going: nobody comes back to half a setup they waved away.
@@ -363,6 +386,7 @@ class ConsoleAddCard extends HTMLElement {
     this._drop();
     if (setup && (setup.status === "working" || setup.status === "yours")) this._hass.callWS({ type: "console/setup/stop", setup_id: setup.id }).catch(() => {});
     this._setup = null;
+    this._listen(false);
     if (this._dialog.open) this._dialog.close();
     this._sheet.innerHTML = "";
     if (this._changed || setup) { this._changed = false; this._load(); }

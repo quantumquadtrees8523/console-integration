@@ -182,3 +182,25 @@ async def test_a_house_runs_on_deepseek_or_glm_and_falls_back_on_the_other(hass,
     model.say("Another one. [[customization]]")
     assert await ask(hass, "what else should I automate in this house") == "Another one."
     assert [c["model"] for c in model.calls] == [GLM_FLASH, GLM_PRO, MODEL_FLASH]
+
+
+async def test_what_one_model_already_did_the_next_does_not_do_again(hass, console, model, lights_off):
+    """The light is off when both of the house's own models fail: the spare one finishes the reply, told what's done."""
+    link(console)
+    model.call_tool("assist__intent__HassTurnOff", {"name": "Kitchen light"})
+    model.fail(openrouter.ModelError("http 502"))
+    model.fail(openrouter.ModelError("http 502"))
+    model.say("The kitchen light is off. [[control]]")
+    said = await ask(hass, "please could you make the kitchen dark for me when you get a chance and explain why")
+    assert len(lights_off) == 1 and "off" in said
+    assert len(model.calls) == 4 and len({call["model"] for call in model.calls}) == 3
+    for call in model.calls[2:]:  # both of the others were shown what had been done
+        assert any(message["role"] == "tool" for message in call["messages"])
+
+
+async def test_a_model_that_fails_before_doing_anything_leaves_a_clean_start(hass, console, model):
+    link(console)
+    model.fail(openrouter.ModelError("http 502"))
+    model.say("Fine. [[other]]")
+    await ask(hass, "why does the house feel so cold in the mornings lately")
+    assert [message["role"] for message in model.calls[1]["messages"]] == [message["role"] for message in model.calls[0]["messages"]]

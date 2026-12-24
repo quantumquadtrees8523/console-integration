@@ -23,7 +23,7 @@ async def facts(hass: HomeAssistant) -> dict[str, Any]:
         "what_console_is": (
             "Console is the opinionated layer on Home Assistant and Sunrise: this chat's agent, the Home "
             "dashboard, Console settings in the sidebar (plan and usage, what the house knows about you, AI "
-            "features, general), and the "
+            "features, how the box is doing, general), and the "
             "link to Console's relay, which lets the household open the house away from home and connect Claude."
         ),
         "versions": {"console": VERSION, "sunrise": str(sunrise.version) if sunrise and sunrise.version else None, "home_assistant": HA_VERSION},
@@ -57,6 +57,7 @@ async def facts(hass: HomeAssistant) -> dict[str, Any]:
         ),
         "support_mode": {"on": data.support.on(), "until": data.data["support"].get("until")},
         "relay_site": data.data.get("site"),
+        "this_box": await data.box.facts(),
         "how_a_request_is_answered": [
             "1. Home Assistant's own agent, at home: built-in sentences and sentences this house learned.",
             f"2. {quick} with thinking off, for a plain command.",

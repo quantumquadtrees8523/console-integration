@@ -319,6 +319,10 @@ SETUP_OVER = "That setup is over. Start it again."
 SETUP_DID_IT = "Done, go on"
 SETUP_GO_ON = "Go on"
 SETUP_WHICH = "Which one is it?"
+# Said over a choice that Console never makes for anyone, because one of the ways undoes something.
+SETUP_ASK_FIRST = {
+    "zha": "Setting it up from new gives the stick a fresh Zigbee network. If it already runs one, everything joined to it has to be paired again.",
+}
 SETUP_SIGN_IN = "Sign in on their page. I'll carry on by myself as soon as you're back."
 SETUP_TRY_AGAIN = "That didn't work. Try it once more."
 SETUP_CHECK_FIELD = "Check this one."
@@ -420,6 +424,10 @@ def setup_already(name: str) -> str:
 
 def setup_stopped(name: str, why: str) -> str:
     return f"{name} couldn't be added." + (f" It said: {why.rstrip('.')}." if why else "") + " Nothing was changed. You can try again any time."
+
+
+def setup_someone_elses(name: str) -> str:
+    return f"Someone else is setting up {name} right now. Let them finish, or ask them to stop."
 
 
 def setup_broke(name: str) -> str:
@@ -785,3 +793,35 @@ def nudge_prompt(name: str, kind: str, fix: bool) -> str:
         f"{what} Follow the {skill} skill (get_skill name={skill}). {do} Reply in plain words for a phone "
         f"notification, under 90 words: {say}."
     )
+
+
+# --- the box itself (box.py) ------------------------------------------------------------------------------
+
+BOX_FINE = "Your box is doing well."
+BOX_FLAGS = {
+    "disk": {"high": "Filling up", "full": "Almost full"},
+    "memory": {"high": "A little tight", "full": "Almost used up"},
+    "temperature": {"high": "Warm", "full": "Too hot"},
+    "processor": {"high": "Working hard"},
+}
+
+
+def box_backups(size: str) -> str:
+    return f"Old backups are a good place to start: they take up {size}."
+
+
+BOX_SAYS = {
+    "disk": {
+        "high": "The disk is filling up. There's time, but it's worth making some room.",
+        "full": "The disk is almost full. Home Assistant can stop saving history and backups, so make room soon.",
+    },
+    "memory": {
+        "high": "Memory is running a little tight. The house works; it may feel slower when a lot happens at once.",
+        "full": "Memory is almost used up. If the house feels slow, restarting Home Assistant usually frees some.",
+    },
+    "temperature": {
+        "high": "The box is running warm. Give it some air: nothing on top of it, and out of the sun.",
+        "full": "The box is too hot, and may slow itself down. Move it somewhere cooler with air around it.",
+    },
+    "processor": {"high": "The box has been working flat out for a quarter of an hour. That's unusual when nothing is being set up or backed up."},
+}

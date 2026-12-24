@@ -93,7 +93,7 @@ class AboutTool(llm.Tool):
     title = "About Console"
     description = (
         "Console's own facts, read live: versions, the plan and this month's credits, the two off switches, "
-        "support mode, the relay's address, which tools and music services this house has, and what this "
+        "support mode, the relay's address, how the box is doing (memory, disk, processor, temperature), which tools and music services this house has, and what this "
         "chat can't do and hands to Claude Code. Call it before answering anything about Console itself."
     )
     parameters = vol.Schema({})

@@ -1,13 +1,14 @@
 // Console settings, in Home Assistant's sidebar.
-// Four tabs: "Plan and usage", "What the house knows about you", "AI features" and "General".
+// Tabs: "Plan and usage", "What the house knows about you", "AI features", "This box" (administrators) and "General".
 const CATEGORY_NAMES = { control: "Controlling things", status: "Questions about the house", customization: "Customizing", setup: "Setting up", troubleshooting: "Fixing problems", other: "Other" };
 const ROUTE_NAMES = { local: "Answered at home (no cloud)", flash_fast: "Cloud agent, quick", flash: "Cloud agent", pro: "Cloud agent, stronger model", fallback: "Cloud agent unavailable", other_agent: "Another agent (Claude)" };
 const AGENT_NAMES = { console: "Console", other_agents: "Other agents (Claude)" };
 const STATE_NAMES = { ok: "Working", near_limit: "Working, allowance running low", over_limit: "Paused until next month", not_linked: "Not connected", cloud_off: "Off: cloud access is turned off (General → Cloud access)", ai_off: "Off: AI is turned off (General → AI in this house)" };
-const TABS = [["plan", "Plan and usage"], ["knows", "What the house knows about you"], ["features", "AI features"], ["settings", "General"]];
+const TABS = [["plan", "Plan and usage"], ["knows", "What the house knows about you"], ["features", "AI features"], ["box", "This box"], ["settings", "General"]];
 const TITLE = "Console settings";
 
 import { PAGE, PAGE_AFTER, follow } from "./console-hearth.js";
+import "./console-box.js";
 
 const STYLE = PAGE + `
   :host { display: block; background: var(--primary-background-color); min-height: 100vh; color: var(--primary-text-color); font-family: var(--paper-font-body1_-_font-family, Roboto, sans-serif); }
@@ -74,6 +75,8 @@ class ConsolePanel extends HTMLElement {
     const first = !this._hass;
     this._hass = hass;
     follow(this, hass);
+    const box = this.shadowRoot.querySelector("console-box");
+    if (box) box.hass = hass;
     const sensor = hass.states["sensor.console_cloud_agent"];
     const key = sensor ? sensor.state + sensor.attributes.percent_used + (sensor.attributes.support || "") + sensor.attributes.banner_kind : "";
     if (first || key !== this._key) { this._key = key; this._load(); }
@@ -355,16 +358,19 @@ class ConsolePanel extends HTMLElement {
     if (!s) return;
     const root = this.shadowRoot;
     if (s.error) { root.innerHTML = `<style>${STYLE}</style><header>${TITLE}</header><main><section><h2>Console didn't answer</h2><p class="soft">${esc(s.error)}</p></section></main>`; return; }
-    const body = this._tab === "plan" ? this._plan(s) : this._tab === "knows" ? this._knowsTab(s) : this._tab === "features" ? this._featuresTab(s) : this._settings(s);
+    const body = this._tab === "plan" ? this._plan(s) : this._tab === "knows" ? this._knowsTab(s) : this._tab === "features" ? this._featuresTab(s) : this._tab === "box" ? "<console-box></console-box>" : this._settings(s);
     root.innerHTML = `<style>${STYLE}</style>
       <header><span id="menu"></span><span>${TITLE}</span></header>
-      <nav>${TABS.map(([key, name]) => `<button data-tab="${key}" class="${key === this._tab ? "on" : ""}">${name}</button>`).join("")}</nav>
+      <nav>${TABS.filter(([key]) => key !== "box" || s.is_admin).map(([key, name]) => `<button data-tab="${key}" class="${key === this._tab ? "on" : ""}">${name}</button>`).join("")}</nav>
       <main>${s.support && s.support.on ? `<div class="note on">Support mode is on until ${dayTime(s.support.until)}. Console's operator can open this house.</div>` : ""}${body}
         <p class="soft" style="text-align:center">Console ${esc(s.version)}${s.sunrise ? " · with Sunrise" : " · Sunrise isn't installed"}</p>
       </main>`;
     const menu = document.createElement("ha-menu-button");   // opens the sidebar on phones and narrow windows
     menu.hass = this._hass; menu.narrow = this._narrow;
     root.getElementById("menu").appendChild(menu);
+    const box = root.querySelector("console-box"); if (box) box.hass = this._hass;
+    const nav = root.querySelector("nav"), on = nav.querySelector(".on"); // on a phone the tabs are wider than the screen
+    if (on) nav.scrollLeft = on.offsetLeft - (nav.clientWidth - on.offsetWidth) / 2;
     root.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => { this._tab = b.dataset.tab; this._said = ""; this._editing = null; this._code = null; this._load(); }));
     root.querySelectorAll("[data-do]").forEach((el) => el.addEventListener("click", (event) => { event.preventDefault(); this._do(el.dataset.do, el.dataset); }));
   }

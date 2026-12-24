@@ -39,6 +39,9 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   password, key, code or account. What a person types goes to Home Assistant's own setup and nowhere else.
   A setup can be taken out again from the same sheet. Admins only, over HTTP because some makers send the
   person back to the address they came from.
+- **This box** (`box.py`, `www/console-box.js`): memory, disk, processor and temperature, for administrators to
+  look at and never to change. Read when someone looks; the last day's readings stay in memory, never on the
+  disk and never sent anywhere. The chat can answer the same through `about`.
 - **People who were invited just use the house** (owner, 2026-12-23: "the user should not be asked to download
   anything"). Nothing in the house asks anyone to connect Claude, get an app or finish a setup, and a screen
   someone can't use isn't shown to them (`dashboard.py`: Add is for admins).

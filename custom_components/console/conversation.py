@@ -371,26 +371,22 @@ class ConsoleAgent(conversation.ConversationEntity):
             except (openrouter.ModelError, Escalate) as why:
                 if not stronger:  # the stronger model is switched off under AI features: this is where it ends
                     raise openrouter.ModelError(f"no stronger model to hand to ({why})") from why
-                # Flash failed or handed it up: start the turn again on Pro.
+                # Flash failed or handed it up: Pro takes the turn, from where it got to if it already did something.
                 _LOGGER.info("Console: Flash gave the turn to Pro (%s)", type(why).__name__)
-                del chat_log.content[keep:]
-                turn.route, turn.calls, turn.label, turn.links = ROUTE_PRO, [], None, {}
-                trail.reset()
+                self._start_over(chat_log, keep, turn, trail)
+                turn.route = ROUTE_PRO
                 trail.step(
                     "Handed to the stronger model",
                     f"{second}: the first model asked for help with this one."
                     if isinstance(why, Escalate)
-                    else f"{second}: the first model failed, so this one starts the request again.",
+                    else f"{second}: the first model failed, so this one takes over.",
                 )
                 try:
                     await self._run(chat_log, inference, strong, EFFORT_FULL, turn, trail, escalate=False)
                 except openrouter.ModelError:
-                    if turn.calls:  # it already did something in the house: starting over could do it twice
-                        raise
                     # Neither of this house's own models could be reached: the other family's quick one has a go.
                     spare = preferences.spare(self.data)
-                    del chat_log.content[keep:]
-                    trail.reset()
+                    self._start_over(chat_log, keep, turn, trail)
                     trail.step("Handed to the spare model", f"{MODEL_NAMES[spare]}: this house's own models didn't answer.")
                     await self._run(chat_log, inference, spare, EFFORT_FULL, turn, trail, escalate=False)
         except HandedOff as handed:
@@ -432,6 +428,17 @@ class ConsoleAgent(conversation.ConversationEntity):
             turn.route, category, turn.model_calls, turn.cost_usd, (time.monotonic() - started) * 1000,
         )  # fmt: skip
         return conversation.async_get_result_from_chat_log(user_input, chat_log)
+
+    @staticmethod
+    def _start_over(chat_log: conversation.ChatLog, keep: int, turn: Turn, trail: Trail) -> None:
+        """Before another model takes a turn: a clean start, or, when tools have already run, what they did stays in
+        front of it. Without that it would do the same again: a toggle back, an announcement twice."""
+        turn.label = None
+        if any(isinstance(content, conversation.ToolResultContent) for content in chat_log.content[keep:]):
+            return
+        del chat_log.content[keep:]
+        turn.calls, turn.links = [], {}
+        trail.reset()
 
     def _earlier(self, chat_log: conversation.ChatLog) -> None:
         """A chat picked up where Home Assistant no longer remembers it (a restart, or a long pause):

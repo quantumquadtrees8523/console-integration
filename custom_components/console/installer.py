@@ -5,11 +5,14 @@ human when it cannot do anything").
 Home Assistant describes every setup as a run of pages: a form, a choice, a sign-in, a wait. For each page
 Console asks who can answer it:
 
-- **Console, with no AI:** a page with nothing to fill in, a field with one possible answer or its own default,
-  where the house is, its country, language and time zone.
+- **Console, with no AI:** a page that only asks whether to set this up, a field with one possible answer or its
+  own default, where the house is, its country, language and time zone.
 - **Console, with a model:** a plain choice left over (which region, which kind of device). It is shown the
   page's own words and a few facts about the house, never where the house is, and may say "I can't know".
-- **The person:** a sign-in, a password, a code, an account, a button on a device, and anything Console can't know.
+- **The person:** a sign-in, a password, a code, an account, a button on a device, anything Console can't know, and
+  **every page that would do something they didn't ask for** (erase, replace, switch off, accept terms). A page is
+  pressed for them only when it says nothing more than "shall I set this up?" (`_only_asks`): the rule names what
+  is safe, so a page nobody has seen yet goes to the person.
 
 What a person types goes from their screen straight into Home Assistant's own setup. It is never given to a
 model, never logged and never kept by Console (`test_what_a_person_types_reaches_no_model_and_no_file`).
@@ -23,6 +26,7 @@ import asyncio
 from collections.abc import Callable
 import contextlib
 from dataclasses import dataclass, field
+from datetime import timedelta
 import json
 import logging
 import re
@@ -37,6 +41,7 @@ from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.data_entry_flow import EVENT_DATA_ENTRY_FLOW_PROGRESSED, FlowResultType, InvalidData, UnknownFlow
 from homeassistant.helpers import area_registry as ar, config_validation as cv, device_registry as dr, entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.translation import async_get_translations
 
 from . import connect, features, openrouter, preferences, wording
@@ -45,12 +50,24 @@ from .const import EFFORT_FULL, PATH_SETUP
 _LOGGER = logging.getLogger(__name__)
 
 KEEP_S = 30 * 60  # how long a setup waits for its person before it's put away
-PAGES = 25  # more than any real setup has: a flow that goes round in circles stops here
+PAGES = 25  # more than any real setup has between two answers from its person: one that goes round in circles stops here
+TIDY = timedelta(minutes=5)
 SETTLE_S = 12  # how long a new integration gets to bring its things in before Console says what arrived
 
-SECRET = re.compile(r"pass|pin\b|^pin|code|token|key|secret|auth|2fa|otp|credential", re.IGNORECASE)
+SECRET = re.compile(r"pass|pin\b|^pin|code|token|key|secret|auth|2fa|otp|credential|psk|npsso|pswd|pwd|cert", re.IGNORECASE)
 # Someone's own account or address: only they know it, and a model must never guess one.
-THEIRS = re.compile(r"user(name)?$|e-?mail|account|login|phone|host|\bip|address|url|serial|^id$|device_id", re.IGNORECASE)
+THEIRS = re.compile(
+    r"user(name)?$|e-?mail|account|login|phone|host|\bip|address|url|serial|(^|_| )ids?$|device_id|unique_id|mfa|contact|trusted|giid|agreement|"
+    r"installation|\bvin\b|\bmac\b|vehicle|person|tracked|location|path|file|folder|sender|recipient", re.IGNORECASE,
+)
+# A choice whose words this house or its account wrote (a street, a phone number, a device's name) is the person's.
+# These are the maker's own lists, whatever they hold: which region, which kind.
+GENERAL = re.compile(r"region|country|language|server|type|model|version|generation|brand|protocol|mode|unit|currency|province|area$", re.IGNORECASE)
+# What nobody may decide for a person: a page or a choice that says any of this is theirs, always.
+RISKY = re.compile(
+    r"eras|overw?rit|delet|remov|reset|replac|migrat|disabl|turn(ed)? off|unlock|format|wip(e|ing)|lost|cannot be undone|form_|new network|"
+    r"\bterms\b|accept|agree|licen[cs]e|purchase|\bpay|subscri|charge|warning|not recommended|save (them|it|this)", re.IGNORECASE,
+)
 # A page with nothing to fill in that still needs hands: "press the button on the bridge", "enter this PIN on the TV".
 HANDS = re.compile(
     r"\b(press|push|hold|tap|scan|unplug|plug in|turn on|switch on|authori[sz]e|visit|browse to|log ?in|sign ?in|go to|open the|"
@@ -62,6 +79,16 @@ WHERE = re.compile(r"^(host|hostname|ip|ip_address|address|url|device_input)$", 
 ONLINE = re.compile(r"user|e-?mail|login|phone", re.IGNORECASE)
 NONE_FOUND = ("no_devices_found", "no_discovered_devices", "discovery_timeout", "no_devices", "no_unpaired_devices", "no_bridges", "discover_timeout")
 ASKS = re.compile(r"^\s*(do|would) you (want|like) to (set ?up|add|start|configure)\b[^?]*\?", re.IGNORECASE)
+# Every way Home Assistant's own pages say "shall I set this up?", a sentence at a time (read from all 464 of its
+# pages with nothing to fill in, 2026-12-23). A page made of these and nothing else is pressed for the person.
+ONLY_ASKS = re.compile(
+    r"^((do|would) you (want|like) to (set ?up|add|start (the )?set ?up|configure|enable|continue)\b[^,;]*|are you sure you want to set ?up\b.*|"
+    r"(set ?up|add) [^,;]*\?|(set ?up|add) .* integration|(please )?confirm (adding|setting up|the configuration of)\b.*|"
+    r"you are about to add\b.* to home assistant|home assistant has found an? .* on your network|"
+    r"an? .* (was|has been) (found|discovered|detected)\b.*|(press|select) submit to (continue|begin|start) (setting up|set ?up)\b.*|"
+    r"(controller uid|controller ip|host|model|firmware|device id|serial number): \S+( \S+: \S+)*)$", re.IGNORECASE,
+)
+HIDDEN = re.compile("pass|secret|token|key|psk|npsso|pswd|pwd", re.IGNORECASE)  # typed as dots, not letters
 PLAIN_KINDS = {"string": "text", "integer": "number", "float": "number", "number": "number", "boolean": "boolean", "select": "select", "multi_select": "many"}
 
 
@@ -87,10 +114,15 @@ class Setup:
     schema: Any = None
     mine: bool = False  # whether the last answer was Console's own
     filled: dict[str, Any] = field(default_factory=dict)
+    found: bool = False  # Home Assistant had found it already: its own setup of it, not one Console began
+    given: bool = False  # the person has answered a page: what the next ones say can be about them
+    over: bool = False  # stopped while a page was still on its way
+    pages: int = 0  # answered by Console since its person last did
+    turn: int = 0  # how often it has been handed over
 
     def view(self) -> dict[str, Any]:
         return {"id": self.id, "domain": self.domain, "name": self.name, "status": self.status, "log": self.log,
-                "ask": self.ask, "result": self.result}
+                "ask": self.ask, "turn": self.turn, "result": self.result}
 
 
 def fields_of(schema: Any) -> list[dict[str, Any]]:
@@ -141,8 +173,17 @@ def _given(row: dict[str, Any]) -> Any:
     return (row.get("description") or {}).get("suggested_value") if isinstance(row.get("description"), dict) else None
 
 
-def is_secret(row: dict[str, Any]) -> bool:
-    return _kind(row) == "password" or bool(SECRET.search(str(row.get("name"))))
+def is_secret(row: dict[str, Any], label: str = "") -> bool:
+    """Something typed that nobody else may see. A tick box or a list never is one."""
+    kind = _kind(row)
+    return kind == "password" or (kind not in ("boolean", "select", "many", "section") and bool(SECRET.search(f"{row.get('name')} {label}")))
+
+
+def _only_asks(text: str) -> bool:
+    """Whether a page's words are nothing more than "shall I set this up?"."""
+    plain = re.sub(r"[*`_]{1,3}(?=\S)|(?<=\S)[*`]{1,3}|'$", "", text.strip())
+    said = [part.strip(" .'") for part in re.split(r"(?<=[?!])\s+|(?<=\w\w\.)\s+|(?<=\}\.)\s+|\n+", plain)]
+    return bool(plain) and not RISKY.search(plain) and all(ONLY_ASKS.match(part) for part in said if part)
 
 
 def _shown(text: str | None, placeholders: dict[str, Any] | None) -> str:
@@ -184,7 +225,9 @@ class Installer:
     @callback
     def start_listening(self) -> Callable[[], None]:
         """Home Assistant says when a sign-in finished elsewhere, or a device did what it was asked."""
-        return self.hass.bus.async_listen(EVENT_DATA_ENTRY_FLOW_PROGRESSED, self._moved_on)
+        stops = [self.hass.bus.async_listen(EVENT_DATA_ENTRY_FLOW_PROGRESSED, self._moved_on),
+                 async_track_time_interval(self.hass, self._put_away, TIDY, name="console setups")]
+        return lambda: [stop() for stop in stops] and None
 
     # --- what a screen can ask for ----------------------------------------------------------------------
 
@@ -200,6 +243,9 @@ class Installer:
         self.setups[setup.id] = setup
         if service is None or not service.config_flow:
             self._stop(setup, wording.connect_by_hand(name))
+            return setup
+        if flow_id and self._taken(flow_id, setup):  # what somebody typed there is theirs, and so is the rest of it
+            self._stop(setup, wording.setup_someone_elses(name))
             return setup
         if await connect.needs_key(self.hass, setup.domain):
             self._stop(setup, wording.connect_needs_key(name), link=f"https://www.home-assistant.io/integrations/{setup.domain}/",
@@ -221,7 +267,7 @@ class Installer:
         if setup.status != "yours" or not setup.ask:
             return setup
         kind, asked = setup.ask["kind"], setup.ask
-        setup.mine = False
+        setup.mine, setup.given, setup.pages = False, True, 0
         setup.ask, setup.status, setup.touched = None, "working", time.monotonic()
         if kind == "choose":
             picked = str(values.get("choice"))
@@ -240,12 +286,24 @@ class Installer:
 
     @callback
     def cancel(self, setup_id: str) -> None:
-        setup = self.setups.pop(setup_id, None)
-        if setup and setup.flow_id and setup.status in ("working", "yours"):
+        if setup := self.setups.pop(setup_id, None):
+            going, setup.status, setup.over = setup.status in ("working", "yours"), "stopped", True
+            if going:
+                self._leave(setup)
+            self._listeners.pop(setup_id, None)
+            if event := self._waiting.pop(setup_id, None):
+                event.set()
+
+    @callback
+    def _leave(self, setup: Setup) -> None:
+        """Leave Home Assistant's own setup window as it was: nothing half done stays open. Something it had found by
+        itself stays found, unless the person already typed into it."""
+        if setup.flow_id and not setup.entry_id and (setup.given or not setup.found):
             with contextlib.suppress(UnknownFlow):
                 self.hass.config_entries.flow.async_abort(setup.flow_id)
-        if setup:
-            setup.status = "stopped"
+
+    def _taken(self, flow_id: str, mine: Setup) -> bool:
+        return any(s is not mine and s.flow_id == flow_id and s.status in ("working", "yours") for s in self.setups.values())
 
     async def remove(self, setup_id: str) -> bool:
         """Undo a finished setup: take what it added out of Home Assistant again."""
@@ -300,17 +358,18 @@ class Installer:
 
     @callback
     def _stop(self, setup: Setup, why: str, link: str | None = None, label: str | None = None) -> None:
+        self._leave(setup)
         setup.status, setup.ask, setup.filled, setup.step, setup.schema = "stopped", None, {}, None, None
         setup.result = {"why": why} | ({"link": link, "label": label} if link else {})
         self.changed(setup)
 
     @callback
     def _needs(self, setup: Setup, ask: dict[str, Any]) -> None:
-        setup.status, setup.ask, setup.touched = "yours", ask, time.monotonic()
+        setup.status, setup.ask, setup.touched, setup.turn = "yours", ask, time.monotonic(), setup.turn + 1
         self.changed(setup)
 
     @callback
-    def _put_away(self) -> None:
+    def _put_away(self, _now: Any = None) -> None:
         for setup in [s for s in self.setups.values() if time.monotonic() - s.touched > KEEP_S]:
             self.cancel(setup.id)
 
@@ -320,6 +379,8 @@ class Installer:
             try:
                 await work
             except Exception as error:  # noqa: BLE001  (any integration's own code runs in here)
+                if setup.over:
+                    return
                 # The kind of failure only: its text can hold what the person typed.
                 _LOGGER.warning("Console: setting up %s stopped (%s)", setup.domain, type(error).__name__)
                 self._stop(setup, wording.setup_broke(setup.name))
@@ -330,15 +391,17 @@ class Installer:
     async def _open(self, setup: Setup, flow_id: str | None) -> None:
         """Start on what Home Assistant already found on the network when there is just one, else from its first page."""
         flows = self.hass.config_entries.flow
-        found = [f for f in flows.async_progress_by_handler(setup.domain) if f["context"].get("source") not in (SOURCE_USER, "reauth", "reconfigure")]
+        found = [f for f in flows.async_progress_by_handler(setup.domain)
+                 if f["context"].get("source") not in (SOURCE_USER, "reauth", "reconfigure") and not self._taken(f["flow_id"], setup)]
         if flow_id is None and len(found) == 1:
             flow_id = found[0]["flow_id"]
         if flow_id:
-            setup.flow_id = flow_id
+            setup.flow_id, setup.found = flow_id, True
             self._say(setup, wording.SETUP_FOUND)
             try:
                 result = await flows.async_configure(flow_id)
             except UnknownFlow:
+                setup.found = False
                 result = await flows.async_init(setup.domain, context={"source": SOURCE_USER})
         else:
             result = await flows.async_init(setup.domain, context={"source": SOURCE_USER})
@@ -375,8 +438,14 @@ class Installer:
 
     async def _read(self, setup: Setup, result: dict[str, Any]) -> None:
         """One page: answer it, or hand it over."""
-        for _ in range(PAGES):
+        while setup.pages < PAGES:
+            setup.pages += 1
             setup.flow_id = result.get("flow_id") or setup.flow_id
+            if setup.over:  # stopped while this page was on its way: nothing of it stays
+                if result["type"] is FlowResultType.CREATE_ENTRY:
+                    await self.hass.config_entries.async_remove(result["result"].entry_id)
+                self._leave(setup)
+                return
             setup.step, setup.schema = {k: v for k, v in result.items() if k != "data_schema"}, result.get("data_schema")
             kind = result["type"]
             if kind is FlowResultType.CREATE_ENTRY:
@@ -406,6 +475,9 @@ class Installer:
             else:
                 self._stop(setup, wording.setup_broke(setup.name))
                 return
+            if setup.over:  # stopped while Console was looking at the page: it isn't answered
+                self._leave(setup)
+                return
             setup.mine = True
             try:
                 result = await self.hass.config_entries.flow.async_configure(setup.flow_id, answer)
@@ -431,17 +503,19 @@ class Installer:
         english = await self._words(setup, "en")
         page = f"component.{setup.domain}.config.step.{step['step_id']}"
         text = english.get(f"{page}.description") or ""
+        title = english.get(f"{page}.title") or ""
         if not rows:
             rest = ASKS.sub("", text)
-            if errors or (HANDS.search(rest) and not ASKS.match(text)):
-                await self._ask_hands(setup, step, errors)
+            # The first page of what they just asked for, with nothing on it: they already said yes to that.
+            blank = not text and not title and step["step_id"] == SOURCE_USER and setup.pages == 1
+            popup = bool(ASKS.match(text)) and "popup on your" in rest and not RISKY.search(text)  # it asks on its own screen next
+            again, setup.tried = step["step_id"] in setup.tried, setup.tried | {step["step_id"]}
+            if errors or again or not (blank or popup or _only_asks(text or title)):
+                await self._ask_hands(setup, step, errors, did=bool(HANDS.search(rest)))
                 return None
-            if ASKS.match(text) and HANDS.search(rest) or "popup" in rest:
-                words = await self._words(setup, setup.language)
-                shown = _shown(ASKS.sub("", words.get(f"{page}.description") or text), step.get("description_placeholders"))
-                self._say(setup, shown or wording.SETUP_CONFIRMED)
-            else:
-                self._say(setup, wording.SETUP_CONFIRMED)
+            words = await self._words(setup, setup.language)
+            shown = _shown(ASKS.sub("", words.get(f"{page}.description") or text), step.get("description_placeholders")) if popup else ""
+            self._say(setup, shown or wording.SETUP_CONFIRMED)
             return {}
         if any(_kind(r) == "serial" for r in rows):
             if not (ports := await self._sticks()):
@@ -451,8 +525,11 @@ class Installer:
         known, left = self._without_ai(rows)
         again = step["step_id"] in setup.tried
         setup.tried.add(step["step_id"])
-        person = [r for r in left if is_secret(r) or THEIRS.search(str(r["name"])) or _kind(r) in ("window", "section")]
+        person = [r for r in left if not self._for_model(setup, english, step, r)]
         plain = [r for r in left if r not in person]
+        if RISKY.search(" ".join((text, title))):  # it does more than set something up: they see all of it first
+            await self._ask_page(setup, step, rows, known, errors)
+            return None
         if errors or again:  # Console's answer, or theirs, didn't work: the person sees the page and what it said
             await self._ask_page(setup, step, rows, known, errors)
             return None
@@ -467,6 +544,21 @@ class Installer:
             return None
         self._say(setup, wording.setup_filled([self._label(setup, english, step, r["name"]) for r in rows if r["name"] in known and r in plain]))
         return known
+
+    def _for_model(self, setup: Setup, english: dict[str, str], step: dict[str, Any], row: dict[str, Any]) -> bool:
+        """Whether a field may be put to a model: never a secret, an account or an address, never one only Home
+        Assistant can draw, and a list only when its maker wrote the words on it."""
+        label, name = self._label(setup, english, step, row["name"]), str(row["name"])
+        if _kind(row) in ("window", "section", "password") or SECRET.search(f"{name} {label}") or THEIRS.search(name) or THEIRS.search(label):
+            return False
+        if not (options := _options(row)):
+            return True
+        key = ((row.get("selector") or {}).get("select") or {}).get("translation_key")
+        if RISKY.search(" ".join(f"{value} {means}" for value, means in options)):
+            return False
+        if key and all(f"component.{setup.domain}.selector.{key}.options.{value}" in english for value, _ in options):
+            return True
+        return not setup.given and bool(GENERAL.search(name))
 
     async def _sticks(self) -> list[dict[str, str]]:
         """What's plugged into this box's USB ports, by name."""
@@ -494,7 +586,7 @@ class Installer:
                 known[name] = {"latitude": config.latitude, "longitude": config.longitude}
             elif name in house and house[name] not in (None, "") and (not options or str(house[name]) in dict(options)):
                 known[name] = house[name]
-            elif (given := _given(row)) is not None and not is_secret(row):
+            elif (given := _given(row)) is not None and not is_secret(row) and not (kind == "boolean" and given and RISKY.search(name)):
                 known[name] = given
             elif kind == "select" and options and (len(options) == 1 or (folded and row.get("required"))):  # as Home Assistant's own window does
                 known[name] = options[0][0]
@@ -529,6 +621,10 @@ class Installer:
         options = named(english)
         if len(options) == 1:
             return next(iter(options))
+        ask_first = wording.SETUP_ASK_FIRST.get(setup.domain)
+        theirs = ask_first or RISKY.search(" ".join([english.get(f"{page}.title", ""), english.get(f"{page}.description", ""), *options, *options.values()]))
+        if theirs:  # one of these ways undoes something: nobody picks it for them
+            setup.tried.add(step["step_id"])
         best = [o for o, means in options.items() if "recommended" in means.lower()]
         if len(best) == 1 and step["step_id"] not in setup.tried:  # its maker says which
             setup.tried.add(step["step_id"])
@@ -543,7 +639,7 @@ class Installer:
                 self._say(setup, wording.setup_chose(named(words)[choice]))
                 return choice
         self._needs(setup, {"kind": "choose", "title": _shown(words.get(f"{page}.title"), step.get("description_placeholders")) or wording.SETUP_WHICH,
-                            "text": _shown(words.get(f"{page}.description"), step.get("description_placeholders")),
+                            "text": "\n\n".join(part for part in (_shown(words.get(f"{page}.description"), step.get("description_placeholders")), ask_first) if part),
                             "options": [{"value": k, "label": v} for k, v in named(words).items()]})
         return None
 
@@ -573,38 +669,39 @@ class Installer:
     def _label(self, setup: Setup, words: dict[str, str], step: dict[str, Any], name: str) -> str:
         return words.get(f"component.{setup.domain}.config.step.{step.get('step_id')}.data.{name}") or str(name).replace("_", " ").capitalize()
 
-    async def _ask_hands(self, setup: Setup, step: dict[str, Any], errors: dict[str, str]) -> None:
+    async def _ask_hands(self, setup: Setup, step: dict[str, Any], errors: dict[str, str], did: bool = True) -> None:
+        """A page with nothing to fill in that's theirs: something to do with their hands, or to say yes to."""
         words = await self._words(setup, setup.language)
         page, blanks = f"component.{setup.domain}.config.step.{step['step_id']}", step.get("description_placeholders")
         text = words.get(f"{page}.description")
         self._needs(setup, {"kind": "do", "title": _shown(words.get(f"{page}.title"), blanks) or wording.SETUP_YOUR_TURN,
                             "text": _shown(text, blanks) or wording.SETUP_TRY_AGAIN, "links": _links(text, blanks),
-                            "error": self._error(setup, words, errors.get("base")), "label": wording.SETUP_DID_IT})
+                            "error": self._error(setup, words, errors.get("base")), "label": wording.SETUP_DID_IT if did else wording.SETUP_GO_ON})
 
     async def _ask_page(self, setup: Setup, step: dict[str, Any], rows: list[dict[str, Any]], known: dict[str, Any], errors: dict[str, str]) -> None:
         """Give the person the fields Console can't answer, in Console's look. What it knows stays filled in."""
         if any(r["name"] not in known and (_kind(r) == "section" or (_kind(r) == "window" and r.get("required"))) for r in rows):
-            with contextlib.suppress(UnknownFlow):
-                self.hass.config_entries.flow.async_abort(setup.flow_id)
             self._stop(setup, wording.setup_window(setup.name), link=connect.ADD + setup.domain, label=wording.connect_title(setup.name))
             return
-        words = await self._words(setup, setup.language)
+        words, english = await self._words(setup, setup.language), await self._words(setup, "en")
         page, blanks = f"component.{setup.domain}.config.step.{step.get('step_id')}", step.get("description_placeholders")
-        shown = []
+        shown, hidden = [], False
         for row in rows:
             if _kind(row) in ("window", "section", "location"):
                 continue
             name, kind = str(row["name"]), _kind(row)
+            secret = is_secret(row, self._label(setup, english, step, row["name"]))
             how = (row.get("selector") or {}).get("select") or {}
             names = f"component.{setup.domain}.selector.{how.get('translation_key')}.options."
             shown.append({
                 "name": name, "label": self._label(setup, words, step, name), "help": _shown(words.get(f"{page}.data_description.{name}"), blanks),
-                "kind": "password" if is_secret(row) and kind == "text" and re.search("pass|secret|token|key", name, re.IGNORECASE) else kind,
+                "kind": "password" if secret and kind == "text" and HIDDEN.search(f"{name} {self._label(setup, english, step, row['name'])}") else kind,
                 "required": bool(row.get("required")), "error": self._error(setup, words, errors.get(name)),
                 **({"options": [{"value": v, "label": words.get(names + v) or w} for v, w in _options(row)]} if _options(row) else {}),
                 # What Console or the page suggests, never something secret.
-                **({"value": value} if not is_secret(row) and (value := known.get(name, _given(row))) is not None else {}),
+                **({"value": value} if not secret and (value := known.get(name, _given(row))) is not None else {}),
             })
+            hidden = hidden or secret
         asked = {row["name"] for row in shown}
         setup.filled = {k: v for k, v in known.items() if k not in asked}
         text = words.get(f"{page}.description")
@@ -625,7 +722,7 @@ class Installer:
         if error and setup.mine:
             error = wording.setup_usual_failed(error)
         self._needs(setup, {"kind": "fields", "title": title or wording.setup_needs(setup.name), "text": says, "links": _links(text, blanks), "fields": shown,
-                            "secret": any(is_secret(r) for r in rows), "error": error, "again": lost, "label": wording.SETUP_GO_ON})
+                            "secret": hidden, "error": error, "again": lost, "label": wording.SETUP_GO_ON})
 
     @staticmethod
     def _error(setup: Setup, words: dict[str, str], code: str | None) -> str | None:

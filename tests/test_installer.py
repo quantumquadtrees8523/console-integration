@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 
@@ -107,6 +108,7 @@ class Pretend(config_entries.ConfigFlow):
 
 
 WORDS = {
+    "component.hue.config.step.confirm.description": "Do you want to set up {name}?",
     "component.hue.config.step.press.description": "Press the button on the bridge, then go on.",
     "component.hue.config.step.region.title": "Where is your account?",
     "component.hue.config.step.region.description": "The account of {owner} lives in one region.",
@@ -525,3 +527,202 @@ async def test_the_way_its_maker_recommends_is_taken_without_asking_anyone(hass,
 async def test_a_brand_is_found_by_its_own_name_before_one_that_shares_its_setup(hass):
     service, _ = await connect.find(hass, "sonos")  # IKEA's speakers use the Sonos setup too
     assert (service.name, service.domain) == ("Sonos", "sonos")
+
+
+# --- what a review of 0.24 found (2026-12-23): every one of these did the wrong thing once ---------------------
+
+
+def pages(hass, monkeypatch, words, **steps):
+    """A setup written for one test: its pages, and the words on them."""
+    async def said(hass, language, category, integrations=None, config_flow=None):
+        return {f"component.hue.{k}": v for k, v in words.items() if f"{category}." in f"{k}."}
+
+    async def fine(hass, entry):
+        return True
+
+    mock_integration(hass, MockModule("hue", async_setup_entry=fine, async_unload_entry=fine))
+    mock_platform(hass, "hue.config_flow", None)
+    monkeypatch.setattr("custom_components.console.installer.async_get_translations", said)
+    return mock_config_flow("hue", type("Flow", (config_entries.ConfigFlow,), steps))
+
+
+@pytest.mark.parametrize("says", [
+    "Privacy mode is enabled on Reolink device {host}. By pressing SUBMIT, the privacy mode will be disabled.",
+    "This system has already been connected to Home Assistant. If you continue, the previously configured functions will be deleted.",
+    "Your keys have been generated. Save them now before continuing!",
+    "Do you want to set up {name} and erase its settings?",
+    "",
+])
+async def test_a_page_that_does_more_than_set_up_is_never_pressed_for_anyone(hass, console, model, monkeypatch, says) -> None:
+    did = []
+
+    async def user(self, given=None):
+        return self.async_show_form(step_id="careful", description_placeholders={"host": "10.0.0.9", "name": "Hue"})
+
+    async def careful(self, given=None):
+        did.append("pressed")
+        return self.async_create_entry(title="x", data={})
+
+    with pages(hass, monkeypatch, {"config.step.careful.description": says}, async_step_user=user, async_step_careful=careful):
+        setup = await run(hass, console)
+        assert setup.status == "yours" and setup.ask["kind"] == "do" and not did
+        await answer(hass, console, setup, {})
+    assert did == ["pressed"] and setup.status == "done"
+
+
+@pytest.mark.parametrize("ways", [
+    {"overwrite": "Overwrite the existing configuration", "keep": "Migrate configuration to new device"},
+    {"auto": "Erase network settings (recommended)", "manual": "Set up manually"},
+])
+async def test_a_choice_that_undoes_something_is_the_persons_whatever_a_model_or_its_maker_says(hass, console, model, monkeypatch, ways) -> None:
+    link(console)
+
+    async def user(self, given=None):
+        return self.async_show_menu(step_id="user", menu_options=list(ways))
+
+    with pages(hass, monkeypatch, {f"config.step.user.menu_options.{k}": v for k, v in ways.items()}, async_step_user=user):
+        setup = await run(hass, console)
+    assert setup.status == "yours" and setup.ask["kind"] == "choose" and model.calls == []
+
+
+async def test_choices_about_the_person_never_reach_a_model(hass, console, model, monkeypatch) -> None:
+    link(console)
+    secret_words = ("sam@example.com", "415 555 0100", "12 Elm St")
+
+    async def user(self, given=None):
+        if given is None:
+            return self.async_show_form(step_id="user", data_schema=vol.Schema({vol.Required("username"): str}))
+        return self.async_show_form(step_id="which", data_schema=vol.Schema({
+            vol.Required("mfa_method"): vol.In({"sms": "Text +1 415 555 0100", "email": "Email sam@example.com"}),
+            vol.Required("home_type"): vol.In(["12 Elm St", "9 Oak Rd"])}))
+
+    with pages(hass, monkeypatch, {}, async_step_user=user, async_step_which=user):
+        setup = await run(hass, console)
+        await answer(hass, console, setup, {"username": "sam"})
+    assert setup.status == "yours" and [f["name"] for f in setup.ask["fields"]] == ["mfa_method", "home_type"]
+    assert not any(word in json.dumps(model.calls) for word in secret_words)
+
+
+async def test_a_key_is_known_by_its_label_too_and_hidden_as_it_is_typed(hass, console, model, monkeypatch) -> None:
+    link(console)
+
+    async def user(self, given=None):
+        return self.async_show_form(step_id="user", data_schema=vol.Schema({vol.Required("noise_psk"): str, vol.Required("thing"): str}))
+
+    with pages(hass, monkeypatch, {"config.step.user.data.thing": "NPSSO token"}, async_step_user=user):
+        setup = await run(hass, console)
+    assert model.calls == [] and setup.ask["secret"] is True
+    assert [f["kind"] for f in setup.ask["fields"]] == ["password", "password"]
+
+
+async def test_stopping_while_a_page_is_on_its_way_leaves_nothing(hass, console, model, monkeypatch) -> None:
+    gate = asyncio.Event()
+
+    async def user(self, given=None):
+        await gate.wait()
+        return self.async_create_entry(title="x", data={})
+
+    with pages(hass, monkeypatch, {}, async_step_user=user):
+        setup = await console.installer.start("hue", "me", "en")
+        await asyncio.sleep(0)
+        console.installer.cancel(setup.id)
+        gate.set()
+        await hass.async_block_till_done()
+    assert hass.config_entries.async_entries("hue") == [] and hass.config_entries.flow.async_progress_by_handler("hue") == []
+
+
+async def test_a_sign_in_that_timed_out_waits_for_its_person_instead_of_starting_another(hass, console, model, monkeypatch) -> None:
+    started = []
+
+    async def user(self, given=None):
+        started.append(1)
+        return self.async_show_form(step_id="timeout")
+
+    with pages(hass, monkeypatch, {"config.step.timeout.description": "The authentication process timed out. Please try again."},
+               async_step_user=user, async_step_timeout=user):
+        setup = await run(hass, console)
+    assert setup.status == "yours" and len(started) == 1
+
+
+async def test_going_round_in_circles_ends(hass, console, model, monkeypatch) -> None:
+    async def user(self, given=None):
+        return self.async_show_menu(step_id="user", menu_options=["user"])
+
+    with pages(hass, monkeypatch, {}, async_step_user=user):
+        setup = await run(hass, console)
+    assert setup.status == "stopped" and hass.config_entries.flow.async_progress_by_handler("hue") == []
+
+
+async def discovered(hass):
+    return (await hass.config_entries.flow.async_init("hue", context={"source": config_entries.SOURCE_ZEROCONF}, data={}))["flow_id"]
+
+
+async def test_waving_away_something_the_house_found_leaves_it_found(hass, console, model, monkeypatch, hass_ws_client, hass_read_only_access_token) -> None:
+    async def zeroconf(self, info=None):
+        self.context["title_placeholders"] = {"name": "Sam's bedroom bridge"}
+        return self.async_show_form(step_id="link")
+
+    with pages(hass, monkeypatch, {"config.step.link.description": "Press the button on the bridge."}, async_step_zeroconf=zeroconf, async_step_link=zeroconf):
+        flow_id = await discovered(hass)
+        setup = await run(hass, console, flow_id=flow_id)
+        assert setup.status == "yours"
+        console.installer.cancel(setup.id)
+        assert [f["flow_id"] for f in hass.config_entries.flow.async_progress_by_handler("hue")] == [flow_id]
+        for token, sees in ((None, 1), (hass_read_only_access_token, 0)):  # and only who manages the house is told about it
+            client = await (hass_ws_client(hass, token) if token else hass_ws_client(hass))
+            await client.send_json_auto_id({"type": "console/catalog"})
+            assert len((await client.receive_json())["result"]["found"]) == sees
+
+
+async def test_two_people_never_share_one_setup(hass, console, model, monkeypatch) -> None:
+    async def zeroconf(self, info=None):
+        return self.async_show_form(step_id="login", data_schema=vol.Schema({vol.Required("username"): str}))
+
+    async def login(self, given=None):
+        return self.async_show_form(step_id="which", data_schema=vol.Schema({vol.Required("account"): vol.In(["12 Elm St", "9 Oak Rd"])}))
+
+    async def user(self, given=None):
+        return self.async_abort(reason="cannot_connect")
+
+    with pages(hass, monkeypatch, {}, async_step_zeroconf=zeroconf, async_step_login=login, async_step_which=login, async_step_user=user):
+        flow_id = await discovered(hass)
+        ann = await console.installer.start("hue", "ann", "en")
+        await console.installer.settled(ann, 5)
+        await answer(hass, console, ann, {"username": "ann"})
+        for more in ({"flow_id": flow_id}, {}):
+            bob = await console.installer.start("hue", "bob", "en", **more)
+            await console.installer.settled(bob, 5)
+            assert bob.status == "stopped" and "Elm" not in json.dumps(bob.view())
+            console.installer.cancel(bob.id)
+        assert ann.status == "yours" and ann.ask["fields"][0]["name"] == "account"
+        console.installer.cancel(ann.id)  # she had typed into it, so it doesn't stay open for the next person
+        assert hass.config_entries.flow.async_progress_by_handler("hue") == []
+
+
+async def test_after_a_setup_breaks_it_can_be_tried_again(hass, console, model, monkeypatch) -> None:
+    async def user(self, given=None):
+        await self.async_set_unique_id("one")
+        if given is None:
+            return self.async_show_form(step_id="user", data_schema=vol.Schema({vol.Required("username"): str}))
+        raise RuntimeError("boom")
+
+    with pages(hass, monkeypatch, {}, async_step_user=user):
+        for _ in range(2):
+            setup = await run(hass, console)
+            assert setup.status == "yours"
+            await answer(hass, console, setup, {"username": "sam"})
+            assert setup.status == "stopped" and setup.result["broke"]
+    assert hass.config_entries.flow.async_progress_by_handler("hue") == []
+
+
+async def test_the_same_mistake_twice_is_asked_again_twice(hass, console, model, monkeypatch) -> None:
+    async def user(self, given=None):
+        return self.async_show_form(step_id="user", data_schema=vol.Schema({vol.Required("username"): str, vol.Required("zones"): int}))
+
+    turns = []
+    with pages(hass, monkeypatch, {}, async_step_user=user):
+        setup = await run(hass, console)
+        for _ in range(2):
+            await answer(hass, console, setup, {"username": "sam", "zones": "abc"})
+            turns.append(setup.view()["turn"])
+    assert setup.status == "yours" and len(set(turns)) == 2
