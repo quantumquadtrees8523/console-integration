@@ -38,7 +38,8 @@ jobs:
           profile: pixel_6
           working-directory: android
           script: |
-            gradle --no-daemon :app:connectedDebugAndroidTest -Psite=http://localhost:8377 -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true; code=$?; adb pull /sdcard/Android/data/com.quantumquadtrees.console/files/pictures pictures; exit $code
+            adb shell "echo 'chrome --disable-fre --no-first-run --no-default-browser-check' > /data/local/tmp/chrome-command-line; am set-debug-app --persistent com.android.chrome"
+            gradle --no-daemon :app:connectedDebugAndroidTest -Psite=http://localhost:8377 -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true; code=$?; adb pull /sdcard/Android/data/com.quantumquadtrees.console/files/pictures pictures; for p in pictures/*.png; do convert $p -resize 360x $p.jpg; echo "PIC $p"; base64 -w 3000 $p.jpg | sed 's/^/B64 /'; done; exit $code
       - uses: actions/upload-artifact@v4
         if: always()
         with:

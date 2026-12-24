@@ -12,6 +12,9 @@ import android.widget.Button
 import android.widget.TextView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -19,6 +22,7 @@ import okhttp3.mockwebserver.RecordedRequest
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -98,6 +102,22 @@ class AppTest {
         until("the sign-in again") { title() == "Welcome home." && shown(R.id.panel) }
     }
 
+    /** The same with the phone's real browser: Allow is tapped there, and it hands back to the app. */
+    @Test
+    fun comesBackFromTheRealBrowser() {
+        run.removeMonitor(browser)
+        until("the app's own sign-in") { title() == "Welcome home." }
+        tap()
+        val allow = UiDevice.getInstance(run).wait(Until.findObject(By.text("Allow")), 60_000)
+        picture("4-browser")
+        assertNotNull("the page to allow it, in the browser", allow)
+        allow.click()
+        until("the house, on top again") { page("document.title") == "\"House\"" && shown(R.id.web) && app.hasWindowFocus() }
+        picture("5-back")
+        Thread.sleep(3000)
+        assertTrue("it stays there", app.hasWindowFocus())
+    }
+
     @Test
     fun saysWhenTheHouseCantBeReached() {
         until("the sign-in") { shown(R.id.panel) }
@@ -153,6 +173,12 @@ class AppTest {
                     if ("__house=h" in request.getHeader("Cookie").orEmpty())
                         MockResponse().addHeader("Content-Type", "text/html").setBody(HOUSE)
                     else MockResponse().setResponseCode(303).addHeader("Location", "/sign-in")
+                "/auth/authorize" -> {
+                    val asked = request.requestUrl!!
+                    val back = "${asked.queryParameter("redirect_uri")}?code=c&state=${asked.queryParameter("state")}"
+                    MockResponse().addHeader("Content-Type", "text/html")
+                        .setBody("""<meta name="viewport" content="width=device-width"><a href="$back" style="font-size:40px">Allow</a>""")
+                }
                 "/auth/register" -> json.setResponseCode(201).setBody("""{"client_id": "${BuildConfig.SITE}/auth/client/x"}""")
                 "/auth/token" -> json.setBody("""{"access_token": "a", "refresh_token": "r", "expires_in": 1800}""")
                 "/_console/app/open" -> json.setBody("""{"ok": true}""")
