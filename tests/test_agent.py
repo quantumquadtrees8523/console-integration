@@ -204,3 +204,62 @@ async def test_a_model_that_fails_before_doing_anything_leaves_a_clean_start(has
     model.say("Fine. [[other]]")
     await ask(hass, "why does the house feel so cold in the mornings lately")
     assert [message["role"] for message in model.calls[1]["messages"]] == [message["role"] for message in model.calls[0]["messages"]]
+
+
+LONG = "please look through the whole house and tell me what I should tidy up and why"
+
+
+async def test_a_request_going_in_circles_is_ended_with_what_it_found(hass, console, model):
+    """GLM, 2026-12-23: 48 model calls for one request, 12 cents, and no answer."""
+    link(console)
+    for _ in range(3):
+        model.call_tool("console__settings", {"op": "list"})
+    model.say("I looked at the house and found nothing to tidy. [[status]]")
+    said = await ask(hass, LONG)
+    assert said == "I looked at the house and found nothing to tidy."
+    assert len(model.calls) == 4 and len({call["model"] for call in model.calls}) == 1  # nobody starts it all over
+    assert model.calls[2]["tools"] and model.calls[3]["tools"] == []  # the last call can only answer
+    assert "what isn't" in model.calls[3]["messages"][-1]["content"]
+    model.say("Yes. [[other]]")
+    await ask(hass, "and is that everything you can think of, or is there something else to look at")
+    assert "no tools any more" not in json.dumps(model.calls[-1]["messages"])  # said once, never kept in the chat
+
+
+async def test_a_request_that_costs_too_much_or_takes_too_long_is_wrapped_up(hass, console, model, monkeypatch):
+    from custom_components.console import conversation
+
+    link(console)
+    for limit in ("TURN_USD", "TURN_S"):
+        with monkeypatch.context() as patched:
+            patched.setattr(conversation, limit, 0.0)
+            model.calls.clear()
+            model.say("I'd need longer for that. [[other]]")
+            assert await ask(hass, LONG) == "I'd need longer for that."
+            assert [call["tools"] for call in model.calls] == [[]]
+
+
+async def test_a_tool_that_never_comes_back_ends_the_request_and_says_some_may_be_done(hass, console, model, monkeypatch):
+    import asyncio
+
+    from custom_components.console import conversation, tools
+
+    async def never(*_args):
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(tools.SettingsTool, "async_call", never)
+    monkeypatch.setattr(conversation, "TOOL_S", 0.05)
+    monkeypatch.setattr(conversation, "TURN_S", 0.3)
+    monkeypatch.setattr(conversation, "WRAP_UP_S", 0.3)
+    link(console)
+    model.call_tool("console__settings", {"op": "list"})
+    assert await ask(hass, LONG) == wording.MODEL_FAILED_PARTWAY
+    assert len(model.calls) == 1  # no other model starts on it with half the answers missing
+
+
+async def test_blinking_a_light_is_not_going_in_circles(hass, console, model, lights_off):
+    link(console)
+    for _ in range(5):
+        model.call_tool("assist__intent__HassTurnOff", {"name": "Kitchen light"})
+    model.say("Done. [[control]]")
+    assert await ask(hass, "please could you blink the kitchen light five times so that everyone upstairs comes down") == "Done."
+    assert len(lights_off) == 5

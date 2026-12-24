@@ -74,6 +74,7 @@ NOT_LINKED_REPLY = (
     "“turn off the kitchen lights” still work."
 )
 
+MODEL_FAILED_PARTWAY = "Something went wrong on my side partway through. Some of it may already be done, so have a look before asking me again."
 MODEL_FAILED_REPLY = (
     "Something went wrong on my side and I didn't finish that. Nothing else changed. Try again in a moment."
 )

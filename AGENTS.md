@@ -39,6 +39,9 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   password, key, code or account. What a person types goes to Home Assistant's own setup and nowhere else.
   A setup can be taken out again from the same sheet. Admins only, over HTTP because some makers send the
   person back to the address they came from.
+- **A request always ends** (`_enough` in `conversation.py`): one that goes in circles, takes too long or costs too
+  much gets a last model call with no tools, to say what's done and what isn't. A tool that never comes back ends it
+  too. Nobody waits on a spinner, and one request can't use up the month.
 - **One yes, then it's done** (`extras.py`): what Home Assistant doesn't come with, Console can fetch from its
   Marketplace and set up, for its own agent and for Claude (`console__connect` in `llm.py`). Nobody is sent to
   another page to do it. Four things hold: only add-ons many people use and somebody still looks after are offered,
