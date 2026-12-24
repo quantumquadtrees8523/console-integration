@@ -31,7 +31,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.json import json_dumps
 
-from . import connect, features, openrouter, preferences, router, timings, toolbox, tools, topics, wording
+from . import connect, features, metrics, openrouter, preferences, router, timings, toolbox, tools, topics, wording
 from .const import (
     AGENT_NAME,
     DOMAIN,
@@ -63,7 +63,7 @@ from .const import (
     WRAP_UP_S,
 )
 from .extras import Extra
-from .state import PATH, ConsoleData
+from .state import ASKER, PATH, STARTED, ConsoleData
 from .trail import LabelGate, Trail, tool_step
 
 _LOGGER = logging.getLogger(__name__)
@@ -323,9 +323,13 @@ class ConsoleAgent(conversation.ConversationEntity):
         token = PATH.set(path_of(self.data, user_input))  # every count and spend in this turn goes to its path
         clock = timings.Clock()
         ticking = timings.CLOCK.set(clock)
+        began = STARTED.set(time.monotonic())
+        asker = ASKER.set(user_input.context.user_id if user_input.context else None)
         try:
             return await self._handle(user_input, chat_log)
         finally:
+            ASKER.reset(asker)
+            STARTED.reset(began)
             self.data.timings.finish(clock, PATH.get())
             timings.CLOCK.reset(ticking)
             PATH.reset(token)
@@ -682,6 +686,8 @@ class ConsoleAgent(conversation.ConversationEntity):
                     args = json.loads(function.get("arguments") or "{}")
                 except ValueError as error:
                     raise openrouter.ModelError("tool arguments weren't JSON") from error
+                if function.get("name") in (ESCALATE, HANDOFF):  # Console's own two: every other tool is counted in guard.py
+                    metrics.tool(self.data, DOMAIN, function["name"], None, None, False)
                 if function.get("name") == ESCALATE:
                     raise Escalate
                 if function.get("name") == HANDOFF:
