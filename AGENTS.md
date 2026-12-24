@@ -73,4 +73,5 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
 - Usage is shown to a household in credits (one cent each, `credits.py`), never dollars. A plan's price stays in dollars.
 - The relay's requests to the box are in `relay_api.py`, and their contract is `protocol/tunnel.md` in
   `console-relay`. Change the contract there first.
+- The pages' files are served from `/console_static/<what's in the folder>/` (`_served_from` in `__init__.py`): a new version has new addresses, so a phone never mixes a file it kept with a new one, and may keep every file for good. Between those files, import with a plain `./name.js`: no `?v=`.
 - Release: bump `version` in `manifest.json` and `VERSION` in `const.py`, merge. The `release` workflow publishes `vX.Y.Z` by itself when main's version has no release yet (a pushed tag or Run workflow does the same).

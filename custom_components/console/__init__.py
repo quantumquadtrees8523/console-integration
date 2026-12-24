@@ -6,6 +6,7 @@ the link to Console's relay. Everything that talks to the internet lives here, n
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from pathlib import Path
 
@@ -18,7 +19,7 @@ from homeassistant.core import CoreState, HomeAssistant, ServiceCall
 from homeassistant.helpers import llm as ha_llm  # this folder has an llm.py of its own
 
 from . import dashboard, music_app, relay_api, setup_api, theme, tools, voice, websocket_api, wording
-from .const import DOMAIN, PANEL_URL, STATIC_URL, VERSION
+from .const import DOMAIN, PANEL_URL, STATIC_URL
 from .alerts import UsageAlerts
 from .box import Box
 from .nudges import Nudges
@@ -35,12 +36,22 @@ from .suggestions import Suggestions
 from .support import Support
 
 _LOGGER = logging.getLogger(__name__)
+SERVED = f"{DOMAIN}_served"  # where the pages' files are served from, once they are
 PLATFORMS = [Platform.CONVERSATION, Platform.SENSOR, Platform.SWITCH]
-CARD_URL = f"{STATIC_URL}/console-chat-card.js?v={VERSION}"
-HOME_CARDS_URL = f"{STATIC_URL}/console.js?v={VERSION}"  # the Home dashboard's cards, in one file
-RESOURCES = (CARD_URL, HOME_CARDS_URL)
-PANEL_JS = f"{STATIC_URL}/console-panel.js?v={VERSION}"
-MUSIC_PANEL_JS = f"{STATIC_URL}/console-music-panel.js?v={VERSION}"
+# What a page loads: the chat card, and the Home dashboard's cards in one file. Then the two pages in the sidebar.
+RESOURCES = ("console-chat-card.js", "console.js")
+PANEL_JS = "console-panel.js"
+MUSIC_PANEL_JS = "console-music-panel.js"
+
+
+def _served_from(www: Path) -> str:
+    """The folder's address, with what is in it: it changes when any file does, so a phone never mixes a file it kept
+    from an earlier version with a new one (it did, on 2026-12-23: the page stayed empty), and may keep each for good."""
+    seen = hashlib.sha256()
+    for path in sorted(www.rglob("*")):
+        if path.is_file():
+            seen.update(path.relative_to(www).as_posix().encode() + b"\0" + path.read_bytes())
+    return f"{STATIC_URL}/{seen.hexdigest()[:12]}"
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -64,16 +75,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await data.history.async_load()
     hass.data[DOMAIN] = data
 
-    if not hass.data.get(f"{DOMAIN}_served"):
-        hass.data[f"{DOMAIN}_served"] = True
+    if SERVED not in hass.data:
         www = Path(__file__).parent / "www"
-        await hass.http.async_register_static_paths([StaticPathConfig(STATIC_URL, str(www), False)])
+        served = hass.data[SERVED] = await hass.async_add_executor_job(_served_from, www)
+        await hass.http.async_register_static_paths(
+            [StaticPathConfig(served, str(www), True), StaticPathConfig(STATIC_URL, str(www), False)]  # the second: pages open since before
+        )
         # The card is loaded as a dashboard resource, the way other custom cards are: Home Assistant loads
         # those after its own start-up. Only where dashboards keep their resources in YAML (nothing to
         # register it in) is it added to the page's start-up list instead.
-        for url in RESOURCES:
-            if (await dashboard.ensure_resource(hass, url)).startswith("dashboards here"):
-                frontend.add_extra_js_url(hass, url)
+        for name in RESOURCES:
+            if (await dashboard.ensure_resource(hass, f"{served}/{name}")).startswith("dashboards here"):
+                frontend.add_extra_js_url(hass, f"{served}/{name}")
         for view in (
             relay_api.ConfigView,
             relay_api.StatusView,
@@ -90,6 +103,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         websocket_api.async_setup(hass)
         setup_api.async_setup(hass)
 
+    served = hass.data[SERVED]
     if PANEL_URL not in hass.data.get(frontend.DATA_PANELS, {}):
         await panel_custom.async_register_panel(
             hass,
@@ -97,7 +111,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             webcomponent_name="console-panel",
             sidebar_title=wording.PANEL_TITLE,
             sidebar_icon="mdi:home-heart",
-            module_url=PANEL_JS,
+            module_url=f"{served}/{PANEL_JS}",
             require_admin=False,
             config={},
         )
@@ -110,7 +124,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             webcomponent_name="console-music-panel",
             sidebar_title=wording.MUSIC_PANEL_TITLE,
             sidebar_icon="mdi:music-box-multiple",
-            module_url=MUSIC_PANEL_JS,
+            module_url=f"{served}/{MUSIC_PANEL_JS}",
             require_admin=True,
             config={"title": wording.MUSIC_PANEL_TITLE, "words": wording.MUSIC_PANEL_WORDS},
         )
@@ -131,8 +145,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     async def build_dashboard(_event=None) -> None:
         """Once the house's things are all loaded: make the Home dashboard, or bring it up to date."""
         try:
-            for url in RESOURCES:
-                await dashboard.ensure_resource(hass, url)
+            for name in RESOURCES:
+                await dashboard.ensure_resource(hass, f"{served}/{name}")
             await dashboard.ensure(hass, data)
         except Exception:  # noqa: BLE001 (a dashboard that can't be built mustn't stop Console)
             _LOGGER.exception("Console: the Home dashboard couldn't be built")

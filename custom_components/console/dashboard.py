@@ -23,6 +23,7 @@ from homeassistant.helpers import area_registry as ar, device_registry as dr, en
 from homeassistant.util import dt as dt_util
 
 from . import theme, wording
+from .const import STATIC_URL
 
 URL_PATH = "console-home"
 TITLE = "Home"
@@ -350,6 +351,12 @@ async def remove(hass: HomeAssistant, data) -> None:
                 await collection.async_delete_item(item["id"])
 
 
+def _ours(url: str) -> str:
+    """An address without the part that changes with each version: /console_static/<what's in it>/console.js."""
+    base = url.split("?")[0]
+    return f"{STATIC_URL}/{base.rsplit('/', 1)[-1]}" if base.startswith(f"{STATIC_URL}/") else base
+
+
 async def ensure_resource(hass: HomeAssistant, url: str) -> str:
     """Register the chat card as a dashboard resource. Dashboards load their resources fresh each
     time, so the card is there in the phone and tablet apps too, which keep an old copy of the page that
@@ -363,9 +370,8 @@ async def ensure_resource(hass: HomeAssistant, url: str) -> str:
     if not getattr(resources, "loaded", True):
         await resources.async_load()
         resources.loaded = True
-    base = url.split("?")[0]
     for item in list(resources.async_items()):
-        if str(item.get("url", "")).split("?")[0] == base:
+        if _ours(str(item.get("url", ""))) == _ours(url):
             if item["url"] == url:
                 return "unchanged"
             await resources.async_update_item(item["id"], {"res_type": "module", "url": url})

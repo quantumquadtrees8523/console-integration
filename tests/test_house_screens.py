@@ -243,7 +243,7 @@ async def test_consoles_theme_is_there_and_comes_back_after_a_reload(hass, conso
 async def test_the_home_cards_and_their_fonts_are_served_from_the_box(hass, console, hass_client):
     client = await hass_client()
     urls = dashboard._resource_urls(hass)
-    assert any(u.startswith("/console_static/console.js?v=") for u in urls) and any("console-chat-card.js" in u for u in urls)
+    assert any(u.startswith("/console_static/") and u.endswith("/console.js") for u in urls) and any("console-chat-card.js" in u for u in urls)
     cards = await (await client.get("/console_static/console.js")).text()
     for tag in ("greeting", "scenes", "lights", "speakers", "climate", "things", "off-switches"):
         assert f'register("console-{tag}-card"' in cards
