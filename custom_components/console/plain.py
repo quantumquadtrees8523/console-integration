@@ -151,6 +151,10 @@ class House:
         self.hass = hass
         entities, devices, areas = er.async_get(hass), dr.async_get(hass), ar.async_get(hass)
         self.rooms = {_key(name): area.id for area in areas.async_list_areas() for name in (area.name, *_plain(area.aliases))}
+        # "Asha's room" and "Asha's lights" are the Asha Bedroom's, when that's the only room that starts with her name.
+        self.whose = {key.removesuffix(" bedroom"): key for key in self.rooms if key.endswith(" bedroom")}
+        self.whose = {name: key for name, key in self.whose.items() if not any(k != key and k.startswith(f"{name} ") for k in self.rooms)}
+        self.rooms |= {f"{name} room": self.rooms[key] for name, key in self.whose.items()}
         self.names: dict[str, set[str]] = {}
         self.room_of: dict[str, str | None] = {}
         more = getattr(intent, "async_get_entity_aliases", None)  # Home Assistant 2026.11 and later
@@ -209,6 +213,8 @@ class House:
             shared = kind or next((k for part in parts for w in part.split() if (k := _key(w)) in KINDS), None)
             found = [self.find(part, shared, recent) for part in parts]
             return tuple(dict.fromkeys(t for things in found for t in things)) if all(found) else ()
+        if (theirs := re.match(r"^(\w+?)(?:'s?|s) (?!(?:bed)?room\b)(.+)$", phrase)) and (room := self.whose.get(_key(theirs[1]))):
+            phrase = f"{room} {theirs[2]}"
         key = _key(phrase)
         if len(named := self.names.get(key, set())) == 1:
             return tuple(named)

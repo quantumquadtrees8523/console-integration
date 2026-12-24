@@ -42,6 +42,9 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
 - **A request always ends** (`_enough` in `conversation.py`): one that goes in circles, takes too long or costs too
   much gets a last model call with no tools, to say what's done and what isn't. A tool that never comes back ends it
   too. Nobody waits on a spinner, and one request can't use up the month.
+- **A thing is found by its room and name, never by its entity id.** People move rooms and rename them, and the ids keep
+  the old words: on a real house three of five "off"s reached the wrong bedroom (2026-12-23). `devices_block` lists room and
+  name first and marks an id that names another room.
 - **Plain commands are read on the box** (`plain.py`), before Home Assistant's own agent and with no model: "dim the
   hallway", "kitchen and hallway lights off", "make it 20 percent", "is the back door locked?". It is strict: a word it
   doesn't understand means it doesn't take the sentence, because that word may be "don't" or "at 10". Add a phrasing to

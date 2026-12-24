@@ -313,3 +313,61 @@ async def test_a_question_about_nothing_it_knows_is_not_a_yes(hass, console, mod
     model.say("I can't see any locks. [[status]]")
     result = await conversation.async_converse(hass, "are all the doors locked?", None, Context(), "en", agent_id="conversation.console")
     assert "can't see" in result.response.speech["plain"]["speech"]
+
+
+# Somebody moved bedrooms, the two rooms swapped names, and the lights kept their old ids. On a real house the quick
+# model then went by the ids, and three of five "off"s reached the wrong bedroom (2026-12-23).
+MINE, SPARE = "light.guest_bedroom_main_lights", "light.asha_bedroom_main_lights"
+
+
+@pytest.fixture
+def swapped(hass, house):
+    areas, entities = ar.async_get(hass), er.async_get(hass)
+    for thing, name, room in ((MINE, "Asha Bedroom Main Lights", "Asha Bedroom"), (SPARE, "Guest Bedroom Main Lights", "Guest Bedroom")):
+        entities.async_get_or_create("light", "test", thing, suggested_object_id=thing.split(".")[1])
+        entities.async_update_entity(thing, area_id=areas.async_get_or_create(room).id)
+        hass.states.async_set(thing, "on", {"friendly_name": name} | DIMS)
+        async_expose_entity(hass, "conversation", thing, True)
+    return house
+
+
+THEIRS = {
+    "turn off the lights in Asha's room": (OFF, {}),
+    "turn off Asha's lights": (OFF, {}),
+    "ashas lihgts off": (OFF, {}),
+    "um can you like turn the the asha bedroom light off": (OFF, {}),
+    "Asha’s bedroom lights off": (OFF, {}),
+    "lights on in Asha's room": (ON, {}),
+    "set Asha's lights to 30 percent": (ON, {"brightness_pct": 30}),
+    "Asha's room lights at 10%": (ON, {"brightness_pct": 10}),
+}
+
+
+@pytest.mark.parametrize("text", THEIRS)
+async def test_somebodys_room_is_theirs_whatever_the_ids_say(say, swapped, text) -> None:
+    await say(text)
+    action, data = THEIRS[text]
+    assert swapped.done == [(action, (MINE,), data)]
+
+
+async def test_a_question_about_somebodys_room_is_about_theirs(hass, say, swapped) -> None:
+    hass.states.async_set(MINE, "off", {"friendly_name": "Asha Bedroom Main Lights"} | DIMS)
+    for text in ("are the lights on in Asha's room?", "is Asha's light on?"):
+        assert "off" in (said := await say(text)) and "Guest" not in said
+
+
+async def test_a_name_on_two_rooms_is_not_guessed(hass, console, say, swapped, model) -> None:
+    """Asha has an office too: her lights could be either's, so that isn't for a pattern to decide."""
+    ar.async_get(hass).async_get_or_create("Asha Office")
+    link(console)
+    model.say("Which room?")
+    assert await say("turn off Asha's lights") == "Which room?" and swapped.done == []
+
+
+async def test_the_model_is_told_when_an_id_names_another_room(hass, swapped) -> None:
+    from custom_components.console.conversation import devices_block
+
+    told = devices_block(hass).splitlines()
+    assert f"Asha Bedroom | Asha Bedroom Main Lights | on | {MINE} (an old id: this is not in Guest Bedroom)" in told
+    assert f"Guest Bedroom | Guest Bedroom Main Lights | on | {SPARE} (an old id: this is not in Asha Bedroom)" in told
+    assert sum("an old id" in line for line in told) == 2  # and nothing else in the house is called into question

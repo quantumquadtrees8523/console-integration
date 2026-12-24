@@ -30,6 +30,7 @@ from homeassistant.helpers import area_registry as ar, device_registry as dr, en
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.json import json_dumps
+from homeassistant.util import slugify
 
 from . import connect, features, openrouter, preferences, router, timings, toolbox, tools, topics, wording
 from .const import (
@@ -91,8 +92,9 @@ WRAP_UP = (
 )
 
 DEVICES_HEADER = (
-    "\n\nThings you may switch right now (entity id | name | room | state). Use these ids with the act tool "
-    "directly; call house_map only when what the person means isn't here. For a question about what is on, "
+    "\n\nThings you may switch right now (room | name | state | entity id). Find what the person means by its room "
+    "and name, never by the words in its id: a room gets renamed and its things keep their old ids. Use these ids with "
+    "the act tool directly; call house_map only when what the person means isn't here. For a question about what is on, "
     "off, playing or unreachable right now, answer from this list without calling a tool.\n"
 )
 ACTIONABLE = (
@@ -277,7 +279,11 @@ def devices_block(hass: HomeAssistant) -> str:
         if entry and not area_id and entry.device_id and (device := devices.async_get(entry.device_id)):
             area_id = device.area_id
         area = areas.async_get_area(area_id).name if area_id and areas.async_get_area(area_id) else "-"
-        lines.append(f"{state.entity_id} | {state.name} | {area} | {state.state}")
+        # Vishal moved rooms, the lights' ids stayed, and three of five "off"s went to the wrong bedroom (2026-12-23).
+        words = f"_{state.object_id}_"
+        old = max((room.name for room in areas.async_list_areas() if room.name != area and f"_{slugify(room.name)}_" in words), key=len, default=None)
+        stale = f" (an old id: this is not in {old})" if old and area != "-" and f"_{slugify(area)}_" not in words else ""
+        lines.append(f"{area} | {state.name} | {state.state} | {state.entity_id}{stale}")
     block = DEVICES_HEADER + "\n".join(sorted(lines)[:250]) if lines else ""
     if music:
         players = ", ".join(f"{p['name']} ({p['state']})" for p in tools.music_players(hass))
