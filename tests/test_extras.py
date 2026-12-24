@@ -211,6 +211,38 @@ async def test_one_that_cant_be_fetched_says_so(hass, console, store, hass_admin
     assert not came["ok"] and connect.says(came) == wording.extra_failed("Wyze")
 
 
+class AsksFirst(config_entries.ConfigFlow):
+    VERSION = 1
+
+    async def async_step_user(self, user_input=None):
+        import voluptuous as vol
+
+        return self.async_show_form(step_id="user", data_schema=vol.Schema({vol.Required("password"): str})) if user_input is None else self.async_create_entry(title="Wyze", data={})
+
+
+async def test_one_left_half_done_can_be_tried_again_and_goes_at_the_next_start(hass, console, store, hass_client):
+    client, ask = await hass_client(), {"what": "wyzeapi", "extra": "id-wyzeapi"}
+    with mock_config_flow("wyzeapi", AsksFirst):
+        first = await (await client.post("/api/console/setup", json=ask)).json()
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert console.installer.setups[first["id"]].status == "yours"
+        console.installer.cancel(first["id"])  # they closed it
+        assert store["wyzeapi"].data.installed and not hass.config_entries.flow.async_progress()
+        again = await client.post("/api/console/setup", json=ask)  # the same tap a moment later: no second fetch, no restart
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert again.status == 200 and store["wyzeapi"].fetched == 1
+        console.installer.cancel((await again.json())["id"])
+    await console.extras.tidy()
+    assert not store["wyzeapi"].data.installed and console.data["extras"] == {}
+
+
+async def test_one_that_is_in_use_stays_at_the_next_start(hass, console, store, hass_admin_user):
+    came = await connect.fetch(hass, await extras.search(hass, "wyze"), hass_admin_user.id)
+    assert came["status"] == "done" and console.data["extras"] == {"id-wyzeapi": "wyzeapi"}
+    await console.extras.tidy()
+    assert store["wyzeapi"].data.installed and console.data["extras"] == {}
+
+
 async def test_without_a_marketplace_nothing_changes(hass, console):
     assert await extras.listing(hass) == [] and await extras.search(hass, "wyze") is None
     assert (await connect.start(hass, "wyzeapi", "someone"))["ok"] is False

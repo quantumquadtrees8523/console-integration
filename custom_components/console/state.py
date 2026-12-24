@@ -80,6 +80,7 @@ def _fresh() -> dict[str, Any]:
         "suggestions": {"on": True, "chosen": False, "items": [], "home": {}, "rest": {}, "never": [], "kept": [], "last_run": None,
                         "counts": {}, "heard": []},
         "style": {"on": True, "last_run": None},  # style.py
+        "extras": {},  # extras.py: add-ons fetched since the last start, the Marketplace's id -> domain
         "features": {},  # features.py: the AI features switched away from their defaults
         "preferences": {},  # preferences.py: how hard Console thinks, when someone here changed it
     }

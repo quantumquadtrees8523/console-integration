@@ -354,7 +354,7 @@ class ConsoleAddCard extends HTMLElement {
   _stopped(setup, row) {
     const r = setup.result, out = r.link && /^https?:/.test(r.link);
     this._sheet.innerHTML = `${this._head(row, r.why)}
-      ${r.link ? (out ? `<a class="go" href="${esc(r.link)}" target="_blank" rel="noopener noreferrer">${esc(r.label)}</a>` : `<button class="go" data-act="link" data-to="${esc(r.link)}">${esc(r.label)}</button>`) : `<button class="go" data-act="add" data-domain="${esc(row.domain)}">Try again</button>`}
+      ${r.link ? (out ? `<a class="go" href="${esc(r.link)}" target="_blank" rel="noopener noreferrer">${esc(r.label)}</a>` : `<button class="go" data-act="link" data-to="${esc(r.link)}">${esc(r.label)}</button>`) : `<button class="go" data-act="add" data-yes="1" data-domain="${esc(row.domain)}">Try again</button>`}
       <button class="go quiet" data-act="ask">Ask Console</button>`;
     this._setup = null;
   }

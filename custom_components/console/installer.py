@@ -275,6 +275,7 @@ class Installer:
         elif why:
             self._stop(setup, why)
         else:
+            self.data.extras.half_done(extra)
             self._say(setup, wording.setup_opening(setup.name))
             await self._open(setup, None)
 

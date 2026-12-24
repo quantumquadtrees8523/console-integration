@@ -105,9 +105,10 @@ class StartView(HomeAssistantView):
         what, language, flow_id, extra_id = (str(asked.get(key) or "") for key in ("what", "language", "flow_id", "extra"))
         installer, user_id, language = hass.data[DOMAIN].installer, request["hass_user"].id, language or hass.config.language
         if extra_id:  # the tap on "Yes, add it", under what it is and what it can do
-            if (extra := await extras.get(hass, extra_id)) is None:
+            if extra := await extras.get(hass, extra_id):
+                return self.json(installer.fetch(extra, user_id, language).view())
+            if not extras.here(hass, extra_id):  # else it was fetched a moment ago: this is another try at setting it up
                 return self.json_message(wording.EXTRA_NO_STORE, 404)
-            return self.json(installer.fetch(extra, user_id, language).view())
         return self.json((await installer.start(what, user_id, language, flow_id or None)).view())
 
 

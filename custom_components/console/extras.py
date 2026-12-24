@@ -12,7 +12,8 @@ do anything in the house that Home Assistant can, so:
   it is (`wording.extra_ask`). On the screen that's their tap. In the chat, this file reads it in the person's own
   words: no model says it for them. Another agent (Claude) asks its person and passes it on, and only for something it
   was told about first.
-- It can be taken out again completely.
+- It can be taken out again completely. One whose setup was left half done is kept for another try, and goes at the
+  next start: taken out while Home Assistant runs, it couldn't be tried again without a restart.
 
 What the add-on's makers wrote about it is shown to the person, and never given to a model.
 """
@@ -26,15 +27,19 @@ import logging
 from pathlib import Path
 import re
 import time
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from homeassistant import components
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.loader import IntegrationNotFound, async_get_integration
 from homeassistant.util import dt as dt_util
 
 from . import wording
+
+if TYPE_CHECKING:
+    from .state import ConsoleData
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -155,6 +160,12 @@ async def get(hass: HomeAssistant, extra_id: str) -> Extra | None:
     return next((e for e in await listing(hass) if e.id == extra_id), None)
 
 
+def here(hass: HomeAssistant, extra_id: str) -> bool:
+    """Whether it's been fetched already."""
+    repository = (store := _store(hass)) and store.repositories.get_by_id(extra_id)
+    return bool(repository and repository.data.installed)
+
+
 def said(text: str) -> bool | None:
     """Whether a person's whole message is a yes, a no, or something else. Anything more than a plain yes ("yes, but not
     in the kitchen", "yes, turn on the lights") is something else: it goes to the model, and nothing is fetched."""
@@ -172,8 +183,8 @@ def said(text: str) -> bool | None:
 class Extras:
     """The offers that are open: at most one to each person from the chat, and one from their other agents."""
 
-    def __init__(self, hass: HomeAssistant) -> None:
-        self.hass = hass
+    def __init__(self, hass: HomeAssistant, data: ConsoleData) -> None:
+        self.hass, self.data = hass, data
         self._offers: dict[tuple[str, str], Offer] = {}
 
     @callback
@@ -196,6 +207,26 @@ class Extras:
     def agreed(self, user_id: str | None, extra: Extra) -> bool:
         """Whether another agent was told about exactly this one before it says its person agreed."""
         return (told := self._open(user_id, AGENT)) is not None and told.id == extra.id
+
+
+    @callback
+    def half_done(self, extra: Extra) -> None:
+        """An add-on is here, and its setup is about to start: whether it was finished is looked at the next time Home Assistant starts."""
+        self.data.data["extras"][extra.id] = extra.domain
+        self.data.changed()
+
+    async def tidy(self, _hass: HomeAssistant | None = None) -> None:
+        """At a start: take out the add-ons fetched since the last one that nobody finished setting up. One that's in use stays."""
+        if not self.data.data["extras"] or _store(self.hass) is None:
+            return
+        for extra_id in list(self.data.data["extras"]):
+            try:
+                await take_out(self.hass, extra_id)
+            except HomeAssistantError as error:
+                _LOGGER.warning("Console: an add-on that was never set up couldn't be taken out (%s)", type(error).__name__)
+                continue
+            del self.data.data["extras"][extra_id]
+            self.data.changed()
 
 
 async def download(hass: HomeAssistant, extra: Extra) -> str | None:
