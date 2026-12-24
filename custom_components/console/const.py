@@ -2,7 +2,7 @@
 
 DOMAIN = "console"
 NAME = "Console"
-VERSION = "0.28.0"
+VERSION = "0.29.0"
 
 AGENT_NAME = "Console"
 
@@ -23,7 +23,6 @@ MODEL_TIMEOUT_HIGH_S = 90  # thinking hard takes longer than a plain answer
 MAX_TOOL_ROUNDS = 8  # for a plain command
 MAX_TOOL_ROUNDS_FULL = 24  # for everything else: a skill like welcome reads memory, the house and other skills
 
-# The most a provider may charge, in dollars per million tokens, when the fastest is chosen.
 # When a request has gone on long enough, whichever comes first, the model gets one more call with no tools, to say what's
 # done and what isn't. (Tested 2026-12-23: a model going round in circles made 48 calls for one request, cost 12 cents and did nothing.)
 TURN_S = 150  # with somebody waiting
@@ -32,6 +31,7 @@ TURN_USD = 0.10  # a tenth of the free month
 SAME_AGAIN = 3  # the same call with the same answer, this many times: it's going in circles
 WRAP_UP_S = 25
 TOOL_S = 60  # the least a tool gets: a backup takes most of a minute
+# The most a provider may charge, in dollars per million tokens, when the fastest is chosen.
 MAX_PRICE = {MODEL_FLASH: {"prompt": 0.35, "completion": 1.5}, MODEL_PRO: {"prompt": 1.5, "completion": 5.0},
              GLM_FLASH: {"prompt": 0.2, "completion": 0.8}, GLM_PRO: {"prompt": 1.7, "completion": 5.5}}
 

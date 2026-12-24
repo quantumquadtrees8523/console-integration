@@ -82,6 +82,8 @@ _SUNRISE_TOOLS = (
 )  # fmt: skip
 _CONSOLE_TOOLS = ("music", "dashboard", "about", "chat_history", "console_handoff", "console_escalate",
                   "settings", "connect", "timings", "more_tools")  # fmt: skip
+# Console's own tools that go by another name in the contract: the relay refuses a report with a name it doesn't know.
+COUNTED_AS = {"console_cannot": "console_handoff"}
 _SKILLS = (
     "add-a-device", "build-a-skill", "custom-cards", "device-diagnosis", "explain", "improve-home",
     "learn-the-house", "match-my-style", "music-assistant", "routines", "self-knowledge", "undo", "welcome",
@@ -225,6 +227,7 @@ def turn(
 
 def tool_id(api_id: str | None, name: str) -> str:
     """The registry id for a tool call: its own name when it is registered, else a fixed catch-all."""
+    name = COUNTED_AS.get(name, name)
     name = (name or "").rsplit("__", 1)[-1]
     if api_id == LLM_API_ASSIST:
         return ASSIST

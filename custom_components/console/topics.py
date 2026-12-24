@@ -145,7 +145,7 @@ _PLAIN_TOOLS = {
     "about": "help.ask",
     "settings": "help.change",
     "connect": "devices.create",
-    "console_handoff": "handoff.other",
+    "console_cannot": "handoff.other",
 }
 _BY_OP = {
     "routine": {"list": "ask", "get": "ask", "try": "run", "delete": "remove"},

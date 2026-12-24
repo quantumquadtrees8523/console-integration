@@ -1,9 +1,10 @@
 """The chat card's own channel: a turn told as it happens, kept on the box in the thread it belongs to
-with the steps behind each reply, and handed to Claude Code when the chat can't do it."""
+with the steps behind each reply, and a plain answer when the chat can't do it."""
 
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from homeassistant.helpers import llm
@@ -100,25 +101,36 @@ async def test_the_label_is_held_back_however_the_stream_is_cut():
         assert shown.strip() == "It has [[two]] modes. Done", size
 
 
-async def test_what_the_chat_cannot_do_is_handed_to_claude_code(hass, console, model, hass_ws_client):
+async def test_what_the_chat_cannot_do_is_said_plainly_with_what_the_person_can_do(hass, console, model, hass_ws_client):
     link(console)
-    model.call_tool("console_handoff", {
-        "asked": "Fix the Wi-Fi channel on my router",
-        "why": "it needs the router's own settings page",
-        "found": "The hallway light drops off 2.4 GHz every few hours; token eyJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJhYmMifQ.abcdefghijklmnop was in the log",
-        "next": "Open the router's page, sign in with me, and move 2.4 GHz to channel 1, 6 or 11.",
+    model.call_tool("console_cannot", {
+        "why": "it needs the router's own settings page.",
+        "found": "The hallway light drops off every few hours; token eyJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJhYmMifQ.abcdefghijklmnop was in the log",
+        "steps": ["Open your router's app.", "Move 2.4 GHz to channel 1, 6 or 11.", 7],
     })
     _, events = await chat(hass, hass_ws_client, "can you change my router's wifi channel")
     reply = events[-1]["reply"]
-    assert reply.startswith("I can't do that from this chat (it needs the router's own settings page). Claude Code can.")
-    assert "1. Open Claude Code on a computer on your home network." in reply and "```text" in reply
-    block = reply.split("```text\n")[1].split("\n```")[0]
-    assert "What I asked Console's chat: Fix the Wi-Fi channel on my router" in block
-    assert "What I need you to do: Open the router's page" in block
-    assert "never ask me to paste a password" in block
-    assert "eyJhbGci" not in reply and "[removed]" in block  # nothing token-shaped gets through
-    assert "Handed to Claude Code" in titles(events)
-    assert len(model.calls) == 1  # no second model call: the handoff is the reply
+    assert reply.startswith("I can't do that one yet: it needs the router's own settings page.\n\nThe hallway light drops off")
+    assert reply.endswith("1. Open your router's app.\n2. Move 2.4 GHz to channel 1, 6 or 11.")
+    assert "eyJhbGci" not in reply and "[removed]" in reply  # nothing token-shaped gets through
+    assert "Can't be done from here" in titles(events)
+    assert len(model.calls) == 1  # no second model call: that is the reply
+
+
+def test_nothing_a_household_reads_sends_them_to_another_companys_assistant():
+    """Owner, 2026-12-23: Console is built on open models, and nobody in the house is asked to get anything else."""
+    folder = Path(__file__).parent.parent / "custom_components/console"
+    for file in (folder / "wording.py", folder / "about.py", folder / "tools.py", *(folder / "www").glob("*.js")):
+        said = [line for line in file.read_text().splitlines() if re.search(r"\b(Claude|Gemini|ChatGPT|GPT-\d)\b", line) and not line.strip().startswith(("#", "//", "*"))]
+        assert not said, (file.name, said[:3])
+
+
+def test_every_model_console_uses_is_an_open_one():
+    from custom_components.console import const, voice
+
+    models = {value for name, value in vars(const).items() if isinstance(value, str) and re.fullmatch(r"[a-z0-9-]+/[a-z0-9.-]+", value) and name.isupper() and "MODEL" in name or name.startswith("GLM")}
+    assert models and all(str(model).split("/")[0] in ("deepseek", "z-ai") for model in models), models
+    assert voice.HEAR.startswith("openai/whisper") and voice.SAY.startswith("hexgrad/kokoro")
 
 
 async def test_a_chat_is_a_thread_kept_on_the_box_and_comes_back_ten_at_a_time(hass, console, model, hass_ws_client):

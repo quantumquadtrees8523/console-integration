@@ -381,7 +381,7 @@ async def test_the_button_is_in_the_reply_and_on_the_askers_own_phone(hass, cons
     model.say("It needs your sign-in. I sent it to your phone too. [[setup]]")
     mocked, _ = pretend("login")
     with mocked:
-        reply = await ask(hass, "hey console, connect hue", Context(user_id=hass_admin_user.id))
+        reply = await ask(hass, "could you get hue going so the hall lamp works from here", Context(user_id=hass_admin_user.id))
         await hass.async_block_till_done()
     address = mine[0].data["data"]["url"]
     assert address.startswith("/console-home/add?setup=hue&at=")

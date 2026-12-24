@@ -24,7 +24,7 @@ async def facts(hass: HomeAssistant) -> dict[str, Any]:
             "Console is the opinionated layer on Home Assistant and Sunrise: this chat's agent, the Home "
             "dashboard, Console settings in the sidebar (plan and usage, what the house knows about you, AI "
             "features, how the box is doing, general), and the "
-            "link to Console's relay, which lets the household open the house away from home and connect Claude."
+            "link to Console's relay, which lets the household open the house away from home."
         ),
         "versions": {"console": VERSION, "sunrise": str(sunrise.version) if sunrise and sunrise.version else None, "home_assistant": HA_VERSION},
         "plan": {
@@ -40,7 +40,7 @@ async def facts(hass: HomeAssistant) -> dict[str, Any]:
         "cloud_agent": data.cloud_state(),
         "off_switches": {
             "AI in this house": {"on": data.switch("ai"), "off_means": "no AI agent can use this house's tools; plain commands still work"},
-            "Cloud access": {"on": data.switch("cloud"), "off_means": "the house is off Console's relay: no access from outside, no Claude through the connector, no cloud agent; it can only be turned back on from inside the house"},
+            "Cloud access": {"on": data.switch("cloud"), "off_means": "the house is off Console's relay: no access from outside, no other agent through the connector, no cloud agent; it can only be turned back on from inside the house"},
             "where": "Home dashboard tiles, or Console settings > General",
         },
         "ai_features": {
@@ -83,7 +83,7 @@ async def facts(hass: HomeAssistant) -> dict[str, Any]:
             "see or handle passwords, keys or tokens",
             "turn the off switches, its own switch or support mode on or off",
         ],
-        "when_it_cannot": "call console_handoff: the person gets steps and a block to paste into Claude Code",
+        "when_it_cannot": "call console_cannot: the person is told plainly, with the nearest thing they can do",
         "what_is_kept": (
             "Chats are kept on this box only, per signed-in person, as threads with the steps behind each reply, "
             "and are deletable in the chat card's list and in Console settings under What the house knows about "

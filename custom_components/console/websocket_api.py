@@ -17,6 +17,7 @@ from . import backups, dashboard, features, knows, metrics, preferences, suggest
 from .const import DOMAIN, PATH_CHAT, ROUTE_LOCAL
 from .history import new_id
 from .status import status
+from .stop import BACK_S, Stopped
 from .trail import LiveTurn
 
 EARLIER = 20  # messages of a thread given to a model that starts fresh on it (after a restart, or a long pause)
@@ -44,6 +45,7 @@ def async_setup(hass: HomeAssistant) -> None:
         ws_backup_now,
         ws_chat,
         ws_chat_watch,
+        ws_chat_cancel,
         ws_chat_threads,
         ws_chat_history,
         ws_chat_thread_delete,
@@ -284,23 +286,27 @@ async def ws_chat(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
         send({"kind": "done", "reply": "", "thread_id": thread_id, "conversation_id": thread_id, "error": True})
         return
     data.earlier[thread_id] = data.history.context(user_id, thread_id, EARLIER)
-    data.streams[thread_id] = live.emit
+    data.streams[thread_id], data.stops[thread_id] = live.emit, live.stop
     data.history.add(user_id, "you", text, thread_id)
     started = time.monotonic()
     try:
         context = connection.context(msg)
         data.via[context.id] = PATH_CHAT
-        result = await conversation.async_converse(
+        result = await live.stop.race(conversation.async_converse(
             hass, text, thread_id, context, hass.config.language, agent_id="conversation.console",
             extra_system_prompt=voice.BRIEF if msg["spoken"] else None,
-        )
+        ), grace=BACK_S)
         speech = (result.response.speech.get("plain") or {}).get("speech") or ""
         failed = result.response.response_type.value == "error"
+    except Stopped:  # it was pressed, and the agent didn't end the request in time by itself
+        live.stop.worked = True
+        speech, failed = wording.stopped([], [], still=True), False
     except Exception as error:  # noqa: BLE001 (whatever went wrong, the card must hear the end of the turn)
         speech, failed = wording.MODEL_FAILED_REPLY, True
         _LOGGER.warning("Console: a chat turn failed (%s)", type(error).__name__)
     finally:
         data.streams.pop(thread_id, None)
+        data.stops.pop(thread_id, None)
         data.earlier.pop(thread_id, None)
         data.live.pop(thread_id, None)
         if "context" in locals():
@@ -311,9 +317,22 @@ async def ws_chat(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
     kept = live.kept
     data.history.add(
         user_id, "console", speech, thread_id,
-        failed=failed, steps=kept.steps, meta={k: kept.meta.get(k) for k in ("route", "cost_usd") if k in kept.meta} | {"ms": ms},
+        failed=failed, steps=kept.steps, meta={k: kept.meta.get(k) for k in ("route", "cost_usd", "choices") if k in kept.meta} | {"ms": ms},
     )  # fmt: skip
-    live.emit({"kind": "done", "reply": speech, "thread_id": thread_id, "conversation_id": thread_id, "error": failed, "ms": ms})
+    live.emit({"kind": "done", "reply": speech, "thread_id": thread_id, "conversation_id": thread_id, "error": failed, "ms": ms, "stopped": live.stop.worked})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "console/chat/cancel", vol.Required("thread_id"): str})
+@callback
+def ws_chat_cancel(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Stop, for the turn running in one of this person's chats (or anyone's, for an administrator). The answer says
+    whether there was one; the turn's own `done` says what had already happened. Closing the card is never a Stop."""
+    live = hass.data[DOMAIN].live.get(msg["thread_id"])
+    mine = live is not None and (live.user_id == connection.user.id or connection.user.is_admin)
+    if mine:
+        live.stop.press()
+        live.emit({"kind": "stopping"})
+    connection.send_result(msg["id"], {"stopping": mine})
 
 
 @websocket_api.websocket_command({vol.Required("type"): "console/chat/watch", vol.Required("thread_id"): str})

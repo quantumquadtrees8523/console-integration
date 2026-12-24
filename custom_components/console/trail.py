@@ -13,6 +13,8 @@ from collections.abc import Callable
 import json
 from typing import Any
 
+from .stop import Stop
+
 DETAIL_MAX = 600
 STEPS_KEPT = 40  # steps kept with one reply
 THINKING_KEPT = 2000  # characters of one stretch of thinking kept with a reply
@@ -195,6 +197,7 @@ class LiveTurn:
 
     def __init__(self, user_id: str) -> None:
         self.user_id = user_id
+        self.stop = Stop()
         self.kept = Kept()
         self._events: list[dict[str, Any]] = []
         self._listeners: list[Callable[[dict[str, Any]], None]] = []

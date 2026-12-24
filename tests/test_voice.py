@@ -27,7 +27,7 @@ async def test_a_recording_becomes_words_and_counts_towards_the_allowance(hass, 
     before = data.month()["spend_usd"]
     assert (await client.get(HEAR)).status == 200
     answer = await client.post(HEAR, data=WAV)
-    assert answer.status == 200 and await answer.json() == {"text": "Zebra lamp on."}
+    assert answer.status == 200 and (await answer.json())["text"] == "Zebra lamp on."
     sent = aioclient_mock.mock_calls[-1]
     assert sent[2]["model"] == voice.HEAR and base64.b64decode(sent[2]["input_audio"]["data"]) == WAV
     assert sent[3]["Authorization"].startswith("Bearer ")
@@ -41,10 +41,17 @@ async def test_a_reply_becomes_sound_in_a_voice_that_can_say_it(hass, client, ai
     before = data.month()["spend_usd"]
     answer = await client.post(SAY, json={"text": "The café lights are on."})
     assert answer.status == 200 and await answer.read() == b"sound" and answer.content_type == "audio/mpeg"
-    assert aioclient_mock.mock_calls[-1][2]["model"] == voice.SAY[0]
+    assert aioclient_mock.mock_calls[-1][2] | {"input": ""} == {"model": voice.SAY, "input": "", "voice": "af_heart", "response_format": "mp3"}
     assert data.month()["spend_usd"] > before
-    answer = await client.post(SAY, json={"text": "వంటగది లైట్లు ఆన్ చేశాను."})
-    assert answer.content_type == "audio/wav" and aioclient_mock.mock_calls[-1][2]["model"] == voice.SAY_ANY_LANGUAGE[0]
+    for text, its in (("रसोई की बत्ती जल रही है।", "hf_alpha"), ("キッチンの電気をつけました", "jf_alpha"), ("厨房的灯开了", "zf_xiaoxiao")):
+        assert (await client.post(SAY, json={"text": text})).status == 200 and aioclient_mock.mock_calls[-1][2]["voice"] == its
+
+
+@pytest.mark.parametrize(("text", "language"), [("వంటగది లైట్లు ఆన్ చేశాను.", "te"), ("Свет на кухне включён.", "ru"), ("부엌 불을 켰어요.", "ko"), ("የወጥ ቤት መብራት", "")])
+async def test_a_language_the_voice_cant_speak_is_left_to_the_phones_own(hass, client, aioclient_mock, text, language):
+    answer = await client.post(SAY, json={"text": text})
+    assert answer.status == 200 and await answer.json() == {"own_voice": language}
+    assert not aioclient_mock.mock_calls and hass.data[DOMAIN].month()["spend_usd"] == 0
 
 
 @pytest.mark.parametrize(
@@ -86,3 +93,18 @@ async def test_a_spoken_turn_is_told_it_will_be_heard(hass, console, model, hass
         while (event := await ws.receive_json()).get("event", {}).get("kind") != "done":
             assert event.get("success", True)
         assert (voice.BRIEF in model.calls[-1]["messages"][0]["content"]) is spoken
+
+
+async def test_a_short_reply_said_before_is_not_made_or_paid_for_again(hass, client, aioclient_mock):
+    link(hass.data[DOMAIN])
+    aioclient_mock.post("https://openrouter.ai/api/v1/audio/speech", content=b"ID3sound")
+    for _ in range(3):
+        answer = await client.post(SAY, json={"text": "Kitchen lights off."})
+        assert answer.status == 200 and await answer.read() == b"ID3sound"
+    assert len(aioclient_mock.mock_calls) == 1
+    long = "The kitchen lights are off, and everything else in the house is just as you left it this morning, I think."
+    for _ in range(2):
+        await client.post(SAY, json={"text": long})
+    assert len(aioclient_mock.mock_calls) == 3  # only short ones are kept
+    await hass.data[DOMAIN].async_erase()
+    assert not hass.data[DOMAIN].sounds

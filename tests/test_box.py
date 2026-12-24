@@ -102,7 +102,19 @@ async def test_the_chat_can_answer_the_same(hass, console, says) -> None:
     assert said["memory"] == "40% used, 2.0 GB of 4.0 GB" and said["in_short"] == wording.BOX_FINE
 
 
-def test_the_processor_is_believed_over_the_rest_of_the_board(monkeypatch) -> None:
+def test_the_processors_own_sensors_are_read_and_no_others(monkeypatch, tmp_path) -> None:
+    """One sensor that never answers (the Wi-Fi chip's, on an Arduino UNO Q) held up every reading for 5 seconds."""
+    for name, kind, warmth in (("thermal_zone0", "wlan-thermal", "70000"), ("thermal_zone1", "cpuss0-thermal", "41500"), ("thermal_zone2", "cpuss1-thermal", "broken")):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "type").write_text(kind + "\n")
+        (tmp_path / name / "temp").write_text(warmth + "\n")
+    monkeypatch.setattr(box, "ZONES", tmp_path)
+    monkeypatch.setattr(box.psutil, "sensors_temperatures", lambda: pytest.fail("every sensor was asked"), raising=False)
+    assert box._temperature() == 41.5
+
+
+def test_the_processor_is_believed_over_the_rest_of_the_board(monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr(box, "ZONES", tmp_path)  # a machine that says it another way
     row = lambda now: [SimpleNamespace(current=now)]  # noqa: E731
     monkeypatch.setattr(box.psutil, "sensors_temperatures", lambda: {"cpuss0_thermal": row(41.0), "camera_thermal": row(60.0)}, raising=False)
     assert box._temperature() == 41.0
