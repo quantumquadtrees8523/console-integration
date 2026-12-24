@@ -90,7 +90,12 @@ class ConsolePanel extends HTMLElement {
     try {
       this._status = await this._ws({ type: "console/status" });
       if (this._tab === "plan") { try { this._paths = await this._ws({ type: "console/usage/paths" }); } catch (e) { this._paths = null; } }
-      if (this._tab === "knows") this._knows = await this._ws({ type: "console/knows" });
+      if (this._tab === "knows") {
+        this._knows = await this._ws({ type: "console/knows" });
+        try { this._metrics = await this._ws({ type: "console/metrics" }); } catch (e) { this._metrics = null; }
+      }
+      // Which of Console's screens was opened, counted once per visit to a tab (usage details: a fixed name, nothing else).
+      if (this._seenTab !== this._tab) { this._seenTab = this._tab; this._ws({ type: "console/metrics/seen", screen: "settings_" + (this._tab === "settings" ? "general" : this._tab) }).catch(() => {}); }
       if (this._tab === "settings") this._backup = await this._ws({ type: "console/backup/status" });
       if (this._tab === "features") {
         try { this._features = await this._ws({ type: "console/features" }); } catch (e) { this._features = null; }
@@ -214,18 +219,41 @@ class ConsolePanel extends HTMLElement {
       <section><h2>Learned sentences</h2>
         <p class="soft">Phrasings this household says often, taught to Home Assistant's own agent so they run at home without the cloud.</p>${learned}</section>
       <section><h2>What is sent out</h2>
-        <p class="soft">Once in a while Console sends two things to Console's relay, and nothing else: no messages, no device names, no rooms, no times of day.</p>
+        <p class="soft">Once in a while Console sends these things to Console's relay, and nothing else: no messages, no device names, no rooms, no times of day.</p>
         <p class="soft"><b>1. This month's totals for this house.</b> This is exactly what is sent (<code>spend_usd</code> is in dollars: 0.12 there is 12 credits):</p>
         <pre>${esc(JSON.stringify(k.usage, null, 2))}</pre>
         <p class="soft"><b>2. What kind of thing each request was</b>, as a label from a fixed list, such as <code>lights.on_off</code> or <code>automations.create</code>. Console works the label out from what was done, not from your words. The relay adds these counts to one total for all houses together and does not keep them for this house. These are the counts on this box waiting to be sent:</p>
         <pre>${esc(JSON.stringify(k.topics || {}, null, 2))}</pre>
+        ${this._metricsHtml(s)}
         <p class="soft">To erase these counts along with everything else Console keeps, use General → Erase Console and Sunrise data.</p></section>
       <p class="soft">${esc(this._said)}</p>`;
+  }
+
+  // Usage details (metrics.py): every word here comes from the box (wording.METRICS_PAGE), and `body` is the exact text that is sent.
+  _metricsHtml(s) {
+    const m = this._metrics;
+    if (!m) return "";
+    const w = m.words;
+    let pretty = m.body;
+    try { pretty = JSON.stringify(JSON.parse(m.body), null, 2); } catch (e) { /* shown as it is */ }
+    return `<p class="soft"><b>3. ${esc(w.title)}.</b> ${esc(w.about)} ${esc(w.unlike)}</p>
+        <p><b>${esc(m.on ? w.on : w.off)}</b></p>
+        <p class="soft">${esc(w.off_means)}</p>
+        ${m.is_admin ? `<div class="row"><button class="act" data-do="switch" data-entity="switch.console_usage_details" data-on="${m.on ? "0" : "1"}">${esc(m.on ? w.turn_off : w.turn_on)}</button></div>` : ""}
+        ${m.held ? `<p class="soft">${esc(w.held)}</p>` : ""}
+        ${m.story ? `<p class="soft">${esc(w.story)}</p><p>${esc(m.story)}</p>` : ""}
+        <p class="soft">${esc(w.exact)}</p>
+        <details><summary>${esc(m.body.length)} bytes</summary><pre>${esc(pretty)}</pre><pre class="raw">${esc(m.body)}</pre></details>
+        <p class="soft">${esc(w.erase)}</p>`;
   }
 
   _settings(s) {
     const admin = s.is_admin;
     return `
+      <section><h2>Your house's name</h2>
+        ${admin ? `<p class="soft"><label for="house-name">What this house is called here, in Home Assistant and on Console's site. If it runs on an Arduino board, the board takes the name too, within a minute: “Lake House” is <code>lake-house</code> on your network.</label></p>
+        <form class="row" id="house-form"><input type="text" id="house-name" maxlength="60" autocomplete="off" value="${esc(this._houseName ?? this._hass.config.location_name)}" style="flex:1;min-width:180px;width:auto"><button class="act" type="submit">Save</button></form>` : `<p><b>${esc(this._hass.config.location_name)}</b></p><p class="soft">Someone who looks after this house can change it.</p>`}
+        <p class="soft" role="status">${esc(this._houseSaid || "")}</p></section>
       <section><h2>Home dashboard</h2>
         <p class="soft">Console builds the Home dashboard from your house: the chat, then lights, speakers and the rest of what you've exposed to Assist. It keeps it up to date until you edit it by hand.</p>
         <div class="row"><a href="${esc((s.dashboard || {}).url || "/console-home")}">Open Home</a>${admin ? `<button class="act" data-do="rebuild">Rebuild it from the house</button>` : ""}</div>
@@ -369,13 +397,25 @@ class ConsolePanel extends HTMLElement {
     const box = root.querySelector("console-box"); if (box) box.hass = this._hass;
     const nav = root.querySelector("nav"), on = nav.querySelector(".on"); // on a phone the tabs are wider than the screen
     if (on) nav.scrollLeft = on.offsetLeft - (nav.clientWidth - on.offsetWidth) / 2;
-    root.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => { this._tab = b.dataset.tab; this._said = ""; this._editing = null; this._code = null; this._load(); }));
+    root.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => { this._tab = b.dataset.tab; this._said = ""; this._houseName = null; this._houseSaid = ""; this._editing = null; this._code = null; this._load(); }));
+    const house = root.getElementById("house-form");
+    if (house) {
+      const typed = root.getElementById("house-name");
+      typed.addEventListener("input", () => { this._houseName = typed.value; }); // kept if the page draws again
+      house.addEventListener("submit", (event) => { event.preventDefault(); this._do("house-name", {}); });
+    }
     root.querySelectorAll("[data-do]").forEach((el) => el.addEventListener("click", (event) => { event.preventDefault(); this._do(el.dataset.do, el.dataset); }));
   }
 
   async _do(what, at) {
     try {
-      if (what === "mem-open") { this._editing = await this._ws({ type: "console/memory/read", name: at.name }); this._said = ""; }
+      if (what === "house-name") {
+        const name = (this._houseName ?? this._hass.config.location_name).trim().replace(/\s+/g, " ");
+        if (!name) { this._houseSaid = "Give the house a name."; return this._draw(); }
+        await this._ws({ type: "config/core/update", location_name: name });
+        this._houseName = name; this._houseSaid = `Saved. This house is called ${name}.`;
+      }
+      else if (what === "mem-open") { this._editing = await this._ws({ type: "console/memory/read", name: at.name }); this._said = ""; }
       else if (what === "mem-close") { this._editing = null; }
       else if (what === "mem-save") { await this._ws({ type: "console/memory/write", name: this._editing.name, text: this.shadowRoot.getElementById("memtext").value }); this._editing = null; this._said = "Saved."; }
       else if (what === "mem-delete") { if (!confirm(`Delete the note “${this._editing.name}”? It can be brought back from Sunrise's history.`)) return; await this._ws({ type: "console/memory/delete", name: this._editing.name }); this._editing = null; this._said = "Deleted."; }
@@ -424,7 +464,7 @@ class ConsolePanel extends HTMLElement {
         this._wipeSaid = at.level === "factory" ? "Home Assistant is restarting as a new install. This page will stop answering." : "Erased. Console and Sunrise have started again with nothing remembered, and this house is no longer connected to Console.";
         if (r.restarting) return this._draw();
       }
-    } catch (error) { if (what.startsWith("code-") || what === "backup-now") this._backupSaid = String(error.message || error); else if (what === "wipe" || what === "relink") this._wipeSaid = String(error.message || error); else if (what.startsWith("sugg-")) this._suggSaid = String(error.message || error); else this._said = String(error.message || error); }
+    } catch (error) { if (what === "house-name") this._houseSaid = `That didn't save: ${error.message || error}`; else if (what.startsWith("code-") || what === "backup-now") this._backupSaid = String(error.message || error); else if (what === "wipe" || what === "relink") this._wipeSaid = String(error.message || error); else if (what.startsWith("sugg-")) this._suggSaid = String(error.message || error); else this._said = String(error.message || error); }
     await this._load();
   }
 }
