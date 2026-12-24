@@ -306,9 +306,10 @@ async def test_an_hour_with_nothing_new_costs_nothing(hass, console, model, monk
     assert len(model.calls) == 2 and console.suggestions.state["last_run"]["why"] == "nothing new"
 
 
-async def test_a_suggestion_another_agent_saved_is_picked_up_and_the_phones_hear_of_it(hass, console, monkeypatch):
+async def test_a_suggestion_another_agent_saved_is_picked_up_and_the_phones_hear_of_it(hass, console, monkeypatch, freezer):
     """Claude, at the end of the welcome, saves the house's first suggestions with Sunrise's `routine`
     op=suggest. The box finds them by itself, with no model, and tells the phones once."""
+    freezer.move_to("2026-11-29T20:00:00+00:00")  # midday in the test house: at night the push is held (nudges.py)
     fake = _sunrise(hass, monkeypatch)
     pushes = []
 
