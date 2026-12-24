@@ -41,6 +41,7 @@ available to us"). So, for anything the house does by itself, in any of the repo
 5. **What doesn't fit goes to the cloud, if the household said yes.** Whatever falls out of a circle is offered to
    the cloud on its way out (`cloud.forward` in Sunrise). Without that yes, or without a cloud, it is simply gone,
    and the house works as well as before. Nothing that shows how people live leaves the box on our say-so (9).
+   Where people walk never does, yes or not (owner, 2026-12-24: "keep trips on the box").
 6. **A test fills it up.** It puts in years of a busy house and weighs the result (`tests/test_small_box.py` in Sunrise).
 
 *Today: 1 to 4 and 6 hold for what Sunrise gathers by itself. The cloud end of 5 isn't built: the relay keeps no
