@@ -17,7 +17,7 @@ import probatio as vol
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import llm
 
-from . import connect, dashboard, music, preferences, toolbox, wording
+from . import connect, dashboard, kept, music, preferences, toolbox, wording
 from .const import DOMAIN, NAME
 
 API_ID = DOMAIN
@@ -72,7 +72,8 @@ class MusicTool(llm.Tool):
 
     async def async_call(self, hass: HomeAssistant, tool_input: llm.ToolInput, llm_context: llm.LLMContext) -> llm.ToolResult:
         try:
-            return llm.ToolResult(data=await music.run(hass, dict(tool_input.tool_args or {})), error=False)
+            held = await kept.holds(hass, llm_context.context.user_id if llm_context.context else None)
+            return llm.ToolResult(data=await music.run(hass, dict(tool_input.tool_args or {}), held), error=False)
         except music.Refused as error:
             return llm.ToolResult(data={"error": str(error)}, error=False)
 
@@ -227,7 +228,8 @@ class MoreTools(llm.Tool):
         "You see only the tools most requests need. This brings more, ready for your next step. kind is one of: routines "
         "(automations, schedules, what changed, undo, checkpoints), devices (diagnose, fix, network, find and add new "
         "ones, names and rooms), dashboards, console (its settings, facts, usage, speed, updates, this person's "
-        "earlier chats), notes_and_skills (remember and forget things, step-by-step skills)."
+        "earlier chats), notes_and_skills (remember and forget things, step-by-step skills), rules (what only "
+        "administrators may do here)."
     )
     parameters = vol.Schema({vol.Required("kind", description="which kind of tools"): vol.In(list(toolbox.GROUPS))})
     annotations = llm.ToolAnnotations(read_only=True, destructive=False, idempotent=True, open_world=False)

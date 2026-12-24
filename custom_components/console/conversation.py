@@ -31,7 +31,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.json import json_dumps
 
-from . import connect, features, metrics, openrouter, preferences, router, timings, toolbox, tools, topics, wording
+from . import connect, features, kept, metrics, openrouter, preferences, router, timings, toolbox, tools, topics, wording
 from .const import (
     AGENT_NAME,
     DOMAIN,
@@ -537,13 +537,20 @@ class ConsoleAgent(conversation.ConversationEntity):
         """Home Assistant's own agent: sentence triggers (learned sentences live there), then its
         built-in intents. None when it has no confident answer."""
         matched: dict[str, str] = {}
+        held = await kept.holds(self.hass, user_input.context.user_id if user_input.context else None)
+        stopped: list[tuple[str, bool]] = []
 
         def note(result) -> bool:
             matched["intent"] = result.intent.name
             kind = (getattr(result, "entities", None) or {}).get("domain")
             if kind is not None and isinstance(getattr(kind, "value", None), str):
                 matched["domain"] = kind.value  # "light", from "the lights": a kind of thing, never a name
-            return False  # never filter: this only records what matched
+            if held is not None:
+                why, everything = kept.of_sentence(self.hass, result, held)
+                if why:
+                    stopped.append((why, everything))
+                    return True  # not done: an administrator keeps it, or part of it
+            return False  # otherwise this only records what matched
 
         try:
             said = await conversation.async_handle_sentence_triggers(self.hass, user_input, chat_log)
@@ -561,6 +568,12 @@ class ConsoleAgent(conversation.ConversationEntity):
                 topic = topics.for_intent(matched.get("intent"), kinds or matched.get("domain"))
         except Exception:  # noqa: BLE001 (whatever the local agent trips on, the cloud agent gets the turn)
             _LOGGER.exception("Console: the local agent failed")
+            return None
+        if stopped and (stopped[0][1] or self.data.cloud_state() not in ("ok", "near_limit")):
+            trail.step("Not done", "An administrator of this house keeps that for themselves.")
+            return self._say(user_input, chat_log, stopped[0][0], ROUTE_LOCAL, category, True)
+        if response is None and stopped:  # some of it is anyone's: the cloud agent does that part, held to the same rules
+            trail.step("Tried at home first", "Part of that is kept for administrators, so it needs sorting out.")
             return None
         if response is None:
             trail.step("Tried at home first", "Home Assistant's own agent didn't recognise this sentence.")

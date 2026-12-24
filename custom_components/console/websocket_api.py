@@ -411,7 +411,7 @@ async def ws_suggestions(hass: HomeAssistant, connection: websocket_api.ActiveCo
     page the suggested routines, the weekly run's setting and its last run."""
     data = hass.data[DOMAIN]
     routines = data.cloud_state() not in ("ai_off", "cloud_off")  # the tools behind a suggested routine are off
-    answer = await data.suggestions.listing(admin=connection.user.is_admin, routines=routines)
+    answer = await data.suggestions.listing(admin=connection.user.is_admin, routines=routines, user_id=connection.user.id)
     if not data.feature(features.CHIPS):
         answer["suggested"], answer["quick"] = [], []
     connection.send_result(

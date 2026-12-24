@@ -141,6 +141,7 @@ _PLAIN_TOOLS = {
     "memory_read": "memory.ask",
     "memory_list": "memory.ask",
     "skill_update": "skills.change",
+    "house_rules": "house.change",
     "usage": "plan.ask",
     "about": "help.ask",
     "settings": "help.change",

@@ -69,7 +69,7 @@ from homeassistant.helpers import area_registry as ar, device_registry as dr, en
 from homeassistant.helpers.event import async_track_time_change, async_track_time_interval
 from homeassistant.util import dt as dt_util
 
-from . import metrics, wording
+from . import kept, metrics, wording
 from .const import DOMAIN, LLM_API_SUNRISE, PATH_SUGGESTIONS, PATH_TAPS
 
 _LOGGER = logging.getLogger(__name__)
@@ -342,6 +342,11 @@ class Suggestions:
                         "area_id": area.id if area else None, "area": area.name if area else None})
         return sorted(out, key=lambda t: t["id"])
 
+    async def _things_for(self, user_id: str | None) -> list[dict[str, Any]]:
+        """The same, without what the house rules keep from this person (kept.py): never offered, never tapped."""
+        held = await kept.holds(self.hass, user_id)
+        return [t for t in self._things() if held is None or not held([t["id"]])]
+
     def _recipe(self, key: str, things: list[dict[str, Any]] | None = None) -> dict[str, Any] | None:
         """What a suggestion made at home is, worked out from its key and the house as it is now: its
         name, and either the action and the things it acts on, or the words it asks Console. None when the
@@ -428,7 +433,7 @@ class Suggestions:
         return {"id": item["id"], "kind": "routine", "name": item["name"], "why": item.get("description") or "",
                 "taps": int(item.get("taps") or 0), "quick": bool(item.get("quick")), "auto": bool(item.get("auto"))}
 
-    async def listing(self, *, admin: bool = True, routines: bool = True) -> dict[str, Any]:
+    async def listing(self, *, admin: bool = True, routines: bool = True, user_id: str | None = None) -> dict[str, Any]:
         """What the chat shows (`suggested`, always SHOWN of them, and `quick`), and what the settings page
         lists. Suggested routines change the house's setup when they are tried, which only an
         administrator may do, so they are shown to administrators only; `routines` is False when the
@@ -436,7 +441,7 @@ class Suggestions:
         state = self.state
         self._tidy()
         await self._refresh_usage()
-        things = self._things()
+        things = self._things() if admin else await self._things_for(user_id)
         home = state["home"]
         available = self._sunrise()
         items = state["items"] if routines and available and admin else []
@@ -713,7 +718,7 @@ class Suggestions:
             done = wording.routine_ran(name, tried.get("things") or [])
             things = tried.get("things") or []
         else:
-            recipe = self._recipe(sid)
+            recipe = self._recipe(sid, await self._things_for(user_id))
             if recipe is None:
                 raise Refused(wording.SUGGESTION_GONE)
             row, name, kind = state["home"].setdefault(sid, {}), recipe["name"], recipe["kind"]
@@ -753,11 +758,11 @@ class Suggestions:
 
     async def _auto(self, item: dict[str, Any], user_id: str) -> bool:
         """Let a suggested routine run by itself from now on (Sunrise's op=keep). It stays in the list."""
-        kept = await self._routine({"op": "keep", "id": item["id"]}, user_id)
-        if not kept.get("ok"):
+        done = await self._routine({"op": "keep", "id": item["id"]}, user_id)
+        if not done.get("ok"):
             return False
         item["auto"] = True
-        self.state["kept"].append({"name": item["name"], "entity_id": kept.get("entity_id"), "change_id": kept.get("change_id"),
+        self.state["kept"].append({"name": item["name"], "entity_id": done.get("entity_id"), "change_id": done.get("change_id"),
                                    "at": self.data.now().isoformat()})
         self._count("kept")
         return True

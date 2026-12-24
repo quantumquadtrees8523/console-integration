@@ -79,6 +79,7 @@ _SUNRISE_TOOLS = (
     "house_map", "act", "audit", "diagnose_device", "fix_device", "registry_edit", "discovered", "changes",
     "routine", "undo", "backup", "update", "network_check", "usage", "list_skills", "get_skill", "skill_update",
     "memory_list", "memory_read", "memory_write", "memory_delete", "behavior_log", "behavior_revert", "log_run",
+    "house_rules",
 )  # fmt: skip
 _CONSOLE_TOOLS = ("music", "dashboard", "about", "chat_history", "console_handoff", "console_escalate",
                   "settings", "connect", "timings", "more_tools")  # fmt: skip

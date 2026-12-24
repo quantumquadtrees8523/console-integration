@@ -21,6 +21,8 @@ import uuid
 
 from homeassistant.core import Context, HomeAssistant, callback
 
+from . import kept
+
 LEARN_AFTER = 3
 SAFE_DOMAINS = ("light", "switch", "fan", "scene", "input_boolean", "media_player")
 MAX_PHRASES = 400
@@ -70,6 +72,8 @@ class Learned:
             _LOGGER.warning("Console: a learned sentence couldn't be registered and was skipped")
 
     async def _run(self, item: dict[str, Any], context: Context | None) -> str:
+        if (held := await kept.holds(self.hass, context.user_id if context else None)) and (why := held(item["entity_ids"], item["action"])):
+            return why
         domain, _, service = item["action"].partition(".")
         await self.hass.services.async_call(
             domain, service, {**item.get("data", {}), "entity_id": item["entity_ids"]}, blocking=True, context=context
