@@ -23,6 +23,7 @@ from homeassistant.helpers import area_registry as ar, device_registry as dr, en
 from homeassistant.util import dt as dt_util
 
 from . import theme, wording
+from .const import STATIC_URL
 
 URL_PATH = "console-home"
 TITLE = "Home"
@@ -113,11 +114,12 @@ def _by_room(hass: HomeAssistant, entity_ids: list[str]) -> list[dict[str, Any]]
     return [{"name": wording.NO_ROOM if area == "~" else area, "entities": found[area]} for area in sorted(found)]
 
 
-def build(hass: HomeAssistant) -> dict[str, Any]:
+def build(hass: HomeAssistant, admins: list[str] | None = None) -> dict[str, Any]:
     """The Home dashboard's config for this house right now, in Console's own cards (www/console.js): the
     chat, then the house: the greeting and the scenes across the top, the lights and speakers room by room,
     then climate, the doors, shades and switches, and the two off switches with the way to the other screens.
-    A kind of thing this house doesn't have gets no card."""
+    A kind of thing this house doesn't have gets no card. Adding things is for `admins`, the only people
+    Home Assistant lets do it: nobody else is shown that tab."""
     things = _exposed_things(hass)
 
     def of(*domains: str) -> list[str]:
@@ -160,16 +162,19 @@ def build(hass: HomeAssistant) -> dict[str, Any]:
     chat = {"type": "custom:console-chat-card", "title": "", "front": True, "lights": greeting["lights"], "locks": greeting["locks"]}
     talk = {"type": "panel", "title": wording.SCREEN_CHAT, "path": "home", "theme": theme.NAME, "cards": [chat]}
     house = {"type": "sections", "title": wording.SCREEN_HOUSE, "path": "house", "theme": theme.NAME, "max_columns": 3, "dense_section_placement": True, "sections": sections}
-    return {"views": [talk, house, *screens]}
+    add = {"type": "panel", "title": wording.SCREEN_ADD, "path": "add", "theme": theme.NAME, "cards": [{"type": "custom:console-add-card"}]}
+    if admins:
+        add["visible"] = [{"user": user_id} for user_id in admins]
+    return {"views": [talk, house, add, *screens]}
 
 
 # The tabs Console writes. A tab with any other path is somebody's own, and a rebuild keeps it.
-OWN_VIEWS = ("home", "house", "devices", "routines", "notifications")
+OWN_VIEWS = ("home", "house", "add", "devices", "routines", "notifications")
 
 
 def _screens() -> list[dict[str, Any]]:
     """Console's other screens: devices, routines and notifications (www/console-screens.js), opened from the
-    house's screen and left with Back, so the tabs stay two. They read the house themselves, so their config
+    house's screen and left with Back, so the tabs stay three. They read the house themselves, so their config
     names nothing in it."""
 
     def screen(title: str, path: str, icon: str, *cards: dict[str, Any]) -> dict[str, Any]:
@@ -301,7 +306,8 @@ async def ensure(hass: HomeAssistant, data, *, force: bool = False, make_default
         current = await board.async_load(False)
     except Exception:  # noqa: BLE001 (no config saved yet)
         current = None
-    config = _with_their_tabs(build(hass), None if created else current)
+    admins = sorted(u.id for u in await hass.auth.async_get_users() if u.is_admin and u.is_active and not u.system_generated)
+    config = _with_their_tabs(build(hass, admins), None if created else current)
     did = "unchanged"
     if current is None or created:
         await board.async_save(config)
@@ -345,6 +351,12 @@ async def remove(hass: HomeAssistant, data) -> None:
                 await collection.async_delete_item(item["id"])
 
 
+def _ours(url: str) -> str:
+    """An address without the part that changes with each version: /console_static/<what's in it>/console.js."""
+    base = url.split("?")[0]
+    return f"{STATIC_URL}/{base.rsplit('/', 1)[-1]}" if base.startswith(f"{STATIC_URL}/") else base
+
+
 async def ensure_resource(hass: HomeAssistant, url: str) -> str:
     """Register the chat card as a dashboard resource. Dashboards load their resources fresh each
     time, so the card is there in the phone and tablet apps too, which keep an old copy of the page that
@@ -358,9 +370,8 @@ async def ensure_resource(hass: HomeAssistant, url: str) -> str:
     if not getattr(resources, "loaded", True):
         await resources.async_load()
         resources.loaded = True
-    base = url.split("?")[0]
     for item in list(resources.async_items()):
-        if str(item.get("url", "")).split("?")[0] == base:
+        if _ours(str(item.get("url", ""))) == _ours(url):
             if item["url"] == url:
                 return "unchanged"
             await resources.async_update_item(item["id"], {"res_type": "module", "url": url})

@@ -59,6 +59,7 @@ def async_setup(hass: HomeAssistant) -> None:
         ws_features_set,
         ws_settings_set,
         ws_usage_paths,
+        ws_box,
         ws_update_now,
         ws_chat_feed,
     ):
@@ -72,6 +73,14 @@ async def ws_status(hass: HomeAssistant, connection: websocket_api.ActiveConnect
     answer = status(hass, data) | {"is_admin": connection.user.is_admin}
     answer["onboarding"] = await knows.onboarding(hass, data)
     connection.send_result(msg["id"], answer)
+
+
+@websocket_api.websocket_command({vol.Required("type"): "console/box"})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_box(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """How the box is doing: memory, disk, processor, temperature. Only for looking."""
+    connection.send_result(msg["id"], await hass.data[DOMAIN].box.report())
 
 
 @websocket_api.websocket_command({vol.Required("type"): "console/onboarding/offered"})

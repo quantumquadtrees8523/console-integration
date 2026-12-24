@@ -9,7 +9,7 @@ from homeassistant.const import __version__ as HA_VERSION
 from homeassistant.core import HomeAssistant
 
 from . import features, music, preferences, wording
-from .const import DOMAIN, MODEL_FLASH, MODEL_PRO, VERSION
+from .const import DOMAIN, MODEL_NAMES, VERSION
 from .credits import credits
 from .state import next_reset
 
@@ -18,11 +18,12 @@ async def facts(hass: HomeAssistant) -> dict[str, Any]:
     data = hass.data[DOMAIN]
     sunrise = hass.data.get("integrations", {}).get("sunrise")
     plan = data.plan
+    quick, strong, spare = (MODEL_NAMES[model] for model in (*preferences.models(data), preferences.spare(data)))
     return {
         "what_console_is": (
             "Console is the opinionated layer on Home Assistant and Sunrise: this chat's agent, the Home "
             "dashboard, Console settings in the sidebar (plan and usage, what the house knows about you, AI "
-            "features, general), and the "
+            "features, how the box is doing, general), and the "
             "link to Console's relay, which lets the household open the house away from home and connect Claude."
         ),
         "versions": {"console": VERSION, "sunrise": str(sunrise.version) if sunrise and sunrise.version else None, "home_assistant": HA_VERSION},
@@ -47,6 +48,7 @@ async def facts(hass: HomeAssistant) -> dict[str, Any]:
             "now": {wording.FEATURES[row.key]["name"]: "on" if data.feature(row.key) else "off" for row in features.FEATURES},
             "where": "Console settings > AI features, or an administrator asks this chat (settings tool); the chat's own switch is only on that page",
         },
+        "whose_models": {"now": preferences.family(data), "choices": wording.SETTINGS["models"]["choices"], "to_change": "an administrator asks this chat"},
         "how_hard_it_thinks": {"now": preferences.level(data), "choices": wording.SETTINGS["thinking"]["choices"], "to_change": "an administrator asks this chat"},
         "chat_suggestions": (
             "The chat always shows three suggestions to tap, made on this box with no AI from what's on and how the "
@@ -55,11 +57,13 @@ async def facts(hass: HomeAssistant) -> dict[str, Any]:
         ),
         "support_mode": {"on": data.support.on(), "until": data.data["support"].get("until")},
         "relay_site": data.data.get("site"),
+        "this_box": await data.box.facts(),
         "how_a_request_is_answered": [
             "1. Home Assistant's own agent, at home: built-in sentences and sentences this house learned.",
-            f"2. {MODEL_FLASH} with thinking off, for a plain command.",
-            f"3. {MODEL_FLASH} with a little thinking, for everything else.",
-            f"4. {MODEL_PRO}, when the first model fails or asks for help, or when the house asked for the most thinking.",
+            f"2. {quick} with thinking off, for a plain command.",
+            f"3. {quick} with a little thinking, for everything else.",
+            f"4. {strong}, when the first model fails or asks for help, or when the house asked for the most thinking.",
+            f"5. {spare}, only when neither of those can be reached.",
         ],
         "music": {"music_assistant": music.entry_id(hass) is not None, "speakers": [p["name"] for p in music.players(hass)]},
         "this_chat_can": [

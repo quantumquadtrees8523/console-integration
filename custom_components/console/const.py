@@ -2,14 +2,19 @@
 
 DOMAIN = "console"
 NAME = "Console"
-VERSION = "0.24.0"
+VERSION = "0.25.0"
 
 AGENT_NAME = "Console"
 
-# The router's models (OpenRouter ids). Flash answers everything it can; Pro only after Flash fails or
-# hands a hard case up.
+# The router's models (OpenRouter ids). Console is built around two families, DeepSeek and GLM (owner,
+# 2026-12-23): each has a quick one that answers everything it can, and a stronger one for after it fails or
+# hands a hard case up. A house runs on one family and falls back on the other when it can't be reached.
 MODEL_FLASH = "deepseek/deepseek-v4.1-flash"
 MODEL_PRO = "deepseek/deepseek-v4-pro-0813"
+GLM_FLASH = "z-ai/glm-5.3-flash"
+GLM_PRO = "z-ai/glm-5.4"
+FAMILIES = {"deepseek": (MODEL_FLASH, MODEL_PRO), "glm": (GLM_FLASH, GLM_PRO)}
+MODEL_NAMES = {MODEL_FLASH: "DeepSeek V4.1 Flash", MODEL_PRO: "DeepSeek V4 Pro", GLM_FLASH: "GLM 5.3 Flash", GLM_PRO: "GLM 5.4"}
 EFFORT_FAST = "none"  # plain device commands: thinking off
 EFFORT_FULL = "low"  # everything else: a little thinking
 EFFORT_HIGH = "high"  # everything else, when the household asked Console to think harder (preferences.py)
@@ -19,7 +24,8 @@ MAX_TOOL_ROUNDS = 8  # for a plain command
 MAX_TOOL_ROUNDS_FULL = 24  # for everything else: a skill like welcome reads memory, the house and other skills
 
 # The most a provider may charge, in dollars per million tokens, when the fastest is chosen.
-MAX_PRICE = {MODEL_FLASH: {"prompt": 0.35, "completion": 1.5}, MODEL_PRO: {"prompt": 1.5, "completion": 5.0}}
+MAX_PRICE = {MODEL_FLASH: {"prompt": 0.35, "completion": 1.5}, MODEL_PRO: {"prompt": 1.5, "completion": 5.0},
+             GLM_FLASH: {"prompt": 0.2, "completion": 0.8}, GLM_PRO: {"prompt": 1.7, "completion": 5.5}}
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1"
 
@@ -38,11 +44,12 @@ PATH_VOICE = "voice"  # a voice speaker or satellite
 PATH_ASSIST = "assist"  # Assist in Home Assistant's own app or the Companion app, someone signed in
 PATH_SUGGESTIONS = "suggestions"  # the weekly suggested-routines run
 PATH_STYLE = "style"  # the weekly reply-style run (style.py)
+PATH_SETUP = "setup"  # setting up a service or device for someone (installer.py)
 PATH_AUTOMATIONS = "automations"  # an automation or script asking the agent (conversation.process)
 PATH_TAPS = "suggestion_taps"  # a tap on a suggested routine: runs at home, no AI
 PATH_CLAUDE = "claude"  # Claude and other agents, through the MCP server
 PATH_SUPPORT = "support"  # other agents' requests while support mode was on
-PATHS = (PATH_CHAT, PATH_VOICE, PATH_ASSIST, PATH_SUGGESTIONS, PATH_STYLE, PATH_AUTOMATIONS, PATH_TAPS, PATH_CLAUDE, PATH_SUPPORT)
+PATHS = (PATH_CHAT, PATH_VOICE, PATH_ASSIST, PATH_SUGGESTIONS, PATH_STYLE, PATH_SETUP, PATH_AUTOMATIONS, PATH_TAPS, PATH_CLAUDE, PATH_SUPPORT)
 
 # What each turn is counted as. Only these labels and their counts ever leave the box.
 CATEGORIES = ("control", "status", "customization", "setup", "troubleshooting", "other")

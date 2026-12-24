@@ -4,6 +4,7 @@ with the steps behind each reply, and handed to Claude Code when the chat can't 
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 from homeassistant.helpers import llm
 
@@ -337,9 +338,10 @@ async def test_the_card_is_also_a_dashboard_resource_for_the_phone_apps(hass, co
     from custom_components.console import dashboard
 
     urls = [item["url"] for item in hass.data[LOVELACE_DATA].resources.async_items()]
-    assert len(urls) == 2 and urls[0].startswith("/console_static/console-chat-card.js?v=") and urls[1].startswith("/console_static/console.js?v=")
+    assert len(urls) == 2 and urls[0].endswith("/console-chat-card.js") and urls[1].endswith("/console.js")
     assert await dashboard.ensure_resource(hass, urls[0]) == "unchanged"
-    assert await dashboard.ensure_resource(hass, "/console_static/console-chat-card.js?v=9.9.9") == "updated"
+    assert await dashboard.ensure_resource(hass, "/console_static/console-chat-card.js?v=0.24.0") == "updated"  # how it was before
+    assert await dashboard.ensure_resource(hass, "/console_static/0123456789ab/console-chat-card.js") == "updated"
     assert len(hass.data[LOVELACE_DATA].resources.async_items()) == 2
 
 
@@ -498,3 +500,34 @@ async def test_a_links_own_line_is_a_button_and_only_this_houses_pages_open_in_p
     script = await (await client.get("/console_static/console-chat-card.js")).text()
     assert 'p.firstChild.className = "tap"' in script
     assert "https?:" in script and "con(?:fig|sole)" in script and "javascript:" not in script  # no other kind of address is a link
+
+
+async def test_a_phone_never_mixes_a_file_it_kept_with_a_new_one(hass, console, hass_client, tmp_path):
+    """2026-12-23, on a real phone: the new page asked an old file it had kept for something that wasn't in it."""
+    from homeassistant.components.lovelace.const import LOVELACE_DATA
+
+    from custom_components.console import SERVED, _served_from
+
+    client, served = await hass_client(), hass.data[SERVED]
+    urls = [item["url"] for item in hass.data[LOVELACE_DATA].resources.async_items()]
+    panel = hass.data["frontend_panels"]["console"].config["_panel_custom"]["module_url"]
+    assert all(url.startswith(f"{served}/") for url in [*urls, panel])
+    for name in ("console.js", "console-hearth.js", "fonts/figtree-latin-wght-normal.woff2"):
+        kept, still = await client.get(f"{served}/{name}"), await client.get(f"/console_static/{name}")
+        assert kept.status == 200 and "max-age" in kept.headers["Cache-Control"]
+        assert still.status == 200  # a page that has been open since before the update
+    (tmp_path / "a.js").write_text("one")
+    before = _served_from(tmp_path)
+    assert _served_from(tmp_path) == before
+    (tmp_path / "a.js").write_text("two")
+    assert _served_from(tmp_path) != before
+
+
+def test_every_file_a_page_loads_is_the_one_beside_it():
+    import re
+
+    www = Path(__file__).parent.parent / "custom_components/console/www"
+    for path in www.glob("*.js"):
+        found = re.findall(r"""^import (?:.* from )?"(.+?)";|await import\((.+?)\)""", path.read_text(), re.MULTILINE)
+        for named in (first or later.strip('"') for first, later in found):
+            assert re.fullmatch(r"\./[\w-]+\.js", named) and (www / named).exists(), (path.name, named)

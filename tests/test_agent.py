@@ -78,10 +78,10 @@ async def test_flash_can_hand_a_hard_case_up_to_pro(hass, console, model):
     assert "console_escalate" not in [t["function"]["name"] for t in model.calls[1]["tools"]]
 
 
-async def test_when_both_models_fail_the_person_is_told_and_nothing_is_claimed(hass, console, model):
+async def test_when_every_model_fails_the_person_is_told_and_nothing_is_claimed(hass, console, model):
     link(console)
-    model.fail(openrouter.ModelError("timeout"))
-    model.fail(openrouter.ModelError("timeout"))
+    for _ in range(3):
+        model.fail(openrouter.ModelError("timeout"))
     reply = await ask(hass, "what should I automate next in this house")
     assert reply == wording.MODEL_FAILED_REPLY
     assert console.summary()["failed"] == 1
@@ -162,3 +162,45 @@ async def test_nothing_a_person_says_is_kept(hass, console, model):
     kept = json.dumps(console.data)
     assert "Priya" not in kept and "surprise" not in kept
     assert set(console.summary()) == {"period", "spend_usd", "turns", "ok", "failed", "by_route", "by_category", "by_agent"}
+
+
+async def test_a_house_runs_on_deepseek_or_glm_and_falls_back_on_the_other(hass, console, model):
+    """Owner, 2026-12-23: "we are building around deepseek and glm"."""
+    from custom_components.console import preferences
+    from custom_components.console.const import GLM_FLASH, GLM_PRO
+
+    link(console)
+    for _ in range(2):
+        model.fail(openrouter.ModelError("http 502"))
+    model.say("Here's an idea. [[customization]]")
+    assert await ask(hass, "what should I automate next in this house") == "Here's an idea."
+    assert [c["model"] for c in model.calls] == [MODEL_FLASH, MODEL_PRO, GLM_FLASH]
+    preferences.change(console, "models", "GLM")
+    model.calls.clear()
+    for _ in range(2):
+        model.fail(openrouter.ModelError("http 502"))
+    model.say("Another one. [[customization]]")
+    assert await ask(hass, "what else should I automate in this house") == "Another one."
+    assert [c["model"] for c in model.calls] == [GLM_FLASH, GLM_PRO, MODEL_FLASH]
+
+
+async def test_what_one_model_already_did_the_next_does_not_do_again(hass, console, model, lights_off):
+    """The light is off when both of the house's own models fail: the spare one finishes the reply, told what's done."""
+    link(console)
+    model.call_tool("assist__intent__HassTurnOff", {"name": "Kitchen light"})
+    model.fail(openrouter.ModelError("http 502"))
+    model.fail(openrouter.ModelError("http 502"))
+    model.say("The kitchen light is off. [[control]]")
+    said = await ask(hass, "please could you make the kitchen dark for me when you get a chance and explain why")
+    assert len(lights_off) == 1 and "off" in said
+    assert len(model.calls) == 4 and len({call["model"] for call in model.calls}) == 3
+    for call in model.calls[2:]:  # both of the others were shown what had been done
+        assert any(message["role"] == "tool" for message in call["messages"])
+
+
+async def test_a_model_that_fails_before_doing_anything_leaves_a_clean_start(hass, console, model):
+    link(console)
+    model.fail(openrouter.ModelError("http 502"))
+    model.say("Fine. [[other]]")
+    await ask(hass, "why does the house feel so cold in the mornings lately")
+    assert [message["role"] for message in model.calls[1]["messages"]] == [message["role"] for message in model.calls[0]["messages"]]

@@ -1,5 +1,4 @@
-"""Nudges: what Console tells the household's phones without being asked, and the one checklist it keeps
-in Home Assistant while a new house is being set up.
+"""Nudges: what Console tells the household's phones without being asked.
 
 - **A suggested routine is waiting** (suggestions.py): one push, with how many are waiting on the app's
   badge. A tap opens the Home dashboard, where the chat has them.
@@ -11,20 +10,19 @@ in Home Assistant while a new house is being set up.
   answers again the push is taken back and a short one says so.
 - **Quiet hours** (22:00 to 07:00 unless changed): nothing is pushed; what would have been is held and sent
   once at the end of quiet hours, the newest of each kind only.
-- **Setting up this house**: a notification in Home Assistant (the bell) with the steps and what's done, the
-  same steps Console's site shows (`setup` in the status report, the relay's protocol/tunnel.md). It
-  changes as steps are done and goes when all are.
+- **Setting up this house** is on Console's site only, for its owner (`setup` in the status report, the
+  relay's protocol/tunnel.md). Nothing in the house asks anyone to connect or download anything.
 
 Console keeps, per problem: its id, name and when it was told. Nothing a person said. Words are in wording.py."""
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import datetime
 import logging
 from typing import Any
 
 from homeassistant.core import Context, Event, HomeAssistant, callback
-from homeassistant.helpers.event import async_track_time_change, async_track_time_interval
+from homeassistant.helpers.event import async_track_time_change
 from homeassistant.util import dt as dt_util
 
 from . import knows, wording
@@ -37,14 +35,12 @@ TAPPED = "mobile_app_notification_action"
 FIX, HOW = "CONSOLE_FIX__", "CONSOLE_HOW__"
 QUIET = ("22:00", "07:00")
 HOME = "/console-home"
-SETUP_ID = "console_setup"
-SETUP_EVERY = timedelta(minutes=2)
 PROBLEMS_KEPT = 40
 OTHER_AGENTS = "other_agents"
 
 
 def fresh() -> dict[str, Any]:
-    return {"quiet": list(QUIET), "held": {}, "problems": {}, "claude": False, "setup_shown": ""}
+    return {"quiet": list(QUIET), "held": {}, "problems": {}, "claude": False}
 
 
 def _minutes(clock: str) -> int:
@@ -81,7 +77,6 @@ class Nudges:
             self.hass.bus.async_listen(CLEARED, self._cleared),
             self.hass.bus.async_listen(TAPPED, self._tapped),
             async_track_time_change(self.hass, self._morning, hour=end // 60, minute=end % 60, second=0),
-            async_track_time_interval(self.hass, self._setup_tick, SETUP_EVERY),
         ]
 
     @callback
@@ -223,7 +218,8 @@ class Nudges:
 
     async def setup(self) -> dict[str, Any]:
         """How far this house has got, in counts and yes/no only: what the relay passes to the household's
-        own admins as the site's steps, and what the checklist here is drawn from."""
+        owner as the site's steps. Nothing about setting up is shown in the house itself: everyone who lives
+        there would see it, and people who were invited are never asked to set anything up (owner, 2026-12-23)."""
         state = self.state
         if not state["claude"] and (self.data.summary()["by_agent"].get(OTHER_AGENTS) or 0) > 0:
             state["claude"] = True
@@ -239,33 +235,6 @@ class Nudges:
             "suggestions": self.data.suggestions.waiting(),
             "external_url": bool(site) and (self.hass.config.external_url or "").rstrip("/") == site,
         }
-
-    async def _setup_tick(self, _now: datetime | None = None) -> None:
-        try:
-            await self.show_setup()
-        except Exception:  # noqa: BLE001 (a checklist that can't be drawn mustn't stop Console)
-            _LOGGER.exception("Console: the setup checklist couldn't be drawn")
-
-    async def show_setup(self) -> str:
-        """Draw the checklist in Home Assistant's notifications, when it has changed; take it away when
-        every step is done. A house that was finished before this existed is never shown one."""
-        setup = await self.setup()
-        linked = self.data.cloud_state() != "not_linked"
-        text = wording.setup_checklist(setup, linked, self.data.data.get("site"))
-        done = linked and setup["claude"] and setup["welcome"] == "finished" and setup["phones"] > 0
-        state = self.state
-        if done:
-            if state["setup_shown"] not in ("", "done"):
-                await self.hass.services.async_call("persistent_notification", "dismiss", {"notification_id": SETUP_ID}, blocking=False)
-            shown = "done"
-        else:
-            shown = text
-            if state["setup_shown"] != text:
-                await self._bell(SETUP_ID, wording.SETUP_TITLE, text)
-        if state["setup_shown"] != shown:
-            state["setup_shown"] = shown
-            self.data.changed()
-        return shown
 
     async def point_home_at_the_site(self) -> bool:
         """Home Assistant's own outside address becomes Console's site, when it has none: that is the

@@ -16,12 +16,12 @@ import re
 from typing import Any
 
 from . import features, wording
-from .const import EFFORT_FULL, EFFORT_HIGH, MODEL_FLASH, MODEL_PRO
+from .const import EFFORT_FULL, EFFORT_HIGH, FAMILIES
 
-THINKING, QUIET = "thinking", "quiet_hours"
+THINKING, QUIET, BRAIN = "thinking", "quiet_hours", "models"
 # How hard Console thinks about anything that isn't a plain command: the model it starts on, and its effort.
 # Plain commands never think (router.py), whatever this says.
-LEVELS = {"usual": (MODEL_FLASH, EFFORT_FULL), "more": (MODEL_FLASH, EFFORT_HIGH), "most": (MODEL_PRO, EFFORT_HIGH)}
+LEVELS = {"usual": (0, EFFORT_FULL), "more": (0, EFFORT_HIGH), "most": (1, EFFORT_HIGH)}  # 0 the quick model, 1 the stronger
 # The settings that are an AI feature's own switch, by the name a person would use.
 SWITCHES = {
     "stronger_model": features.PRO,
@@ -48,11 +48,27 @@ def level(data) -> str:
     return kept if kept in LEVELS else "usual"
 
 
+def family(data) -> str:
+    """Whose models this house runs on: DeepSeek's or GLM's."""
+    kept = (data.data.get("preferences") or {}).get(BRAIN)
+    return kept if kept in FAMILIES else next(iter(FAMILIES))
+
+
+def models(data) -> tuple[str, str]:
+    """This house's quick model and its stronger one."""
+    return FAMILIES[family(data)]
+
+
+def spare(data) -> str:
+    """The other family's quick model, for when this house's own can't be reached."""
+    return next(quick for name, (quick, _) in FAMILIES.items() if name != family(data))
+
+
 def thinking(data) -> tuple[str, str]:
     """The model a request that needs thought starts on, and how much it thinks. With the stronger model
     switched off under AI features, "most" is as far as the first model goes."""
-    model, effort = LEVELS[level(data)]
-    return (MODEL_FLASH, effort) if model == MODEL_PRO and not data.feature(features.PRO) else (model, effort)
+    which, effort = LEVELS[level(data)]
+    return models(data)[which if data.feature(features.PRO) else 0], effort
 
 
 def _quiet(data) -> str:
@@ -65,6 +81,8 @@ def value(data, setting: str) -> str:
         return level(data)
     if setting == QUIET:
         return _quiet(data)
+    if setting == BRAIN:
+        return family(data)
     return "on" if features.is_on(data, SWITCHES[setting]) else "off"
 
 
@@ -90,6 +108,11 @@ def change(data, setting: str, wanted: str) -> Change:
         if wanted == "most" and not data.feature(features.PRO):
             raise Refused(wording.SETTINGS_NO_STRONGER)
         data.data.setdefault("preferences", {})[THINKING] = wanted
+        data.changed()
+    elif setting == BRAIN:
+        if wanted not in FAMILIES:
+            raise Refused(wording.SETTINGS_MODELS)
+        data.data.setdefault("preferences", {})[BRAIN] = wanted
         data.changed()
     elif setting == QUIET:
         if wanted == "off":

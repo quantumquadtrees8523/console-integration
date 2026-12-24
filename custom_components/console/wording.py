@@ -185,6 +185,14 @@ SETTINGS = {
         },
         "about": "Plain commands like \u201cturn off the lights\u201d are instant either way.",
     },
+    "models": {
+        "name": "Whose models Console runs on",
+        "choices": {
+            "deepseek": "DeepSeek: V4.1 Flash, and V4 Pro for the hard ones. GLM steps in when it can't be reached.",
+            "glm": "GLM: 5.3 Flash, and 5.4 for the hard ones. DeepSeek steps in when it can't be reached.",
+        },
+        "about": "Both cost about the same day to day.",
+    },
     "quiet_hours": {
         "name": "Quiet hours",
         "choices": "a start and an end on the 24-hour clock, like 22:00-07:00, or off",
@@ -198,6 +206,7 @@ SETTINGS = {
 TIMINGS_ADMIN = "Only a Home Assistant administrator can read how long things take."
 SETTINGS_ADMIN = "Only an administrator of this house can change that. Ask whoever set the house up."
 SETTINGS_LEVELS = "Thinking can be usual, more or most."
+SETTINGS_MODELS = "Console runs on DeepSeek or GLM. Say which one."
 SETTINGS_ON_OFF = "That one can only be on or off."
 SETTINGS_HOURS = "Give quiet hours as a start and an end, like 22:00-07:00, or say off."
 SETTINGS_NO_STRONGER = "The stronger model is switched off for this house. Turn it on first, then thinking can go to most."
@@ -209,11 +218,47 @@ def settings_unknown(setting: str) -> str:
 
 # --- connecting something by asking (connect.py) -------------------------------------------------------
 
-CONNECT_TAP = "Tap to sign in. It opens the setup page for it in your house."
-CONNECT_NEXT = "They sign in on that page. Console can't see the password. Once it's done they can ask you to use it."
+CONNECT_TAP = "Tap to go on. It opens right where you're needed."
 CONNECT_PHONE_LABEL = "Get your code"
 # What connecting one of these really brings, where people expect more than Home Assistant can do with it.
 CONNECT_GIVES = {
+    "hue": "Your Hue lights, rooms and switches, straight from the bridge.",
+    "lutron_caseta": "Your Caséta dimmers, shades and remotes, through the Smart Hub.",
+    "wiz": "Your WiZ bulbs and plugs, over your own Wi-Fi.",
+    "lifx": "Your LIFX lights, over your own Wi-Fi.",
+    "nanoleaf": "Your Nanoleaf panels and their scenes.",
+    "shelly": "Your Shelly switches, plugs and sensors, over your own Wi-Fi.",
+    "sonos": "Your Sonos speakers: play, group and set the volume from anywhere in the house.",
+    "cast": "Google and Nest speakers, Chromecasts and TVs with Cast built in.",
+    "apple_tv": "Your Apple TVs and HomePods: see what's playing, and play or pause it.",
+    "samsungtv": "Your Samsung TV: on and off, volume, and its apps.",
+    "webostv": "Your LG TV: on and off, volume, and its apps.",
+    "roku": "Your Roku: on and off, its apps, and what's playing.",
+    "androidtv_remote": "Your Android or Google TV: on and off, volume, and its apps.",
+    "ring": "Your Ring doorbells and cameras: who rang, what moved, and how the battery is.",
+    "reolink": "Your Reolink cameras, live and at home, with their motion and person alerts.",
+    "blink": "Your Blink cameras: motion, snapshots, and arming them.",
+    "nest": "Your Nest thermostats, cameras and doorbells.",
+    "ecobee": "Your ecobee thermostats and their room sensors.",
+    "sensibo": "Your air conditioners, through Sensibo.",
+    "tado": "Your tado° heating and cooling, room by room.",
+    "august": "Your August locks: see and lock them from here.",
+    "yale": "Your Yale locks: see and lock them from here.",
+    "schlage": "Your Schlage Wi-Fi locks: see and lock them from here.",
+    "roborock": "Your Roborock vacuums: start, dock, and clean one room.",
+    "roomba": "Your Roomba or Braava: start, pause and send it home.",
+    "smartthings": "Everything in your SmartThings account, from fridges to sensors.",
+    "matter": "Matter devices of any brand. It needs a Matter server running beside Home Assistant first.",
+    "homekit_controller": "Accessories made for Apple Home. Have the 8-digit code on the accessory ready.",
+    "homekit": "Puts this house into Apple Home. At the end, Home Assistant's notifications show a code for your iPhone to scan.",
+    "zha": "Zigbee devices of any brand. It needs a Zigbee stick plugged into this box.",
+    "mqtt": "Devices that speak MQTT. It needs an MQTT broker running in the house.",
+    "music_assistant": "Music on the speakers in this house. It needs a Music Assistant server running first.",
+    "teslemetry": "Your Tesla: charge, climate and doors, through Teslemetry.",
+    "opower": "Your energy use and its cost, from your utility's own site.",
+    "todoist": "Your Todoist lists, to read and add to by asking.",
+    "bring": "Your Bring! shopping lists, to read and add to by asking.",
+    "caldav": "Calendars from iCloud, Fastmail and others that speak CalDAV.",
     "google_drive": "Keeps this house's backups in Google Drive. It can't open or read other files there.",
     "google_sheets": "Lets routines add rows to a Google Sheet it makes. It can't read the person's other sheets.",
     "spotify": "Shows and controls what the person's Spotify is playing. Music on the house's speakers comes from Music Assistant.",
@@ -241,6 +286,178 @@ def connect_needs_key(name: str) -> str:
         f"{name} isn't one tap yet. Its maker wants this house to have a key of its own first: about ten minutes on a "
         "computer, once. After that, signing in is one tap for everybody here."
     )
+
+
+# --- everything there is to add (catalog.py) ---------------------------------------------------------
+
+SCREEN_ADD = "Add"
+SHELVES = {
+    "lights": "Lights", "music": "Music and TV", "watch": "Cameras and doorbells", "comfort": "Heating and air",
+    "doors": "Doors, locks and shades", "chores": "Cleaning, kitchen and garden", "all_in_one": "Works with almost anything",
+    "energy": "Energy and cars", "every_day": "Your day",
+}
+# How each one works, in a few words, and what adding it comes down to.
+HOW_LEAD = {
+    "home": "It works inside your home. I'll set it up, and only ask for what needs you.",
+    "online": "It works online. If it has an account, you sign in once. I'll do the rest.",
+    "key": "Its maker wants a key registered first. I'll show you where.",
+    "hand": "This one can't be added with a tap yet. Ask me, and I'll tell you what it takes.",
+}
+HOW = {
+    "home": "Runs at home", "online": "Works online", "key": "Needs a key first", "hand": "Not one tap yet",
+}
+
+
+# --- Console setting something up itself (installer.py) ----------------------------------------------
+# Short lines a person can follow at a glance. The first person is Console.
+
+SETUP_FOUND = "I found it on your network."
+SETUP_CONFIRMED = "Confirmed the next step."
+SETUP_ARRIVING = "It's in. Looking at what it brought."
+SETUP_YOUR_TURN = "Your turn"
+SETUP_ADMIN = "Someone who manages this house can add things."
+SETUP_OVER = "That setup is over. Start it again."
+SETUP_DID_IT = "Done, go on"
+SETUP_GO_ON = "Go on"
+SETUP_WHICH = "Which one is it?"
+# Said over a choice that Console never makes for anyone, because one of the ways undoes something.
+SETUP_ASK_FIRST = {
+    "zha": "Setting it up from new gives the stick a fresh Zigbee network. If it already runs one, everything joined to it has to be paired again.",
+}
+SETUP_SIGN_IN = "Sign in on their page. I'll carry on by myself as soon as you're back."
+SETUP_TRY_AGAIN = "That didn't work. Try it once more."
+SETUP_CHECK_FIELD = "Check this one."
+SETUP_PROMPT = """You fill in one page of a setup in a smart home, so the household doesn't have to.
+You get the page's own words, its fields, and a few facts about the house. Answer with one JSON object:
+{"values": {"<field>": <value>, ...}}
+- For a field with options, use one option's value exactly as written.
+- Use only what the page says and the facts given. Prefer the ordinary choice most homes would make.
+- Leave a field out when only the person could know it: their name, account, address, a code, which of two
+  things they own. Never guess those. Leaving a field out is always fine; a wrong guess is not.
+- Answer with the JSON only."""
+
+
+def _and(names: list[str]) -> str:
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+def setup_opening(name: str) -> str:
+    return f"Setting up {name}."
+
+
+def setup_sign_in(name: str) -> str:
+    return f"Sign in to {name}"
+
+
+def setup_needs(name: str) -> str:
+    return "A detail only you have"
+
+
+def setup_key(name: str) -> str:
+    return f"A key from {name}"
+
+
+def setup_no_stick(name: str) -> str:
+    return f"{name} needs its own stick, and I can't find one plugged into this box. Plug it into a USB port, then try again."
+
+
+# Ones that talk to a server of their own beside Home Assistant, when this box hasn't got it.
+SETUP_SERVER = {
+    "matter": "Matter needs a small Matter server running beside this house's Home Assistant, and this box doesn't have one yet. "
+    "Many Matter devices can be added through their maker's own name instead: search for the brand.",
+}
+
+
+def setup_start(name: str) -> str:
+    return f"Set up {name}"
+
+
+def setup_where(name: str) -> str:
+    return f"Where is {name}?"
+
+
+SETUP_NOT_FOUND = (
+    "I looked on your network and didn't find it. Check that it's switched on and on the same network as this house, then let me "
+    "look again. Or type its address, which its own app or your Wi-Fi router shows."
+)
+SETUP_LOOK_AGAIN = "Look again"
+
+
+def setup_none_found(name: str) -> str:
+    return f"I looked on your network and didn't find any {name}. Check that it's switched on and on the same network as this house, then try again."
+
+
+def setup_usual_failed(error: str) -> str:
+    return f"I tried the usual answer first, and it said: {error.rstrip('.')}."
+
+
+def setup_needs_you(name: str) -> str:
+    return f"{name}: your turn"
+
+
+def setup_go_on_with(name: str) -> str:
+    return f"Go on with {name}"
+
+
+def setup_watch(name: str) -> str:
+    return f"See how {name} is going"
+
+
+# What a setup is waiting for, for the reply in the chat.
+SETUP_NEEDS = {
+    "start": "one tap to start it, on the page behind the button",
+    "sign_in": "them to sign in on the maker's page", "fields": "something only they know (it's asked on the page behind the button, never in the chat)",
+    "choose": "them to pick one of a few choices", "do": "them to do something at the device; the page says what", "wait": "a hand at the device; the page says what",
+}
+
+
+def setup_filled(labels: list[str]) -> str:
+    return f"Filled in {_and(labels).lower()}." if labels else SETUP_CONFIRMED
+
+
+def setup_chose(label: str) -> str:
+    return f"Chose “{label}”."
+
+
+def setup_already(name: str) -> str:
+    return f"{name} is already set up here. There's nothing left to do."
+
+
+def setup_stopped(name: str, why: str) -> str:
+    return f"{name} couldn't be added." + (f" It said: {why.rstrip('.')}." if why else "") + " Nothing was changed. You can try again any time."
+
+
+def setup_someone_elses(name: str) -> str:
+    return f"Someone else is setting up {name} right now. Let them finish, or ask them to stop."
+
+
+def setup_broke(name: str) -> str:
+    return f"Setting up {name} stopped partway, and nothing was added. Try it once more; if it stops again, tell me in the chat and I'll look into it."
+
+
+def setup_expired(name: str) -> str:
+    return f"The setup for {name} waited too long and closed. Start it again and it goes straight to where you were."
+
+
+def setup_window(name: str) -> str:
+    return f"This page of {name}'s setup needs Home Assistant's own window. It's one tap, and it starts at the beginning."
+
+
+KINDS = {
+    "light": ("light", "lights"), "switch": ("switch", "switches"), "media_player": ("speaker or TV", "speakers and TVs"), "camera": ("camera", "cameras"),
+    "lock": ("lock", "locks"), "cover": ("shade or door", "shades and doors"), "climate": ("thermostat", "thermostats"), "fan": ("fan", "fans"),
+    "vacuum": ("vacuum", "vacuums"), "sensor": ("reading", "readings"), "binary_sensor": ("sensor", "sensors"), "calendar": ("calendar", "calendars"),
+    "todo": ("list", "lists"), "scene": ("scene", "scenes"), "weather": ("forecast", "forecasts"), "siren": ("siren", "sirens"),
+}
+
+
+def setup_done(name: str, devices: int, kinds: dict[str, int], working: bool) -> str:
+    if not working:
+        return f"{name} is added, but it isn't answering yet. I'll keep trying, and it'll start by itself when it does."
+    got = [f"{kinds[k]} {words[kinds[k] > 1]}" for k, words in KINDS.items() if kinds.get(k)][:3]
+    if got:
+        return f"{name} is ready. It brought {_and(got)}."
+    return f"{name} is ready." if devices else f"{name} is on. Anything it finds will show up by itself."
 
 
 def connect_phone(site: str | None) -> list[str]:
@@ -450,6 +667,16 @@ FEATURES = {
         ),
         "off": "Off: the note it already has is still followed. It just isn't updated.",
     },
+    "setup": {
+        "name": "Setting things up for you",
+        "what": (
+            "When you add a service or a device, Console walks through its setup and answers the plain questions itself. "
+            "It's shown the question's own words and a few facts about the house (its country, language and rooms), never "
+            "a password, a code or an address."
+        ),
+        "cost": "Low: most setups need no AI at all, and one that does costs well under a tenth of a credit.",
+        "off": "Off: Console still walks through the setup, and asks you every question it would have answered.",
+    },
     "chips": {
         "name": "Suggestions and quick actions in chat",
         "what": (
@@ -569,21 +796,33 @@ def nudge_prompt(name: str, kind: str, fix: bool) -> str:
     )
 
 
-SETUP_TITLE = "Setting up this house"
+# --- the box itself (box.py) ------------------------------------------------------------------------------
+
+BOX_FINE = "Your box is doing well."
+BOX_FLAGS = {
+    "disk": {"high": "Filling up", "full": "Almost full"},
+    "memory": {"high": "A little tight", "full": "Almost used up"},
+    "temperature": {"high": "Warm", "full": "Too hot"},
+    "processor": {"high": "Working hard"},
+}
 
 
-def setup_checklist(setup: dict, linked: bool, site: str | None) -> str:
-    """The steps a new house goes through, as Home Assistant's notification shows them (Markdown)."""
-    stage = int(setup.get("stage") or 0)
-    tour = "finished" if setup.get("welcome") == "finished" else f"stage {stage} of 4 done" if stage else "not started"
-    rows = [
-        (linked, "This box is online and linked to your account"),
-        (bool(setup.get("claude")), "Claude Code is connected to the house (say “set up my Console box” in Claude Code)"),
-        (setup.get("welcome") == "finished", f"The tour with Claude: {tour}"),
-        (int(setup.get("phones") or 0) > 0, "The Home Assistant app is on a phone, with Console's site as its server"),
-        (int(setup.get("suggestions") or 0) > 0, "First ideas are waiting in the chat"),
-    ]
-    lines = [f"{'✅' if done else '⬜'} {words}" for done, words in rows]
-    where = f"\n\nThe same steps, with the codes and links you need, are on [Console's site]({site}/_console/)." if site else ""
-    return "\n".join(lines) + where + "\n\nThis note updates itself and goes away when the house is set up."
+def box_backups(size: str) -> str:
+    return f"Old backups are a good place to start: they take up {size}."
 
+
+BOX_SAYS = {
+    "disk": {
+        "high": "The disk is filling up. There's time, but it's worth making some room.",
+        "full": "The disk is almost full. Home Assistant can stop saving history and backups, so make room soon.",
+    },
+    "memory": {
+        "high": "Memory is running a little tight. The house works; it may feel slower when a lot happens at once.",
+        "full": "Memory is almost used up. If the house feels slow, restarting Home Assistant usually frees some.",
+    },
+    "temperature": {
+        "high": "The box is running warm. Give it some air: nothing on top of it, and out of the sun.",
+        "full": "The box is too hot, and may slow itself down. Move it somewhere cooler with air around it.",
+    },
+    "processor": {"high": "The box has been working flat out for a quarter of an hour. That's unusual when nothing is being set up or backed up."},
+}

@@ -39,8 +39,7 @@ from .const import (
     LLM_API_SUNRISE,
     MAX_TOOL_ROUNDS,
     MAX_TOOL_ROUNDS_FULL,
-    MODEL_FLASH,
-    MODEL_PRO,
+    MODEL_NAMES,
     MODEL_TIMEOUT_HIGH_S,
     MODEL_TIMEOUT_S,
     PATH_ASSIST,
@@ -346,10 +345,12 @@ class ConsoleAgent(conversation.ConversationEntity):
         unattended = PATH.get() == PATH_SUGGESTIONS
         if unattended:
             route, effort = ROUTE_FULL, EFFORT_FAST
-        model = MODEL_FLASH
+        quick, strong = preferences.models(self.data)
+        model = quick
         if route == ROUTE_FULL and not unattended:  # as hard as this household asked it to think
             model, effort = preferences.thinking(self.data)
-            route = ROUTE_PRO if model == MODEL_PRO else route
+            route = ROUTE_PRO if model == strong else route
+        first, second = MODEL_NAMES[quick], MODEL_NAMES[strong]
         used = {_bare(call.tool_name) for content in chat_log.content for call in getattr(content, "tool_calls", None) or []}
         earlier = set().union(*(toolbox.of_tool(name) for name in used))
         groups = earlier | toolbox.for_text(user_input.text)
@@ -361,17 +362,17 @@ class ConsoleAgent(conversation.ConversationEntity):
         clock.note(prepare_ms=timings.since(preparing))
         trail.step(
             "Sent to the cloud agent",
-            "DeepSeek V4.1 Flash, thinking off: suggested routines never use thinking or the stronger model."
+            f"{first}, thinking off: suggested routines never use thinking or the stronger model."
             if unattended
-            else "DeepSeek V4.1 Flash, thinking off: this reads as a plain command."
+            else f"{first}, thinking off: this reads as a plain command."
             if route == ROUTE_FAST
-            else "DeepSeek V4.1 Flash, thinking off: this can be answered straight away."
+            else f"{first}, thinking off: this can be answered straight away."
             if effort == EFFORT_FAST
-            else "DeepSeek V4 Pro, thinking hard: this house asked for the most thinking."
-            if model == MODEL_PRO
-            else "DeepSeek V4.1 Flash, thinking hard: this house asked for more thinking."
+            else f"{second}, thinking hard: this house asked for the most thinking."
+            if model == strong
+            else f"{first}, thinking hard: this house asked for more thinking."
             if effort == EFFORT_HIGH
-            else "DeepSeek V4.1 Flash, with a little thinking: this isn't a plain command.",
+            else f"{first}, with a little thinking: this isn't a plain command.",
         )
         keep = len(chat_log.content)
         began = time.time()
@@ -382,18 +383,24 @@ class ConsoleAgent(conversation.ConversationEntity):
             except (openrouter.ModelError, Escalate) as why:
                 if not stronger:  # the stronger model is switched off under AI features: this is where it ends
                     raise openrouter.ModelError(f"no stronger model to hand to ({why})") from why
-                # Flash failed or handed it up: start the turn again on Pro.
+                # Flash failed or handed it up: Pro takes the turn, from where it got to if it already did something.
                 _LOGGER.info("Console: Flash gave the turn to Pro (%s)", type(why).__name__)
-                del chat_log.content[keep:]
-                turn.route, turn.calls, turn.label, turn.links, turn.groups = ROUTE_PRO, [], None, {}, set(toolbox.ALL)
-                trail.reset()
+                self._start_over(chat_log, keep, turn, trail)
+                turn.route, turn.groups = ROUTE_PRO, set(toolbox.ALL)
                 trail.step(
                     "Handed to the stronger model",
-                    "DeepSeek V4 Pro: the first model asked for help with this one."
+                    f"{second}: the first model asked for help with this one."
                     if isinstance(why, Escalate)
-                    else "DeepSeek V4 Pro: the first model failed, so this one starts the request again.",
+                    else f"{second}: the first model failed, so this one takes over.",
                 )
-                await self._run(chat_log, inference, MODEL_PRO, EFFORT_FULL, turn, trail, escalate=False)
+                try:
+                    await self._run(chat_log, inference, strong, EFFORT_FULL, turn, trail, escalate=False)
+                except openrouter.ModelError:
+                    # Neither of this house's own models could be reached: the other family's quick one has a go.
+                    spare = preferences.spare(self.data)
+                    self._start_over(chat_log, keep, turn, trail)
+                    trail.step("Handed to the spare model", f"{MODEL_NAMES[spare]}: this house's own models didn't answer.")
+                    await self._run(chat_log, inference, spare, EFFORT_FULL, turn, trail, escalate=False)
         except HandedOff as handed:
             del chat_log.content[keep:]
             trail.step("Handed to Claude Code", "This needs something the chat's tools can't do.")
@@ -433,6 +440,17 @@ class ConsoleAgent(conversation.ConversationEntity):
             turn.route, category, turn.model_calls, turn.cost_usd, (time.monotonic() - started) * 1000,
         )  # fmt: skip
         return conversation.async_get_result_from_chat_log(user_input, chat_log)
+
+    @staticmethod
+    def _start_over(chat_log: conversation.ChatLog, keep: int, turn: Turn, trail: Trail) -> None:
+        """Before another model takes a turn: a clean start, or, when tools have already run, what they did stays in
+        front of it. Without that it would do the same again: a toggle back, an announcement twice."""
+        turn.label = None
+        if any(isinstance(content, conversation.ToolResultContent) for content in chat_log.content[keep:]):
+            return
+        del chat_log.content[keep:]
+        turn.calls, turn.links = [], {}
+        trail.reset()
 
     def _earlier(self, chat_log: conversation.ChatLog) -> None:
         """A chat picked up where Home Assistant no longer remembers it (a restart, or a long pause):

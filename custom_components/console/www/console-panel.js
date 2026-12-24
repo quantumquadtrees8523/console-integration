@@ -1,13 +1,14 @@
 // Console settings, in Home Assistant's sidebar.
-// Four tabs: "Plan and usage", "What the house knows about you", "AI features" and "General".
+// Tabs: "Plan and usage", "What the house knows about you", "AI features", "This box" (administrators) and "General".
 const CATEGORY_NAMES = { control: "Controlling things", status: "Questions about the house", customization: "Customizing", setup: "Setting up", troubleshooting: "Fixing problems", other: "Other" };
 const ROUTE_NAMES = { local: "Answered at home (no cloud)", flash_fast: "Cloud agent, quick", flash: "Cloud agent", pro: "Cloud agent, stronger model", fallback: "Cloud agent unavailable", other_agent: "Another agent (Claude)" };
 const AGENT_NAMES = { console: "Console", other_agents: "Other agents (Claude)" };
 const STATE_NAMES = { ok: "Working", near_limit: "Working, allowance running low", over_limit: "Paused until next month", not_linked: "Not connected", cloud_off: "Off: cloud access is turned off (General → Cloud access)", ai_off: "Off: AI is turned off (General → AI in this house)" };
-const TABS = [["plan", "Plan and usage"], ["knows", "What the house knows about you"], ["features", "AI features"], ["settings", "General"]];
+const TABS = [["plan", "Plan and usage"], ["knows", "What the house knows about you"], ["features", "AI features"], ["box", "This box"], ["settings", "General"]];
 const TITLE = "Console settings";
 
 import { PAGE, PAGE_AFTER, follow } from "./console-hearth.js";
+import "./console-box.js";
 
 const STYLE = PAGE + `
   :host { display: block; background: var(--primary-background-color); min-height: 100vh; color: var(--primary-text-color); font-family: var(--paper-font-body1_-_font-family, Roboto, sans-serif); }
@@ -54,7 +55,7 @@ const STYLE = PAGE + `
   @media (max-width: 600px) { .facts td { display: block; width: auto !important; padding: 6px 0 0; } .facts td:last-child { border-top: 0; padding: 2px 0 8px; } }
 ` + PAGE_AFTER;
 
-const PATH_NAMES = { chat: "Chat card", voice: "Voice", assist: "Assist in the app", suggestions: "Suggested routines", style: "Weekly reply style", automations: "Automations and scripts",
+const PATH_NAMES = { chat: "Chat card", voice: "Voice", assist: "Assist in the app", suggestions: "Suggested routines", style: "Weekly reply style", setup: "Setting things up", automations: "Automations and scripts",
   suggestion_taps: "Taps on suggestions and quick actions", claude: "Claude and other agents", support: "While support mode was on" };
 const PATH_NOTES = { suggestion_taps: "they run at home", claude: "on your own Claude plan", support: "Console's operator, or anyone's Claude while it was on" };
 const credits = (n) => `${n} credit${Number(n) === 1 ? "" : "s"}`;
@@ -74,6 +75,8 @@ class ConsolePanel extends HTMLElement {
     const first = !this._hass;
     this._hass = hass;
     follow(this, hass);
+    const box = this.shadowRoot.querySelector("console-box");
+    if (box) box.hass = hass;
     const sensor = hass.states["sensor.console_cloud_agent"];
     const key = sensor ? sensor.state + sensor.attributes.percent_used + (sensor.attributes.support || "") + sensor.attributes.banner_kind : "";
     if (first || key !== this._key) { this._key = key; this._load(); }
@@ -237,12 +240,12 @@ class ConsolePanel extends HTMLElement {
         <div class="row"><button class="act ${s.switches.ai ? "danger" : ""}" data-do="switch" data-entity="switch.console_ai" data-on="${s.switches.ai ? "0" : "1"}">${s.switches.ai ? "Turn all AI off" : "Turn AI back on"}</button></div>
         <p class="soft">Both are also switches in Home Assistant (<code>switch.console_cloud_access</code>, <code>switch.console_ai</code>) and tiles on the Home dashboard.</p>
       </section>
-      <section><h2>Connect Claude</h2>
+      ${admin ? `<section><h2>Connect Claude</h2>
         <p class="soft">Claude can work on this house with the same tools as the chat, plus the things the chat can't do (a browser, the router's pages, a shell). ${s.site ? `In a terminal, add this house to Claude Code:` : "This house isn't linked to Console's site yet."}</p>
         ${s.site ? `<pre>claude mcp add --transport http --scope user console ${esc(s.site)}/api/mcp/sunrise</pre>
         <p class="soft">Then, inside Claude Code, type <code>/mcp</code>, pick <b>console</b> and choose <b>Authenticate</b>. A browser opens: sign in with Google if it asks, then with your Home Assistant username and password. (Newer versions of Claude Code can also do this step from the terminal: <code>claude mcp login console</code>.)</p>
         <p class="soft">In Claude on the web or phone: Settings → Connectors → Add custom connector, with the address <code>${esc(s.site)}/api/mcp/sunrise</code>.</p>` : ""}
-      </section>
+      </section>` : ""}
       <section><h2>Backups and your recovery code</h2>
         ${this._backup && this._backup.available ? `
         <p><b>${this._backup.encrypted ? "Backups are encrypted with your recovery code" : "No recovery code yet"}</b></p>
@@ -355,16 +358,19 @@ class ConsolePanel extends HTMLElement {
     if (!s) return;
     const root = this.shadowRoot;
     if (s.error) { root.innerHTML = `<style>${STYLE}</style><header>${TITLE}</header><main><section><h2>Console didn't answer</h2><p class="soft">${esc(s.error)}</p></section></main>`; return; }
-    const body = this._tab === "plan" ? this._plan(s) : this._tab === "knows" ? this._knowsTab(s) : this._tab === "features" ? this._featuresTab(s) : this._settings(s);
+    const body = this._tab === "plan" ? this._plan(s) : this._tab === "knows" ? this._knowsTab(s) : this._tab === "features" ? this._featuresTab(s) : this._tab === "box" ? "<console-box></console-box>" : this._settings(s);
     root.innerHTML = `<style>${STYLE}</style>
       <header><span id="menu"></span><span>${TITLE}</span></header>
-      <nav>${TABS.map(([key, name]) => `<button data-tab="${key}" class="${key === this._tab ? "on" : ""}">${name}</button>`).join("")}</nav>
+      <nav>${TABS.filter(([key]) => key !== "box" || s.is_admin).map(([key, name]) => `<button data-tab="${key}" class="${key === this._tab ? "on" : ""}">${name}</button>`).join("")}</nav>
       <main>${s.support && s.support.on ? `<div class="note on">Support mode is on until ${dayTime(s.support.until)}. Console's operator can open this house.</div>` : ""}${body}
         <p class="soft" style="text-align:center">Console ${esc(s.version)}${s.sunrise ? " · with Sunrise" : " · Sunrise isn't installed"}</p>
       </main>`;
     const menu = document.createElement("ha-menu-button");   // opens the sidebar on phones and narrow windows
     menu.hass = this._hass; menu.narrow = this._narrow;
     root.getElementById("menu").appendChild(menu);
+    const box = root.querySelector("console-box"); if (box) box.hass = this._hass;
+    const nav = root.querySelector("nav"), on = nav.querySelector(".on"); // on a phone the tabs are wider than the screen
+    if (on) nav.scrollLeft = on.offsetLeft - (nav.clientWidth - on.offsetWidth) / 2;
     root.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => { this._tab = b.dataset.tab; this._said = ""; this._editing = null; this._code = null; this._load(); }));
     root.querySelectorAll("[data-do]").forEach((el) => el.addEventListener("click", (event) => { event.preventDefault(); this._do(el.dataset.do, el.dataset); }));
   }

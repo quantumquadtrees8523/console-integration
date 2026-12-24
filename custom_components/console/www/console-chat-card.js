@@ -423,7 +423,7 @@ class ConsoleChatCard extends HTMLElement {
     this._note(""); show(true);
     this._dictation = { stop: () => Promise.resolve() };   // held while the page fetches the code
     try {
-      const { Dictation } = await import(`./console-call.js${new URL(import.meta.url).search}`);
+      const { Dictation } = await import("./console-call.js");
       this._dictation = new Dictation({
         audio, language: this._hass.language, fetch: (path, options) => this._hass.fetchWithAuth(path, options),
         wrote: (text) => { area.value = `${area.value.trimEnd()} ${text}`.trimStart(); this._sized(); area.scrollTop = area.scrollHeight; },
@@ -953,7 +953,7 @@ class ConsoleChatCard extends HTMLElement {
       });
     };
     try {
-      const { Call } = await import(`./console-call.js${new URL(import.meta.url).search}`);
+      const { Call } = await import("./console-call.js");
       this._call = new Call({
         host: this.shadowRoot.querySelector("ha-card"), audio, ask, language: this._hass.language,
         fetch: (path, options) => this._hass.fetchWithAuth(path, options),
