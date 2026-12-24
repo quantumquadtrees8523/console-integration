@@ -5,7 +5,7 @@ clear the entire user or else clear individual devices"). The People list on Con
 A device is a sign-in Home Assistant keeps (a refresh token) or a phone with its app. A phone has two ways in: its
 sign-in, and a webhook that needs none and can call services as the person. Ending a phone ends both. Home Assistant
 doesn't say which sign-in is which phone's, so a person's other phones with the same app are signed out with it, and
-`also` names them; they sign in again.
+`also` names them; they sign in again. Console's own apps say which sign-in is theirs, so ending one ends just that.
 
 Nothing here says where a device was: no address leaves the house.
 """
@@ -33,6 +33,18 @@ def _app(phone: ConfigEntry) -> str:
     return "android" if "android" in str(phone.data.get("app_id", "")).lower() else "apple"
 
 
+def _ways_in(phone: ConfigEntry, sign_ins: list[RefreshToken]) -> list[RefreshToken]:
+    """The sign-ins that are this phone's. Console's own apps say which one they registered with; Home Assistant's
+    don't, so for those it's every sign-in from the same app."""
+    if own := _own(phone):
+        return [one for one in sign_ins if one.id == own]
+    return [one for one in sign_ins if APPS.get((one.client_id or "").rstrip("/")) == _app(phone)]
+
+
+def _own(phone: ConfigEntry) -> str | None:
+    return (phone.data.get("app_data") or {}).get("console_sign_in")
+
+
 def _sign_ins(user: User, spare: str | None) -> list[RefreshToken]:
     """`spare`: the sign-in this request came with. It's how the site reaches the house, not a device."""
     return [one for one in user.refresh_tokens.values() if one.id != spare]
@@ -56,13 +68,14 @@ def _seen(*sign_ins: RefreshToken) -> str | None:
 
 def _devices(hass: HomeAssistant, user: User, spare: str | None) -> list[dict[str, Any]]:
     phones, left, out = _phones(hass, user), _sign_ins(user, spare), []
+    theirs = [phone for phone in phones if not _own(phone)]
     for phone in phones:
-        same = [one for one in left if APPS.get((one.client_id or "").rstrip("/")) == _app(phone)]
-        others = [_phone_name(other) for other in phones if other is not phone and _app(other) == _app(phone)]
+        same = _ways_in(phone, left)
+        others = [] if _own(phone) else [_phone_name(other) for other in theirs if other is not phone and _app(other) == _app(phone)]
         out.append({"id": PHONE + phone.entry_id, "kind": "phone", "name": _phone_name(phone), "seen": _seen(*same), "also": others})
-    with_app = {_app(phone) for phone in phones}
+    shown = {one.id for phone in phones for one in _ways_in(phone, left)}
     for one in left:
-        if APPS.get((one.client_id or "").rstrip("/")) in with_app:
+        if one.id in shown:
             continue
         kind, name = _named(one)
         out.append({"id": one.id, "kind": kind, "name": name, "seen": _seen(one), "also": []})
@@ -95,8 +108,7 @@ async def end(hass: HomeAssistant, user: User, device: str, spare: str | None) -
         phone = next((one for one in _phones(hass, user) if PHONE + one.entry_id == device), None)
         if phone is None:
             return False
-        ending = [one for one in _sign_ins(user, spare) if APPS.get((one.client_id or "").rstrip("/")) == _app(phone)]
-        for one in ending:
+        for one in _ways_in(phone, _sign_ins(user, spare)):
             hass.auth.async_remove_refresh_token(one)
         await hass.config_entries.async_remove(phone.entry_id)
         return True

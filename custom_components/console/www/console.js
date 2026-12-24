@@ -7,6 +7,7 @@
 import { firstName, hello, houseLine, HearthCard, esc, icon, ids, nameOf, register, rooms, shortName, unreachable } from "./console-hearth.js";
 import "./console-screens.js"; // Console's other screens (ask, devices, routines, notifications): one resource loads them all
 import "./console-homes.js"; // the home you're in and the way to your others
+import "./console-desktop.js"; // notifications in Console's desktop app
 import "./console-add.js"; // everything there is to add, and Console setting it up
 
 const rawIcon = (name) => `<ha-icon icon="${esc(name)}" aria-hidden="true"></ha-icon>`;
