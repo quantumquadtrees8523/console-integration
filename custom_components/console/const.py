@@ -2,7 +2,7 @@
 
 DOMAIN = "console"
 NAME = "Console"
-VERSION = "0.34.0"
+VERSION = "0.35.0"
 
 AGENT_NAME = "Console"
 

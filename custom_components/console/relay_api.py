@@ -250,7 +250,7 @@ class AllowView(HomeAssistantView):
                 return self.json_message("person needs id, name and admin.", 400)
             logins = hass.data[DOMAIN].logins
             try:
-                credentials = await logins.login(person["id"], person["name"].strip()[:60], person["admin"])
+                credentials = await logins.login(person["id"], person["name"].strip()[:60], person["admin"], person.get("guest", False))
             except SwitchedOff:
                 return self.json_message("That login is switched off in this house.", 403)
         # Home Assistant's create_auth_code() takes no challenge, so this calls what it calls.
@@ -274,7 +274,9 @@ class PeopleView(HomeAssistantView):
         if not isinstance(people, list) or not all(_is_person(one) for one in people):
             return self.json_message("Each of people needs id and admin.", 400)
         logins = request.app["hass"].data[DOMAIN].logins
-        return self.json({"ok": True, "ended": await logins.keep({one["id"]: one["admin"] for one in people})})
+        guests = frozenset(one["id"] for one in people if one.get("guest"))
+        ended = await logins.keep({one["id"]: one["admin"] for one in people}, guests)
+        return self.json({"ok": True, "ended": ended})
 
 
 class LinkTicketView(HomeAssistantView):
@@ -332,6 +334,8 @@ def _is_person(one: Any) -> bool:
         and isinstance(one.get("id"), str)
         and bool(PERSON_ID.fullmatch(one["id"]))
         and isinstance(one.get("admin"), bool)
+        and isinstance(one.get("guest", False), bool)  # a site from before 0.28.0 doesn't say
+        and not (one["admin"] and one.get("guest"))
     )
 
 
