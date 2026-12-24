@@ -1,7 +1,10 @@
 """Console's Home dashboard: built from the house itself, the same way every time.
 
-One view of sections in Console's own cards: the greeting, the chat card with Console's two off switches under it, then lights (room by room), then speakers, then
-everything else the owner exposed to Assist. Nothing is guessed and no model is involved: the same
+The first screen is the chat with talking built in, and nothing else (owner, 2026-12-23: "the chat screen with
+the audio should be the main interface", "extremely basic"; PRINCIPLES.md, "The front screen"). The second is
+the house, for looking and quick taps, in Console's own cards: the greeting, then lights (room by room), then
+speakers, then everything else the owner exposed to Assist, then the two off switches. Devices, routines and
+notifications are a tap further in, from the house's screen. Nothing is guessed and no model is involved: the same
 house gives the same dashboard. A dashboard the household has edited by hand is left alone unless they
 ask for it to be rebuilt.
 """
@@ -111,10 +114,10 @@ def _by_room(hass: HomeAssistant, entity_ids: list[str]) -> list[dict[str, Any]]
 
 
 def build(hass: HomeAssistant) -> dict[str, Any]:
-    """The Home dashboard's config for this house right now, in Console's own cards (www/console.js):
-    the greeting and the scenes across the top, the chat and the two off switches, the lights and
-    speakers room by room, then climate and the doors, shades and switches. A kind of thing this house
-    doesn't have gets no card."""
+    """The Home dashboard's config for this house right now, in Console's own cards (www/console.js): the
+    chat, then the house: the greeting and the scenes across the top, the lights and speakers room by room,
+    then climate, the doors, shades and switches, and the two off switches with the way to the other screens.
+    A kind of thing this house doesn't have gets no card."""
     things = _exposed_things(hass)
 
     def of(*domains: str) -> list[str]:
@@ -128,21 +131,7 @@ def build(hass: HomeAssistant) -> dict[str, Any]:
     top = [greeting]
     if scenes := _sorted(hass, of("scene", "script")):
         top.append({"type": "custom:console-scenes-card", "entities": scenes, "grid_options": FULL})
-    sections: list[dict[str, Any]] = [
-        {"type": "grid", "column_span": 3, "cards": top},
-        {
-            "type": "grid",
-            "cards": [
-                {"type": "custom:console-chat-card", "title": "", "grid_options": {"columns": "full", "rows": 9}},
-                {
-                    "type": "custom:console-off-switches-card",
-                    "title": wording.OFF_SWITCHES_TITLE,
-                    "switches": [{"entity": entity, **words} for entity, words in wording.OFF_SWITCHES.items()],
-                    "grid_options": FULL,
-                },
-            ],
-        },
-    ]
+    sections: list[dict[str, Any]] = [{"type": "grid", "column_span": 3, "cards": top}]
     main: list[dict[str, Any]] = []
     if lights := of("light"):
         main.append({"type": "custom:console-lights-card", "title": wording.HOME_LIGHTS, "rooms": _by_room(hass, lights), "grid_options": FULL})
@@ -154,21 +143,38 @@ def build(hass: HomeAssistant) -> dict[str, Any]:
         sections.append({"type": "grid", "cards": [{"type": "custom:console-climate-card", "title": wording.HOME_CLIMATE, "entities": climate, "grid_options": FULL}]})
     if rest := [eid for domain in ("lock", "cover", "switch", "input_boolean", "fan", "humidifier") for eid in _sorted(hass, of(domain))]:
         sections.append({"type": "grid", "cards": [{"type": "custom:console-things-card", "title": wording.HOME_THINGS, "entities": rest, "grid_options": FULL}]})
-    view = {"type": "sections", "title": TITLE, "path": "home", "icon": ICON, "theme": theme.NAME, "max_columns": 3, "dense_section_placement": True, "sections": sections}
-    return {"views": [view, *_screens()]}
+    screens = _screens()
+    sections.append({"type": "grid", "cards": [
+        {
+            "type": "custom:console-off-switches-card",
+            "title": wording.OFF_SWITCHES_TITLE,
+            "switches": [{"entity": entity, **words} for entity, words in wording.OFF_SWITCHES.items()],
+            "grid_options": FULL,
+        },
+        *(
+            {"type": "button", "name": s["title"], "icon": s["icon"], "tap_action": {"action": "navigate", "navigation_path": f"/{URL_PATH}/{s['path']}"},
+             "icon_height": "24px", "grid_options": {"columns": 4, "rows": 2}}
+            for s in screens
+        ),
+    ]})
+    chat = {"type": "custom:console-chat-card", "title": "", "front": True, "lights": greeting["lights"], "locks": greeting["locks"]}
+    talk = {"type": "panel", "title": wording.SCREEN_CHAT, "path": "home", "theme": theme.NAME, "cards": [chat]}
+    house = {"type": "sections", "title": wording.SCREEN_HOUSE, "path": "house", "theme": theme.NAME, "max_columns": 3, "dense_section_placement": True, "sections": sections}
+    return {"views": [talk, house, *screens]}
 
 
 # The tabs Console writes. A tab with any other path is somebody's own, and a rebuild keeps it.
-OWN_VIEWS = ("home", "devices", "routines", "notifications")
+OWN_VIEWS = ("home", "house", "devices", "routines", "notifications")
 
 
 def _screens() -> list[dict[str, Any]]:
-    """Console's other screens as tabs beside Home: devices, routines and notifications (www/console-screens.js).
-    They read the house themselves, so their config names nothing in it."""
+    """Console's other screens: devices, routines and notifications (www/console-screens.js), opened from the
+    house's screen and left with Back, so the tabs stay two. They read the house themselves, so their config
+    names nothing in it."""
 
     def screen(title: str, path: str, icon: str, *cards: dict[str, Any]) -> dict[str, Any]:
         section = {"type": "grid", "column_span": 3, "cards": [card | {"grid_options": FULL} for card in cards]}
-        return {"type": "sections", "title": title, "path": path, "icon": icon, "theme": theme.NAME, "max_columns": 3, "sections": [section]}
+        return {"type": "sections", "title": title, "path": path, "icon": icon, "theme": theme.NAME, "subview": True, "back_path": f"/{URL_PATH}/house", "max_columns": 3, "sections": [section]}
 
     def ask(placeholder: str) -> dict[str, Any]:
         return {"type": "custom:console-ask-card", "placeholder": placeholder, "chat": f"/{URL_PATH}/home"}
@@ -318,7 +324,7 @@ async def ensure(hass: HomeAssistant, data, *, force: bool = False, make_default
             await system.async_set_item("core", {**core, "default_panel": URL_PATH})
         kept["default_set"] = True
     data.changed()
-    return {"ok": True, "did": did, "url": f"/{URL_PATH}", "sections": len(config["views"][0]["sections"])}
+    return {"ok": True, "did": did, "url": f"/{URL_PATH}", "sections": len(config["views"][1]["sections"])}
 
 
 async def remove(hass: HomeAssistant, data) -> None:

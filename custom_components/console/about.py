@@ -8,7 +8,7 @@ from typing import Any
 from homeassistant.const import __version__ as HA_VERSION
 from homeassistant.core import HomeAssistant
 
-from . import features, music, wording
+from . import features, music, preferences, wording
 from .const import DOMAIN, MODEL_FLASH, MODEL_PRO, VERSION
 from .credits import credits
 from .state import next_reset
@@ -45,8 +45,9 @@ async def facts(hass: HomeAssistant) -> dict[str, Any]:
         "ai_features": {
             "what": "each use of Console's cloud agent has its own switch, with what it tends to cost and what it used this month",
             "now": {wording.FEATURES[row.key]["name"]: "on" if data.feature(row.key) else "off" for row in features.FEATURES},
-            "where": "Console settings > AI features; only an administrator can switch one, and this chat can't",
+            "where": "Console settings > AI features, or an administrator asks this chat (settings tool); the chat's own switch is only on that page",
         },
+        "how_hard_it_thinks": {"now": preferences.level(data), "choices": wording.SETTINGS["thinking"]["choices"], "to_change": "an administrator asks this chat"},
         "chat_suggestions": (
             "The chat always shows three suggestions to tap, made on this box with no AI from what's on and how the "
             "house is used; a tap runs one at home. Tapped 3 times on 2 different days, one becomes a quick action "
@@ -58,7 +59,7 @@ async def facts(hass: HomeAssistant) -> dict[str, Any]:
             "1. Home Assistant's own agent, at home: built-in sentences and sentences this house learned.",
             f"2. {MODEL_FLASH} with thinking off, for a plain command.",
             f"3. {MODEL_FLASH} with a little thinking, for everything else.",
-            f"4. {MODEL_PRO}, when the first model fails or asks for help.",
+            f"4. {MODEL_PRO}, when the first model fails or asks for help, or when the house asked for the most thinking.",
         ],
         "music": {"music_assistant": music.entry_id(hass) is not None, "speakers": [p["name"] for p in music.players(hass)]},
         "this_chat_can": [
@@ -69,12 +70,14 @@ async def facts(hass: HomeAssistant) -> dict[str, Any]:
             "make, change and remove dashboards, including maps, graphs and conditional cards (undoable)",
             "diagnose unreachable devices and the network, and undo its own changes",
             "run Sunrise's skills (list_skills), including welcome for first-time setup",
+            "change itself when an administrator asks: how hard it thinks, quiet hours, its optional AI features (settings)",
+            "start connecting a service or a phone: it gives a sign-in button and sends it to the person's own phone (connect)",
         ],
         "this_chat_cannot": [
-            "use a web browser, open the router's pages, or sign in anywhere",
+            "use a web browser, open the router's pages, or sign in for anyone: the person signs in on the maker's page",
             "run commands on the box or install software",
             "see or handle passwords, keys or tokens",
-            "turn the off switches, an AI feature or support mode on or off",
+            "turn the off switches, its own switch or support mode on or off",
         ],
         "when_it_cannot": "call console_handoff: the person gets steps and a block to paste into Claude Code",
         "what_is_kept": (

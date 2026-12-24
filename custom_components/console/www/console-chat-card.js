@@ -18,11 +18,26 @@
 //
 // Above the box you type in: always three suggestions, each a tap that runs something now. Under it:
 // quick actions, the suggestions this household keeps using (suggestions.py).
+//
+// With `front: true` it is Console's main screen (owner, 2026-12-23: "the chat screen with the audio should be
+// the main interface", "extremely basic"; PRINCIPLES.md, "The front screen"). It opens on a greeting, how the
+// house is, one large way to talk, the box and three suggestions. Say or type something and only that chat is
+// on screen: what's said next goes on with it, until New chat. Earlier chats opens the feed.
+//
+// Three ways in, side by side: type, speak into the box (Dictation), or talk and hear the answer (Call).
+import { firstName, hello, houseLine } from "./console-hearth.js";
+
 const SENSOR = "sensor.console_cloud_agent";
 const PAGE = 10;
 const REPLIES = 50;   // a chat's replies, read at a time
 const OPENING = 2;    // a chat's opening in the feed: what was asked and the reply (history.py)
 const REFRESH_MS = 5 * 60 * 1000;
+const ASK = "Ask Console";
+const LAST = "console-chat-last";       // the chat that was on screen, so a look at the house and back finds it
+const LAST_MS = 30 * 60 * 1000;
+const MIC = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-3.1A7 7 0 0 0 19 11h-2z"/></svg>`;
+const TALK = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 3h2v18h-2zM7 7h2v10H7zm8 0h2v10h-2zM3 10h2v4H3zm16 0h2v4h-2z"/></svg>`;
+const SEND = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 20V7.8l-5.6 5.6L4 12l8-8 8 8-1.4 1.4L13 7.8V20z"/></svg>`;
 
 const STYLE = `
   :host { display: block; height: 100%; }
@@ -93,16 +108,63 @@ const STYLE = `
   button.chip, .chip .go { cursor: pointer; }
   button.chip { padding: 6px 12px; }
   .chip .go { border: 0; background: none; color: inherit; font: inherit; padding: 6px 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  .chip .go + .x { padding: 0 9px 0 0; }
+  .chip .x { border: 0; background: none; color: var(--secondary-text-color); font: inherit; cursor: pointer; min-width: 32px; min-height: 32px; padding: 0 9px 0 0; }
   .chip.quick { border-color: color-mix(in srgb, var(--primary-color) 55%, var(--divider-color)); background: color-mix(in srgb, var(--primary-color) 9%, transparent); }
   .chip[disabled], .chip .go[disabled] { opacity: .5; cursor: default; }
   form { display: flex; gap: 8px; padding: 8px 12px 10px; align-items: flex-end; }
   textarea { flex: 1; min-width: 0; min-height: 42px; max-height: 140px; padding: 10px 14px; border-radius: 21px; border: 1px solid var(--divider-color); background: var(--card-background-color); color: var(--primary-text-color); font: inherit; font-size: 15px; line-height: 20px; resize: none; box-sizing: border-box; }
   textarea:focus { outline: 2px solid var(--primary-color); outline-offset: -1px; }
-  button.send { height: 42px; padding: 0 18px; border-radius: 21px; border: 0; background: var(--primary-color); color: var(--text-primary-color, #fff); font: inherit; font-weight: 600; cursor: pointer; }
-  button.call { flex: none; width: 42px; height: 42px; border-radius: 50%; border: 1px solid var(--divider-color); background: none; color: var(--primary-color); cursor: pointer; display: grid; place-items: center; padding: 0; }
-  button.call svg { width: 20px; height: 20px; fill: currentColor; }
+  button.send, button.call, button.dictate { flex: none; width: 44px; height: 44px; border-radius: 50%; border: 0; cursor: pointer; display: grid; place-items: center; padding: 0; background: var(--primary-color); color: var(--text-primary-color, #fff); }
+  button.dictate { background: none; color: var(--secondary-text-color); }
+  button.dictate.on { color: var(--text-primary-color, #fff); background: var(--error-color, #db4437); box-shadow: 0 0 0 calc(var(--level, 0) * 10px) color-mix(in srgb, var(--error-color, #db4437) 30%, transparent); }
+  form svg { width: 22px; height: 22px; fill: currentColor; }
   button.send[disabled] { opacity: .5; cursor: default; }
+  button:focus-visible, a:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
+  .note { padding: 6px 20px 0; font-size: 14px; color: var(--error-color, #db4437); }
+  .msg a { color: var(--primary-color); }
+  .msg a.tap { display: inline-flex; align-items: center; min-height: 44px; padding: 0 20px; border-radius: 22px; background: var(--primary-color); color: var(--text-primary-color, #fff); font-weight: 600; text-decoration: none; }
+  .bar, .welcome { display: none; }
+
+  /* Console's main screen: one thing at a time. "start" greets, "chat" is the chat on screen, "feed" is all of them. */
+  :host([front]) { height: calc(100vh - var(--header-height, 56px) - env(safe-area-inset-top, 0px)); height: calc(100dvh - var(--header-height, 56px) - env(safe-area-inset-top, 0px)); }
+  ha-card[data-view] { min-height: 0; border: 0; box-shadow: none; background: none; padding-bottom: env(safe-area-inset-bottom, 0px); }
+  ha-card[data-view] > * { box-sizing: border-box; width: 100%; max-width: 720px; margin-inline: auto; flex: none; }
+  ha-card[data-view] > .log { flex: 1; padding: 8px 20px; gap: 20px; }
+  ha-card[data-view] .bar { display: flex; justify-content: space-between; min-height: 44px; padding: 4px 12px 0; }
+  .bar button { border: 0; background: none; font: inherit; font-size: 14px; font-weight: 500; min-height: 44px; padding: 0 10px; color: var(--secondary-text-color); cursor: pointer; border-radius: 12px; }
+  .bar button:hover { color: var(--primary-text-color); }
+  .foot .open { display: none; }
+  [data-view=feed] .av, [data-view=feed] .bubble, [data-view=feed] .thread, [data-view=feed] .reply, [data-view=feed] .copy, [data-view=feed] .ask details { display: none !important; }
+  ha-card[data-view=feed] > .log { gap: 0; } [data-view=feed] .ask .turn, [data-view=feed] .ask .cb { display: block; max-width: none; width: 100%; }
+  [data-view=feed] .ask .foot { padding: 0; border-bottom: 1px solid var(--divider-color); }
+  [data-view=feed] .foot .open { display: block; order: -1; flex: 1; min-width: 0; min-height: 52px; text-align: start; font-size: 16px; font-weight: 400; color: var(--primary-text-color); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  [data-view=feed] .foot span { flex: none; } [data-view=feed] .foot button { min-height: 44px; }
+  [data-view=start] > .log, [data-view=chat] .post:not(.now), [data-view=chat] .top, [data-view=chat] .view, [data-view=chat] .reply,
+  [data-view=chat] > .strip, [data-view=feed] > .strip, [data-view=start] form .call { display: none !important; }
+  [data-view=start] > .welcome { display: flex; flex: 1; min-height: 0; overflow-y: auto; flex-direction: column; align-items: center; justify-content: safe center; text-align: center; padding: 0 20px 12px; }
+  .welcome h1 { margin: 0; font-family: "Fraunces", ui-serif, Georgia, serif; font-weight: 400; letter-spacing: -.01em; font-size: clamp(30px, 8vw, 44px); line-height: 1.12; }
+  .welcome h1 em { color: var(--primary-color); }
+  .welcome .now { margin: 10px 0 0; font-size: 16px; color: var(--secondary-text-color); min-height: 22px; }
+  .orb { margin: clamp(20px, 6vh, 48px) 0 12px; width: 128px; height: 128px; border: 0; border-radius: 50%; display: grid; place-items: center; cursor: pointer; color: var(--text-primary-color, #fff); background: var(--primary-color);
+         box-shadow: 0 0 0 12px color-mix(in srgb, var(--primary-color) 14%, transparent), 0 20px 50px -20px color-mix(in srgb, var(--primary-color) 80%, transparent); transition: transform .15s; }
+  .orb:active { transform: scale(.96); } .orb svg { width: 48px; height: 48px; fill: currentColor; }
+  .hint { font-size: 15px; color: var(--secondary-text-color); margin: 10px 0 0; }
+  .welcome .hello { max-width: 26em; margin-top: 16px; } .welcome .hello:empty { display: none; }
+  .welcome .chips { justify-content: center; }
+  [data-view] .strip.suggested .row { justify-content: center; width: 100%; }
+  [data-view] .strip .chip { font-size: 14px; border-radius: 20px; } [data-view] button.chip, [data-view] .chip .go { min-height: 40px; }
+  [data-view] form:not(.rbox) { padding: 12px 16px 14px; }
+  [data-view] form:not(.rbox) textarea { min-height: 48px; padding: 13px 18px; border-radius: 24px; font-size: 16px; }
+  [data-view] form:not(.rbox) button { width: 48px; height: 48px; }
+  [data-view=chat] .av, [data-view=chat] .who { display: none; }
+  [data-view=chat] .thread { margin-left: 0; gap: 18px; } [data-view=chat] .post, [data-view=chat] .first, [data-view=chat] .replies { gap: 18px; }
+  [data-view=chat] .turn.me { justify-content: flex-end; } [data-view=chat] .turn.me .cb { align-items: flex-end; max-width: 85%; } [data-view=chat] .turn.me .foot { display: none; }
+  [data-view=chat] .turn.it .bubble { background: none; padding: 0; } [data-view=chat] .turn.it .foot, [data-view=chat] details.steps { padding-left: 0; margin-left: 0; }
+  [data-view=chat] details.steps { font-size: 13px; } [data-view=chat] details.steps summary { min-height: 32px; }
+  [data-view=chat] .turn.it .foot { display: none; } [data-view=chat] .turn.it:hover .foot, [data-view=chat] .turn.it:focus-within .foot { display: flex; }
+  [data-view=chat] .msg { font-size: 16px; line-height: 24px; } [data-view=chat] .bubble { padding: 10px 16px; border-radius: 20px; }
+  @media (prefers-reduced-motion: reduce) { .orb { transition: none; } }
+  @media (max-height: 620px) { .orb { width: 92px; height: 92px; margin: 16px 0 8px; } }
 `;
 
 // The model's thinking, as one line: its first sentence (or what it has so far), at most GIST characters.
@@ -116,6 +178,7 @@ const gist = (text) => {
 };
 const el = (tag, cls, text) => { const node = document.createElement(tag); if (cls) node.className = cls; if (text !== undefined) node.textContent = text; return node; };
 const credits = (usd) => { const c = (usd || 0) * 100; return c >= 10 ? String(Math.round(c)) : c >= 0.1 ? c.toFixed(1) : c.toFixed(2); };
+const go = (path) => { history.pushState(null, "", path); window.dispatchEvent(new CustomEvent("location-changed")); };
 const copyText = async (text, button) => {
   try { await navigator.clipboard.writeText(text); }
   catch (e) { const area = el("textarea"); area.value = text; document.body.appendChild(area); area.select(); try { document.execCommand("copy"); } catch (e2) { /* nothing more to try */ } area.remove(); }
@@ -123,8 +186,16 @@ const copyText = async (text, button) => {
 };
 
 // --- Markdown, built as DOM nodes (never as HTML), so nothing in a reply can run -------------------
+// A page of this house opens here, in place; anything else in a tab of its own.
+function anchor(text, address) {
+  const a = el("a", "", text); a.href = address;
+  if (address[0] === "/") a.addEventListener("click", (event) => { event.preventDefault(); go(address); });
+  else { a.target = "_blank"; a.rel = "noopener noreferrer"; }
+  return a;
+}
+
 function inline(parent, text) {
-  const pattern = /(`[^`]+`)|(\*\*[^*]+\*\*)|(\*[^*\s][^*]*\*)|(\[[^\]]+\]\(https?:\/\/[^\s)]+\))/g;
+  const pattern = /(`[^`]+`)|(\*\*[^*]+\*\*)|(\*[^*\s][^*]*\*)|(\[[^\]]+\]\((?:https?:\/\/|\/con(?:fig|sole)\b)[^\s)]+\))/g;
   let last = 0, match;
   while ((match = pattern.exec(text))) {
     if (match.index > last) parent.appendChild(document.createTextNode(text.slice(last, match.index)));
@@ -132,7 +203,7 @@ function inline(parent, text) {
     if (token[0] === "`") parent.appendChild(el("code", "", token.slice(1, -1)));
     else if (token.startsWith("**")) { const b = el("strong"); inline(b, token.slice(2, -2)); parent.appendChild(b); }
     else if (token[0] === "*") { const i = el("em"); inline(i, token.slice(1, -1)); parent.appendChild(i); }
-    else { const parts = /\[([^\]]+)\]\((.+)\)/.exec(token); const a = el("a", "", parts[1]); a.href = parts[2]; a.target = "_blank"; a.rel = "noopener noreferrer"; parent.appendChild(a); }
+    else { const parts = /\[([^\]]+)\]\((.+)\)/.exec(token); parent.appendChild(anchor(parts[1], parts[2])); }
     last = match.index + token.length;
   }
   if (last < text.length) parent.appendChild(document.createTextNode(text.slice(last)));
@@ -142,7 +213,7 @@ function markdown(target, source) {
   target.replaceChildren();
   const lines = String(source || "").replace(/\r/g, "").split("\n");
   let i = 0, list = null, para = [];
-  const flush = () => { if (para.length) { const p = el("p"); inline(p, para.join("\n")); p.style.whiteSpace = "pre-wrap"; target.appendChild(p); para = []; } };
+  const flush = () => { if (para.length) { const p = el("p"); inline(p, para.join("\n")); p.style.whiteSpace = "pre-wrap"; if (p.childNodes.length === 1 && p.firstChild.tagName === "A") p.firstChild.className = "tap"; target.appendChild(p); para = []; } };   // a link on its own is something to tap
   while (i < lines.length) {
     const line = lines[i];
     const fence = /^\s*```(\w*)\s*$/.exec(line);
@@ -203,7 +274,7 @@ class ConsoleChatCard extends HTMLElement {
     this._seenSent = "";
   }
 
-  setConfig(config) { this._config = { title: "Console", ...config }; this._build(); }
+  setConfig(config) { this._config = { title: "Console", ...config }; this._front = Boolean(config.front); this.toggleAttribute("front", this._front); this._build(); }
   static getStubConfig() { return { title: "Console" }; }
   getCardSize() { return 9; }
   getGridOptions() { return { columns: 12, rows: 9, min_rows: 6 }; }
@@ -214,6 +285,7 @@ class ConsoleChatCard extends HTMLElement {
     const sensor = hass.states[SENSOR];
     const key = sensor ? `${sensor.state}|${sensor.attributes.banner || ""}` : "none";
     if (key !== this._banner) { this._banner = key; this._drawBanner(sensor); }
+    if (this._front) this._greet();
     if (first) this._start();
   }
 
@@ -227,6 +299,7 @@ class ConsoleChatCard extends HTMLElement {
 
   disconnectedCallback() {
     if (this._call && this._call.end) this._call.end();
+    if (this._dictation) this._dictation.stop();
     clearInterval(this._timer); this._timer = null;
     if (this._onVisible) { document.removeEventListener("visibilitychange", this._onVisible); this._onVisible = null; }
   }
@@ -239,6 +312,7 @@ class ConsoleChatCard extends HTMLElement {
     this._hass.connection.addEventListener("ready", () => { if (this._loaded) this._resync(true); });
     try { this._welcome = (await this._ws({ type: "console/status" })).onboarding || {}; } catch (e) { this._welcome = {}; }
     this._loadSuggested();
+    if (this._front) this._current = this._lastChat();
     await this._loadFeed();
     this._loaded = true;
     this._bottom();
@@ -249,11 +323,16 @@ class ConsoleChatCard extends HTMLElement {
     root.innerHTML = `<style>${STYLE}</style>
       <ha-card>
         <div class="banner" hidden></div>
-        <div class="log" role="log" aria-live="polite"><div class="top"></div><div class="hello"></div></div>
+        <div class="bar"><button class="fresh" type="button">New chat</button><span></span><button class="all" type="button">Earlier chats</button></div>
+        <div class="log" role="log" aria-live="polite"><div class="top"></div>${this._front ? "" : `<div class="hello"></div>`}</div>
+        <div class="welcome"><h1></h1><p class="now" role="status"></p>${this._front ? `<div class="hello"></div>` : ""}
+          <button class="orb" type="button" aria-label="Talk to Console">${TALK}</button><p class="hint" aria-hidden="true">Tap to talk</p></div>
         <div class="strip suggested" hidden><div class="row" role="group" aria-label="Suggestions"></div></div>
-        <form><textarea rows="1" placeholder="Ask Console" aria-label="Ask Console" enterkeyhint="send"></textarea>
-        <button class="call" type="button" aria-label="Talk to Console" title="Talk to Console"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-3.1A7 7 0 0 0 19 11h-2z"/></svg></button>
-        <button class="send" type="submit">Send</button></form>
+        <div class="note" role="alert" hidden></div>
+        <form><textarea rows="1" placeholder="${ASK}" aria-label="Ask Console" enterkeyhint="send"></textarea>
+        <button class="dictate" type="button" aria-pressed="false" aria-label="Speak instead of typing" title="Speak instead of typing">${MIC}</button>
+        <button class="call" type="button" aria-label="Talk to Console" title="Talk, and hear the answer">${TALK}</button>
+        <button class="send" type="submit" aria-label="Send" title="Send" hidden>${SEND}</button></form>
         <div class="strip quick" hidden><div class="row" role="group" aria-label="Quick actions"></div></div>
       </ha-card>`;
     if (this._config.title) root.querySelector("ha-card").setAttribute("header", this._config.title);
@@ -263,11 +342,20 @@ class ConsoleChatCard extends HTMLElement {
     this._suggestedRow = root.querySelector(".strip.suggested");
     this._quickRow = root.querySelector(".strip.quick");
     const area = root.querySelector("form:not(.rbox) textarea");
-    const submit = () => { const text = area.value.trim(); if (text && !this._busy && this._loaded) { area.value = ""; area.style.height = ""; this._send(text); } };
+    this._area = area;
+    const submit = async () => {
+      if (this._dictation) await this._dictation.stop();   // the last words said are part of it
+      const text = area.value.trim();
+      if (text && !this._busy && this._loaded) { area.value = ""; this._sized(); this._send(text, this._on()); }
+    };
     root.querySelector("form").addEventListener("submit", (event) => { event.preventDefault(); submit(); });
     area.addEventListener("keydown", (event) => { if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); submit(); } });
-    area.addEventListener("input", () => { area.style.height = "auto"; area.style.height = `${Math.min(area.scrollHeight + 2, 140)}px`; });
-    root.querySelector("button.call").addEventListener("click", () => this._talk());
+    area.addEventListener("input", () => { this._note(""); this._sized(); });
+    for (const talk of root.querySelectorAll("button.call, button.orb")) talk.addEventListener("click", () => this._talk());
+    root.querySelector("button.dictate").addEventListener("click", () => this._dictate());
+    root.querySelector(".bar .fresh").addEventListener("click", () => { this._look("start"); area.focus(); });
+    root.querySelector(".bar .all").addEventListener("click", () => { this._look("feed"); this._bottom(); });
+    if (this._front) this._look("start");
     // Earlier chats come when the person pulls up past the top.
     this._log.addEventListener("wheel", (event) => { if (event.deltaY < 0 && this._log.scrollTop < 2) this._earlier(); }, { passive: true });
     let touchY = null;
@@ -276,6 +364,74 @@ class ConsoleChatCard extends HTMLElement {
     // A suggestion counts as seen when it is really on screen, not when the dashboard merely holds this card.
     if (window.IntersectionObserver) new IntersectionObserver((entries) => { this._onScreen = entries.some((entry) => entry.isIntersecting); this._seen(); }).observe(this._suggestedRow);
     else this._onScreen = true;
+  }
+
+  // --- the main screen: what is on it (start, chat or feed) ---------------------------------------------
+
+  _look(view, post) {
+    if (!this._front) return;
+    this._view = view;
+    this._current = view === "chat" ? post : null;
+    const card = this.shadowRoot.querySelector("ha-card");
+    card.dataset.view = view;
+    for (const node of this._log.querySelectorAll(".post")) node.classList.toggle("now", Boolean(post) && node === post.node);
+    card.querySelector(".bar .fresh").hidden = view === "start";
+    card.querySelector(".bar .all").hidden = view === "feed" || !this._any;
+    this._keep();
+  }
+
+  // The chat on screen, which what's typed or said goes on with. None: it starts a new one.
+  _on() { return this._front && this._view === "chat" ? this._current : null; }
+
+  _keep() {
+    if (!this._loaded) return;   // still finding the chat that was open: don't forget it
+    try { if (this._current && this._current.id) sessionStorage.setItem(LAST, JSON.stringify({ id: this._current.id, at: Date.now() })); else sessionStorage.removeItem(LAST); } catch (e) { /* private browsing: start fresh */ }
+  }
+
+  _lastChat() {
+    try { const last = JSON.parse(sessionStorage.getItem(LAST)); return last && Date.now() - last.at < LAST_MS ? { id: last.id } : null; } catch (e) { return null; }
+  }
+
+  _greet() {
+    const root = this.shadowRoot, line = houseLine(this._hass.states, this._config), key = `${new Date().getHours()}|${line}`;
+    if (key === this._greeted) return;
+    this._greeted = key;
+    const name = firstName(this._hass.user && this._hass.user.name), title = root.querySelector(".welcome h1");
+    title.replaceChildren(hello(new Date().getHours()), ...(name ? [", ", el("em", "", name)] : []), ".");
+    root.querySelector(".welcome .now").textContent = line;
+  }
+
+  // The box grows with what's in it, and offers Send once there is something to send.
+  _sized() {
+    const area = this._area, form = area.form, some = Boolean(area.value.trim());
+    area.style.height = "auto";
+    area.style.height = area.value ? `${Math.min(area.scrollHeight + 2, 140)}px` : "";
+    form.querySelector(".send").hidden = !some;
+    form.querySelector(".call").hidden = some;
+  }
+
+  _note(text) { const note = this.shadowRoot.querySelector(".note"); note.textContent = text; note.hidden = !text; }
+
+  // Speaking into the box (console-call.js, Dictation): tap, say it, read it over, send it.
+  async _dictate() {
+    if (this._dictation) { this._dictation.stop(); return; }
+    if (this._call) return;
+    const Audio = window.AudioContext || window.webkitAudioContext, audio = new Audio();   // made in the tap itself
+    audio.resume().catch(() => {});
+    const button = this.shadowRoot.querySelector("button.dictate"), area = this._area;
+    const show = (on) => { button.classList.toggle("on", on); button.setAttribute("aria-pressed", String(on)); button.title = on ? "Stop listening" : "Speak instead of typing"; area.placeholder = on ? "Listening…" : ASK; button.style.setProperty("--level", 0); };
+    this._note(""); show(true);
+    this._dictation = { stop: () => Promise.resolve() };   // held while the page fetches the code
+    try {
+      const { Dictation } = await import(`./console-call.js${new URL(import.meta.url).search}`);
+      this._dictation = new Dictation({
+        audio, language: this._hass.language, fetch: (path, options) => this._hass.fetchWithAuth(path, options),
+        wrote: (text) => { area.value = `${area.value.trimEnd()} ${text}`.trimStart(); this._sized(); area.scrollTop = area.scrollHeight; },
+        level: (level) => button.style.setProperty("--level", level),
+        ended: (why) => { this._dictation = null; show(false); if (why) this._note(why); area.focus(); },
+      });
+      await this._dictation.start();
+    } catch (error) { console.warn("console: couldn't listen", error); this._dictation = null; show(false); audio.close().catch(() => {}); this._note("I can't listen right now. You can still type."); }
   }
 
   _drawBanner(sensor) {
@@ -288,7 +444,7 @@ class ConsoleChatCard extends HTMLElement {
     banner.className = `banner ${kind}`;
     banner.textContent = text + " ";
     const link = el("a", "", kind === "offline" ? "Details" : kind === "support" ? "Turn it off" : kind === "off" ? "Settings" : "Need more?");
-    link.addEventListener("click", () => { history.pushState(null, "", "/console"); window.dispatchEvent(new CustomEvent("location-changed")); });
+    link.addEventListener("click", () => go("/console"));
     banner.appendChild(link);
   }
 
@@ -301,9 +457,11 @@ class ConsoleChatCard extends HTMLElement {
     if (!this._hello.isConnected) return;
     this._hello.replaceChildren();
     const welcome = this._welcome || {};
+    if (this._front && !(welcome.available && !welcome.offered && !welcome.done)) return;   // the greeting says enough
     if (welcome.available && !welcome.offered && !welcome.done) {
-      const offer = el("div", "msg", "Welcome. I'm Console, this home's agent. Want me to show you around? I'll learn your rooms and devices, add anything that's waiting, and set up one routine with you. It takes a few minutes and you can stop any time.");
-      offer.style.cssText = "background: var(--secondary-background-color); color: var(--primary-text-color); margin-bottom: 10px;";
+      const offer = el("div", "msg", this._front ? "I'm Console, your home's assistant. Shall I show you around? It takes a few minutes, and you can stop any time."
+        : "Welcome. I'm Console, this home's agent. Want me to show you around? I'll learn your rooms and devices, add anything that's waiting, and set up one routine with you. It takes a few minutes and you can stop any time.");
+      if (!this._front) offer.style.cssText = "background: var(--secondary-background-color); color: var(--primary-text-color); margin-bottom: 10px;";
       this._hello.appendChild(offer);
     } else {
       this._hello.appendChild(el("div", "", "Ask for anything in your home: “turn off the kitchen lights”, “play jazz in the kitchen”, “add a dashboard for the kids' room”. Or tap a suggestion below."));
@@ -335,11 +493,12 @@ class ConsoleChatCard extends HTMLElement {
   }
 
   _chip(item, quick) {
-    const admin = this._suggested && this._suggested.is_admin && item.kind !== "ask";
+    // On the main screen a suggestion is only something to tap: one nobody taps puts itself away.
+    const admin = !this._front && this._suggested && this._suggested.is_admin && item.kind !== "ask";
     const chip = el(admin ? "span" : "button", `chip${quick ? " quick" : ""}`);
     const go = admin ? el("button", "go") : chip;
     go.type = "button";
-    go.textContent = `${item.kind === "ask" ? "" : "▶ "}${item.name}`;
+    go.textContent = `${item.kind === "ask" || this._front ? "" : "▶ "}${item.name}`;
     // A suggested routine is off until its second tap; after that it runs by itself (suggestions.py, AUTO_TAPS).
     const routine = item.kind !== "routine" ? "" : item.auto ? "Runs by itself now." : item.taps ? "Tap once more and it runs by itself." : "A routine Console suggests. Tap to run it once; the second tap lets it run by itself.";
     go.title = [item.why, routine || (quick ? "A quick action: you use this one often." : "")].filter(Boolean).join(" ");
@@ -438,6 +597,7 @@ class ConsoleChatCard extends HTMLElement {
     if (!id || post.id === id) return;
     post.id = id;
     this._posts.set(id, post);
+    if (post === this._current) this._keep();
   }
 
   // Put a comment into a chat on screen: the ask on top, the answer under it, then its replies.
@@ -447,6 +607,11 @@ class ConsoleChatCard extends HTMLElement {
       const gone = el("button", "", "Delete"); gone.type = "button";
       gone.addEventListener("click", () => this._delete(post));
       turn.foot.appendChild(gone);
+      if (this._front) {   // in the list of earlier chats, what was asked is what opens it
+        const open = el("button", "open", turn.text); open.type = "button";
+        open.addEventListener("click", () => this._setReply(post));
+        turn.foot.prepend(open);
+      }
     } else if (post.count < OPENING) post.first.appendChild(turn.node);
     else { post.replies.hidden = false; post.open = true; if (post.from === null) post.from = OPENING; post.replies.appendChild(turn.node); }
     post.count += 1;
@@ -455,10 +620,12 @@ class ConsoleChatCard extends HTMLElement {
   // The chat a message goes into: the one being replied in (with its replies open), or a new one at the
   // bottom of the feed.
   async _postFor(into, title) {
-    this._hello.remove();
+    if (!this._front) this._hello.remove();
     if (into) { await this._openReplies(into); return into; }
     const post = this._post({ title: title.length > 60 ? `${title.slice(0, 59).trimEnd()}…` : title });
     this._log.appendChild(post.node);
+    this._any = true;
+    this._look("chat", post);
     this._bottom();
     return post;
   }
@@ -501,6 +668,7 @@ class ConsoleChatCard extends HTMLElement {
 
   // Reply: open that thread's own box (one at a time). What's written there goes into that chat alone.
   _setReply(post) {
+    if (this._front) { if (post) { this._look("chat", post); this._openReplies(post).then(() => this._bottom()); this._area.focus(); } return; }
     const was = this._reply;
     this._reply = post && post.id ? post : null;
     if (was && was !== this._reply) was.box.hidden = true;
@@ -514,12 +682,14 @@ class ConsoleChatCard extends HTMLElement {
     if (post.id) { try { await this._ws({ type: "console/chat/thread/delete", thread_id: post.id }); } catch (e) { /* gone already */ } this._posts.delete(post.id); }
     if (this._reply === post) this._setReply(null);
     post.node.remove();
-    if (!this._log.querySelector(".post")) this._showHello();
+    this._any = Boolean(this._log.querySelector(".post"));
+    if (!this._any) this._showHello();
+    if (post === this._current || !this._any) this._look("start");
   }
 
   _showHello() {
     if (!this._hello.isConnected) this._top.after(this._hello);
-    this._drawHello();
+    this._drawHello();   // on the main screen it's part of the greeting, and stays there
   }
 
   _clear() {
@@ -546,14 +716,18 @@ class ConsoleChatCard extends HTMLElement {
     this._reply = null;
     for (const chat of feed.chats) this._log.appendChild(this._post(chat).node);
     this._from = feed.from; this._more = feed.more; this._sig = ConsoleChatCard._signature(feed);
-    if (feed.chats.length) this._hello.remove(); else this._showHello();
+    if (feed.chats.length && !this._front) this._hello.remove(); else this._showHello();
     this._drawTop();
+    this._any = feed.chats.length > 0;
+    const current = this._current && this._posts.get(this._current.id);
+    if (current && !open.includes(current.id)) open.push(current.id);
+    this._look(current ? "chat" : this._view === "feed" ? "feed" : "start", current);
     const seq = this._seq;
     for (const id of open) if (this._posts.has(id)) await this._openReplies(this._posts.get(id));
     if (seq !== this._seq) return;
     if (replying && this._posts.get(replying)) this._setReply(this._posts.get(replying));
     const working = feed.chats.filter((chat) => chat.working).pop();
-    if (working) await this._watch(this._posts.get(working.id));
+    if (working) { if (this._view === "start") this._look("chat", this._posts.get(working.id)); await this._watch(this._posts.get(working.id)); }
   }
 
   // The feed, read again from the box: after a reconnect, or when the page comes back into view. A turn
@@ -606,7 +780,7 @@ class ConsoleChatCard extends HTMLElement {
     foot.appendChild(el("span", "", opts.at ? ago(opts.at) : "just now"));
     const turn = { node, body, bubble, foot, text };
     if (opts.post) {
-      const reply = el("button", "", "Reply"); reply.type = "button";
+      const reply = el("button", "reply", "Reply"); reply.type = "button";
       reply.addEventListener("click", () => this._setReply(opts.post));
       foot.appendChild(reply);
     }
@@ -644,7 +818,7 @@ class ConsoleChatCard extends HTMLElement {
     work.close = (meta, ms) => {
       dot.remove();
       const seconds = ms ? ` · ${(ms / 1000).toFixed(1)} s` : "";
-      label.textContent = meta.route === "local" ? `Answered at home${seconds}` : `${work.count} step${work.count === 1 ? "" : "s"}${seconds}${meta.cost_usd ? ` · ${credits(meta.cost_usd)} credits` : ""}`;
+      label.textContent = this._front ? (meta.route === "local" ? "Done at home, no internet" : "How I did it") : meta.route === "local" ? `Answered at home${seconds}` : `${work.count} step${work.count === 1 ? "" : "s"}${seconds}${meta.cost_usd ? ` · ${credits(meta.cost_usd)} credits` : ""}`;
       if (!work.count) steps.remove();
     };
     return work;
@@ -762,11 +936,12 @@ class ConsoleChatCard extends HTMLElement {
   // A voice call (console-call.js): what's said goes into one chat, like messages typed there.
   async _talk() {
     if (this._call || !this._loaded) return;
+    if (this._dictation) this._dictation.stop();
     const Audio = window.AudioContext || window.webkitAudioContext;
     const audio = new Audio();   // made and woken in the tap itself, or a phone won't let it play
     audio.resume().catch(() => {});
     this._call = {};
-    let post = null;
+    let post = this._on();   // the chat on screen goes on aloud
     const ask = async (text, progress) => {
       for (let i = 0; this._busy && i < 240; i++) await new Promise((go) => setTimeout(go, 250));   // the turn they spoke over
       if (this._busy) throw new Error("Console is still answering. Try again in a moment.");
@@ -780,9 +955,9 @@ class ConsoleChatCard extends HTMLElement {
     try {
       const { Call } = await import(`./console-call.js${new URL(import.meta.url).search}`);
       this._call = new Call({
-        host: this.shadowRoot.querySelector("ha-card"), audio, ask,
+        host: this.shadowRoot.querySelector("ha-card"), audio, ask, language: this._hass.language,
         fetch: (path, options) => this._hass.fetchWithAuth(path, options),
-        ended: () => { this._call = null; this._heard = null; if (this.isConnected) { this.shadowRoot.querySelector("button.call").focus(); this._bottom(); } },
+        ended: () => { this._call = null; this._heard = null; if (this.isConnected) { this.shadowRoot.querySelector(this._view === "start" ? "button.orb" : "button.call").focus(); this._bottom(); } },
       });
       await this._call.start();
     } catch (error) { console.warn("console: the call didn't start", error); this._call = null; audio.close().catch(() => {}); }

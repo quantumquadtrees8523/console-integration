@@ -15,7 +15,9 @@ HOME_SPEAKERS = "Music and speakers"
 HOME_CLIMATE = "Climate"
 HOME_THINGS = "Doors, shades and switches"
 NO_ROOM = "No room yet"
-# Console's other screens, as tabs of the Home dashboard.
+# The Home dashboard's two tabs, and Console's other screens behind the second.
+SCREEN_CHAT = "Console"
+SCREEN_HOUSE = "House"
 SCREEN_DEVICES = "Devices"
 SCREEN_ROUTINES = "Routines"
 SCREEN_NOTIFICATIONS = "Notifications"
@@ -169,6 +171,86 @@ def handoff(args: dict[str, Any]) -> str:
         "```text\n" + "\n".join(block) + "\n```\n\n"
         "If Claude Code isn't connected to this house yet, Console settings has the steps."
     )
+
+
+# --- changing Console by asking (preferences.py) -------------------------------------------------------
+
+SETTINGS = {
+    "thinking": {
+        "name": "How hard Console thinks",
+        "choices": {
+            "usual": "A quick think. Right for almost everything, and the cheapest.",
+            "more": "Thinks longer before it answers. Slower, and a request costs a few times as much.",
+            "most": "Starts on the stronger model and thinks longest. Slowest, and the dearest by far.",
+        },
+        "about": "Plain commands like \u201cturn off the lights\u201d are instant either way.",
+    },
+    "quiet_hours": {
+        "name": "Quiet hours",
+        "choices": "a start and an end on the 24-hour clock, like 22:00-07:00, or off",
+        "about": "Console doesn't send your phones anything it wasn't asked for between these times.",
+    },
+    "stronger_model": {"name": "The stronger model", "choices": "on or off", "about": "Takes over when a request is too hard for the everyday one."},
+    "suggested_routines": {"name": "Suggested routines", "choices": "on or off", "about": "Console looks at how the house is used and suggests routines."},
+    "reply_style": {"name": "Matching how you talk", "choices": "on or off", "about": "Console learns how you like to be answered."},
+    "chat_suggestions": {"name": "Suggestions in the chat", "choices": "on or off", "about": "The three things to tap above the box."},
+}
+SETTINGS_ADMIN = "Only an administrator of this house can change that. Ask whoever set the house up."
+SETTINGS_LEVELS = "Thinking can be usual, more or most."
+SETTINGS_ON_OFF = "That one can only be on or off."
+SETTINGS_HOURS = "Give quiet hours as a start and an end, like 22:00-07:00, or say off."
+SETTINGS_NO_STRONGER = "The stronger model is switched off for this house. Turn it on first, then thinking can go to most."
+
+
+def settings_unknown(setting: str) -> str:
+    return f"There's no setting called {setting} to change here. The ones there are: {', '.join(SETTINGS)}."
+
+
+# --- connecting something by asking (connect.py) -------------------------------------------------------
+
+CONNECT_TAP = "Tap to sign in. It opens the setup page for it in your house."
+CONNECT_NEXT = "They sign in on that page. Console can't see the password. Once it's done they can ask you to use it."
+CONNECT_PHONE_LABEL = "Get your code"
+# What connecting one of these really brings, where people expect more than Home Assistant can do with it.
+CONNECT_GIVES = {
+    "google_drive": "Keeps this house's backups in Google Drive. It can't open or read other files there.",
+    "google_sheets": "Lets routines add rows to a Google Sheet it makes. It can't read the person's other sheets.",
+    "spotify": "Shows and controls what the person's Spotify is playing. Music on the house's speakers comes from Music Assistant.",
+}
+
+
+def connect_title(name: str) -> str:
+    return f"Connect {name}"
+
+
+def connect_key_label(name: str) -> str:
+    return f"How to get a key for {name}"
+
+
+def connect_unknown(what: str, near: list[str]) -> str:
+    return f"I don't know a service called {what}." + (f" Did you mean {' or '.join(near)}?" if near else "")
+
+
+def connect_by_hand(name: str) -> str:
+    return f"{name} has no sign-in page. Somebody has to add it to Home Assistant's configuration file, which Claude Code can do."
+
+
+def connect_needs_key(name: str) -> str:
+    return (
+        f"{name} isn't one tap yet. Its maker wants this house to have a key of its own first: about ten minutes on a "
+        "computer, once. After that, signing in is one tap for everybody here."
+    )
+
+
+def connect_phone(site: str | None) -> list[str]:
+    if not site:
+        return ["Link this house to Console first: the bell in Home Assistant has the link."]
+    return [
+        "Install the Home Assistant app from the App Store or Google Play.",
+        f"In the app, add a server and type {site}",
+        "Tap the button here for a code, and type it when the app asks.",
+        "Log in with your own name and home password.",
+    ]
 
 
 # --- suggestions and quick actions (suggestions.py) -------------------------------------------------

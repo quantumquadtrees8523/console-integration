@@ -27,10 +27,13 @@ async def test_the_home_dashboard_is_built_from_the_house_and_made_the_default(h
     done = await dashboard.ensure(hass, console)
     assert done["ok"] and done["did"] in ("created", "rebuilt") and done["url"] == "/console-home"
     config = await hass.data[LOVELACE_DATA].dashboards["console-home"].async_load(False)
-    view = config["views"][0]
-    assert view["theme"] == "Console"
+    talk, view = config["views"][:2]
+    # The first screen is the chat with talking built in, and nothing else (owner, 2026-12-23).
+    assert talk["type"] == "panel" and [c["type"] for c in talk["cards"]] == ["custom:console-chat-card"] and talk["cards"][0]["front"] is True
+    assert "light.kitchen" in talk["cards"][0]["lights"] and view["path"] == "house"
+    assert talk["theme"] == view["theme"] == "Console"
     cards = {c["type"].removeprefix("custom:console-").removesuffix("-card"): c for s in view["sections"] for c in s["cards"]}
-    assert list(cards) == ["greeting", "chat", "off-switches", "lights", "speakers"]  # no card for what the house doesn't have
+    assert [c for c in cards if c != "button"] == ["greeting", "lights", "speakers", "off-switches"]  # no card for what the house doesn't have
     assert [s["entity"] for s in cards["off-switches"]["switches"]] == ["switch.console_cloud_access", "switch.console_ai"]
     assert all(s["name"] and s["on"] and s["off"] for s in cards["off-switches"]["switches"])
     shown = [e for room in cards["lights"]["rooms"] for e in room["entities"]]
@@ -52,7 +55,7 @@ async def test_a_hand_edited_dashboard_is_left_alone_until_asked(hass, console):
     assert (await dashboard.ensure(hass, console))["did"].startswith("left alone")
     assert (await board.async_load(False))["views"][0]["title"] == "Mine"
     assert (await dashboard.ensure(hass, console, force=True))["did"] == "rebuilt"
-    assert (await board.async_load(False))["views"][0]["title"] == "Home"
+    assert (await board.async_load(False))["views"][0]["title"] == "Console"
 
 
 async def test_a_new_device_appears_on_an_untouched_dashboard(hass, console):
@@ -190,9 +193,9 @@ async def test_the_home_dashboard_groups_by_room_and_gives_each_kind_its_card(ha
         async_expose_entity(hass, "conversation", entry.entity_id, True)
     hass.states.async_set("person.sam", "home", {"friendly_name": "Sam"})
     hass.states.async_set("weather.home", "cloudy", {"temperature": 53})
-    view = dashboard.build(hass)["views"][0]
+    view = dashboard.build(hass)["views"][1]
     cards = {c["type"].removeprefix("custom:console-").removesuffix("-card"): c for s in view["sections"] for c in s["cards"]}
-    assert list(cards) == ["greeting", "scenes", "chat", "off-switches", "lights", "climate", "things"]
+    assert [c for c in cards if c != "button"] == ["greeting", "scenes", "lights", "climate", "things", "off-switches"]
     assert {"name": "Office", "entities": ["light.lamp"]} in cards["lights"]["rooms"]
     assert cards["lights"]["rooms"][-1]["name"] == "No room yet"
     assert cards["greeting"]["people"] == ["person.sam"] and cards["greeting"]["weather"] == "weather.home" and cards["greeting"]["locks"] == ["lock.front"]
@@ -228,10 +231,14 @@ async def test_the_home_cards_and_their_fonts_are_served_from_the_box(hass, cons
         assert (await client.get(f"/console_static/fonts/{font}.woff2")).status == 200
 
 
-async def test_home_has_consoles_other_screens_as_tabs(hass, console, hass_client):
+async def test_home_is_two_tabs_with_the_other_screens_one_tap_behind_the_house(hass, console, hass_client):
     config = dashboard.build(hass)
     assert [v["path"] for v in config["views"]] == list(dashboard.OWN_VIEWS)
-    kinds = [[c["type"] for s in v["sections"] for c in s["cards"]] for v in config["views"][1:]]
+    assert [v["title"] for v in config["views"] if not v.get("subview")] == ["Console", "House"]
+    ways = [c["tap_action"]["navigation_path"] for s in config["views"][1]["sections"] for c in s["cards"] if c["type"] == "button"]
+    assert ways == [f"/console-home/{v['path']}" for v in config["views"][2:]]  # every other screen can be reached, and left again
+    assert all(v["back_path"] == "/console-home/house" for v in config["views"][2:])
+    kinds = [[c["type"] for s in v["sections"] for c in s["cards"]] for v in config["views"][2:]]
     assert kinds == [
         ["custom:console-ask-card", "custom:console-devices-card"],
         ["custom:console-ask-card", "custom:console-routines-card"],
@@ -256,5 +263,5 @@ async def test_a_rebuild_keeps_a_tab_someone_added(hass, console):
     assert (await dashboard.ensure(hass, console, force=True))["did"] == "rebuilt"
     views = (await board.async_load(False))["views"]
     assert [v["path"] for v in views] == [*dashboard.OWN_VIEWS, "on-off"] and views[-1] == mine
-    assert views[0]["type"] == "sections" and views[0]["sections"]  # Console's own Home is the fresh one
+    assert views[0]["type"] == "panel" and views[1]["sections"]  # Console's own Home is the fresh one
     assert (await dashboard.ensure(hass, console))["did"] == "unchanged"  # and it now counts as Console's, tab and all

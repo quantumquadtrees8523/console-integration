@@ -59,6 +59,8 @@ _TOOL_CATEGORY = {
     "dashboard": "customization",
     "registry_edit": "customization",
     "skill_update": "customization",
+    "settings": "customization",
+    "connect": "setup",
     "memory_write": "customization",
     "diagnose_device": "troubleshooting",
     "fix_device": "troubleshooting",

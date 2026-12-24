@@ -1,5 +1,8 @@
 # Agent notes
 
+**Read [`PRINCIPLES.md`](PRINCIPLES.md) first.** It is the quality bar for everything a household sees, hears or
+waits for, in all four repos, and its last section is the checklist for every pull request.
+
 Console's Home Assistant integration (domain `console`). It builds on Sunrise and never the other way
 round: everything that talks to the internet lives here; Sunrise makes no internet calls.
 
@@ -17,6 +20,20 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   its own mini history ... only that thread's convo is added to context": the card shows the feed, a reply
   names its chat, and a turn's context is that chat alone), shown and deletable in Console settings and erased by the data wipe.
   Nothing may send it anywhere.
+- **The chat, with talking built in, is Console's main screen** (owner, 2026-12-23: "the chat screen with the
+  audio should be the main interface", "extremely basic"). The Home dashboard has two tabs: Console (the chat
+  card with `front: true`, alone on a panel view) and House (Console's own cards, for looking and quick
+  taps), with Devices, Routines and Notifications a tap behind House. A new feature starts as something you
+  can say; it gets a screen only when looking beats asking. The chat card shows one thing at a time there:
+  the greeting, one chat, or the list of earlier chats.
+- Three ways in, one microphone (`www/console-call.js`): type, speak into the box (`Dictation`: the words are
+  written at each pause, to read over and send) or talk and hear the answer (`Call`). It's open only from a tap
+  until it stops, and what's heard is never kept as sound.
+- Console can be changed by asking (`preferences.py`, the `settings` tool): how hard it thinks, quiet hours, its
+  own features. Never the off switches, support mode, or whether the chat works at all. Admins only.
+- "Connect X" (`connect.py`) ends in one button: Home Assistant's own setup page for X, in the chat and on the
+  asker's own phones. Console never sees a password. It adds the button to the reply itself, because a small
+  model can't be relied on to copy an address. The chat opens only `/config…` and `/console…` in place.
 - What the agent is doing during a turn (`trail.py`) goes to the cards showing that chat, and its steps are
   kept with the reply in that person's thread (owner, 2026-11-28: "show each chat and agent's work within
   the thread of a chat"). Same file, same rules as the chat history: on the box only, never logged, never

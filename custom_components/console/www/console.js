@@ -4,7 +4,7 @@
 // Each is an ordinary Home Assistant dashboard card. Which things it shows comes from its config (the
 // Home dashboard writes that from the house, dashboard.py), never from this file. It shows what Home
 // Assistant says about them, including "Can't reach", and acts through Home Assistant's own services.
-import { HearthCard, esc, icon, ids, nameOf, register, rooms, shortName, unreachable } from "./console-hearth.js";
+import { firstName, hello, houseLine, HearthCard, esc, icon, ids, nameOf, register, rooms, shortName, unreachable } from "./console-hearth.js";
 import "./console-screens.js"; // Console's other screens (ask, devices, routines, notifications): one resource loads them all
 
 const rawIcon = (name) => `<ha-icon icon="${esc(name)}" aria-hidden="true"></ha-icon>`;
@@ -402,7 +402,6 @@ const SKY = {
   "snowy-rainy": ["Sleet", "weather-snowy-rainy"], sunny: ["Sunny", "weather-sunny"], windy: ["Windy", "weather-windy"], "windy-variant": ["Windy", "weather-windy-variant"],
 };
 const sky = (condition) => SKY[condition] || [String(condition || "").replace(/[-_]/g, " ") || "Weather", "weather-cloudy"];
-const and = (names) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
 
 class ConsoleGreetingCard extends HearthCard {
   static getStubConfig(hass) {
@@ -455,26 +454,8 @@ class ConsoleGreetingCard extends HearthCard {
     const c = this._config;
     const now = new Date();
     const hour = now.getHours();
-    const hello = hour < 5 ? "Hello" : hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
-    const who = String(c.name || (this._hass.user && this._hass.user.name) || "").trim().split(/\s+/)[0];
-    const whoShown = who ? who[0].toUpperCase() + who.slice(1) : "";
-    const parts = [];
-    const people = ids(c.people).map((id) => this.st(id)).filter(Boolean);
-    if (people.length) {
-      const home = people.filter((p) => p.state === "home").map((p) => nameOf(p, p.entity_id).split(/\s+/)[0]).map((n) => n[0].toUpperCase() + n.slice(1));
-      parts.push(home.length ? `${and(home)} ${home.length > 1 ? "are" : "is"} home` : "Nobody's home");
-    }
-    const lights = ids(c.lights).map((id) => this.st(id)).filter(Boolean);
-    if (lights.length) {
-      const on = lights.filter((l) => l.state === "on").length;
-      parts.push(on ? `${on} ${on === 1 ? "light" : "lights"} on` : "All lights off");
-    }
-    const locks = ids(c.locks).map((id) => this.st(id)).filter((l) => l && !unreachable(l));
-    if (locks.length === 1) parts.push(`${nameOf(locks[0], locks[0].entity_id)} ${locks[0].state === "locked" ? "locked" : "unlocked"}`);
-    else if (locks.length > 1) {
-      const open = locks.filter((l) => l.state !== "locked").length;
-      parts.push(open ? `${open} ${open === 1 ? "door" : "doors"} unlocked` : "Doors locked");
-    }
+    const who = firstName(c.name || (this._hass.user && this._hass.user.name));
+    const line = houseLine(this._hass.states, c);
     const wx = typeof c.weather === "string" ? this.st(c.weather) : null;
     let weather = "";
     if (wx && !unreachable(wx)) {
@@ -489,8 +470,8 @@ class ConsoleGreetingCard extends HearthCard {
     }
     return `<div class="wrap"><div>
         <p class="date">${esc(now.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" }))}</p>
-        <h1>${hello}${whoShown ? `, <em>${esc(whoShown)}</em>` : ""}.</h1>
-        ${parts.length ? `<p class="sum">${esc(parts.join(" · "))}</p>` : ""}
+        <h1>${hello(hour)}${who ? `, <em>${esc(who)}</em>` : ""}.</h1>
+        ${line ? `<p class="sum">${esc(line)}</p>` : ""}
       </div>${weather}</div>`;
   }
 }

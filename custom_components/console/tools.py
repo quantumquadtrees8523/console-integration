@@ -1,5 +1,7 @@
 """Console's own tools for AI agents, beside Sunrise's: one LLM API ("console").
 
+`settings` changes Console itself (preferences.py) and `connect` starts a sign-in to something new (connect.py).
+
 `dashboard` makes, changes and removes dashboards. Home Assistant has no action for that, so without this
 tool an agent can't do "add a dashboard for the kids' room". op=create builds one the same way the Home
 dashboard is (dashboard.py); op=get/check/save let the agent write the whole config itself, every save undoable.
@@ -15,7 +17,7 @@ import probatio as vol
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import llm
 
-from . import dashboard, music
+from . import connect, dashboard, music, preferences, wording
 from .const import DOMAIN, NAME
 
 API_ID = DOMAIN
@@ -31,7 +33,10 @@ PROMPT = (
     "Console's own facts (versions, the plan and credits, the off switches, what this chat can and can't do): "
     "call it before answering a question about Console itself. `chat_history` reads the person's own "
     "earlier messages in Console's chat (theirs only, read-only): use it for the match-my-style skill or "
-    "when they ask about something they said before."
+    "when they ask about something they said before. `settings` changes Console itself when the person asks "
+    "for it: how hard it thinks, quiet hours for their phones, and its optional AI features (op=list, op=set). "
+    "`connect` starts connecting a service, an account or their phone, by name: call it as soon as they ask. It "
+    "gives a link that is shown to them as a button by itself, and sends it to their own phone if it has the app."
 )
 
 
@@ -157,6 +162,69 @@ class DashboardTool(llm.Tool):
         return llm.ToolResult(data=result, error=False)
 
 
+class SettingsTool(llm.Tool):
+    """Console changing itself because someone asked it to."""
+
+    integration = DOMAIN
+    name = "settings"
+    title = "Change Console itself"
+    description = (
+        "Console's own settings, changed by asking. op=list shows each one: its value, its choices and what they "
+        "mean. op=set needs setting and value. thinking is usual, more or most (\"think harder\" is one step up, "
+        "\"as hard as you can\" is most). quiet_hours is like 22:00-07:00, or off. stronger_model, "
+        "suggested_routines, reply_style and chat_suggestions are on or off. The answer has the value it had "
+        "before: say what changed, and that they can ask for it back. The off switches, the chat's own switch and "
+        "support mode aren't here: a person changes those in Console settings."
+    )
+    parameters = vol.Schema(
+        {
+            vol.Required("op", description="list or set"): vol.In(["list", "set"]),
+            vol.Optional("setting", description="for op=set: " + ", ".join(wording.SETTINGS)): str,
+            vol.Optional("value", description="for op=set: the new value"): str,
+        }
+    )
+    annotations = llm.ToolAnnotations(read_only=False, destructive=False, idempotent=True, open_world=False)
+
+    async def async_call(self, hass: HomeAssistant, tool_input: llm.ToolInput, llm_context: llm.LLMContext) -> llm.ToolResult:
+        args = dict(tool_input.tool_args or {})
+        data = hass.data[DOMAIN]
+        if args["op"] == "list":
+            return llm.ToolResult(data={"settings": preferences.listing(data)}, error=False)
+        if not await _admin(hass, llm_context):
+            return llm.ToolResult(data={"error": wording.SETTINGS_ADMIN}, error=False)
+        try:
+            done = preferences.change(data, str(args.get("setting") or ""), str(args.get("value") or ""))
+        except preferences.Refused as error:
+            return llm.ToolResult(data={"error": str(error)}, error=False)
+        words = wording.SETTINGS[done.setting]
+        meaning = words["choices"].get(done.now) if isinstance(words["choices"], dict) else words["about"]
+        return llm.ToolResult(data={"ok": True, "setting": done.setting, "was": done.was, "now": done.now, "means": meaning}, error=False)
+
+
+class ConnectTool(llm.Tool):
+    """The sign-in link for something new, in the chat and on the asker's phone."""
+
+    integration = DOMAIN
+    name = "connect"
+    title = "Connect a service or a phone"
+    description = (
+        "Start connecting something to the house: a service, an account, a brand of device, or the person's own "
+        "phone (\"connect Spotify\", \"connect my iPhone\"). what is its name as they said it. The answer has a link; "
+        "Console shows it under your reply as a button and has sent it to the phones in sent_to, so don't write the "
+        "link yourself. ok=false says why in words: pass that on, with the closest names if there are some. "
+        "needs_key means the maker wants a key first: say so, and offer to hand it to Claude Code. Say what_it_gives "
+        "when it's there. Never ask for a password, code or key."
+    )
+    parameters = vol.Schema({vol.Required("what", description="what to connect, by name"): str})
+    annotations = llm.ToolAnnotations(read_only=False, destructive=False, idempotent=True, open_world=False)
+
+    async def async_call(self, hass: HomeAssistant, tool_input: llm.ToolInput, llm_context: llm.LLMContext) -> llm.ToolResult:
+        if not await _admin(hass, llm_context):
+            return llm.ToolResult(data={"error": wording.SETTINGS_ADMIN}, error=False)
+        user_id = llm_context.context.user_id if llm_context.context else None
+        return llm.ToolResult(data=await connect.start(hass, str((tool_input.tool_args or {}).get("what") or ""), user_id), error=False)
+
+
 HISTORY_MAX = 200
 
 
@@ -218,4 +286,4 @@ class ConsoleAPI(llm.API):
         super().__init__(hass=hass, id=API_ID, name=NAME)
 
     async def async_get_api_instance(self, llm_context: llm.LLMContext) -> llm.APIInstance:
-        return llm.APIInstance(api=self, api_prompt=PROMPT, llm_context=llm_context, tools=[MusicTool(), DashboardTool(), AboutTool(), ChatHistoryTool()])
+        return llm.APIInstance(api=self, api_prompt=PROMPT, llm_context=llm_context, tools=[MusicTool(), DashboardTool(), AboutTool(), ChatHistoryTool(), SettingsTool(), ConnectTool()])

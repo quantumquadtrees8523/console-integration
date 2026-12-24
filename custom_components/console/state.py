@@ -80,6 +80,7 @@ def _fresh() -> dict[str, Any]:
                         "counts": {}, "heard": []},
         "style": {"on": True, "last_run": None},  # style.py
         "features": {},  # features.py: the AI features switched away from their defaults
+        "preferences": {},  # preferences.py: how hard Console thinks, when someone here changed it
     }
 
 

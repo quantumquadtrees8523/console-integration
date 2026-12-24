@@ -143,6 +143,8 @@ _PLAIN_TOOLS = {
     "skill_update": "skills.change",
     "usage": "plan.ask",
     "about": "help.ask",
+    "settings": "help.change",
+    "connect": "devices.create",
     "console_handoff": "handoff.other",
 }
 _BY_OP = {
