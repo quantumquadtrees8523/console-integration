@@ -48,7 +48,6 @@ jobs:
             adb shell "echo 'chrome --disable-fre --no-first-run --no-default-browser-check' > /data/local/tmp/chrome-command-line; am set-debug-app --persistent com.android.chrome"
             gradle --no-daemon :app:connectedDebugAndroidTest -Psite=http://localhost:8377 -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true
             adb pull /sdcard/Android/data/com.quantumquadtrees.console/files/pictures pictures
-            echo PICTURE; base64 -w 3000 pictures/6-notification.png; echo ERUTCIP
             python3 update_test.py $RUNNER_TEMP/1.apk $RUNNER_TEMP/2.apk
       - uses: actions/upload-artifact@v4
         if: always()

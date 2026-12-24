@@ -57,6 +57,7 @@ adb("uninstall", APP)
 print(adb("install", old))
 assert version() == "1", version()
 adb("shell", "appops", "set", APP, "REQUEST_INSTALL_PACKAGES", "allow")  # the person's one-time switch
+adb("shell", "pm", "grant", APP, "android.permission.POST_NOTIFICATIONS")  # answered before, not over the button
 adb("shell", "am", "start", "-n", f"{APP}/.MainActivity")
 x, y = until("the Update button", lambda: on_screen("Update"))
 pathlib.Path("pictures").mkdir(exist_ok=True)

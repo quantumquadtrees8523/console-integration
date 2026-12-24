@@ -36,13 +36,16 @@ object Push {
 
     /** Where Google's push service finds this app, or null in a build without its Firebase ids. A test puts its own. */
     var address: (Context) -> String? = { context ->
-        if (FirebaseApp.getApps(context).isEmpty()) null
+        if (!possible(context)) null
         else {
             FirebaseMessaging.getInstance().isAutoInitEnabled = true // from now on it says when the address changes
             Tasks.await(FirebaseMessaging.getInstance().register())
             Tasks.await(FirebaseInstallations.getInstance().id)
         }
     }
+
+    /** Whether this build can have any: one without its Firebase ids asks nobody to allow them. */
+    fun possible(context: Context) = FirebaseApp.getApps(context).isNotEmpty()
 
     private fun kept(context: Context) = context.getSharedPreferences("push", Context.MODE_PRIVATE)
     private fun manager(context: Context) = context.getSystemService(NotificationManager::class.java)

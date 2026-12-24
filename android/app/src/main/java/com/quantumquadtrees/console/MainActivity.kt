@@ -152,7 +152,7 @@ class MainActivity : Activity() {
         if (joined) return
         joined = true
         if (!getSystemService(NotificationManager::class.java).areNotificationsEnabled()) {
-            if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(POST_NOTIFICATIONS), NOTIFICATIONS)
+            if (Build.VERSION.SDK_INT >= 33 && Push.possible(this)) requestPermissions(arrayOf(POST_NOTIFICATIONS), NOTIFICATIONS)
             return
         }
         web.evaluateJavascript("localStorage.getItem('hassTokens')") { kept ->
