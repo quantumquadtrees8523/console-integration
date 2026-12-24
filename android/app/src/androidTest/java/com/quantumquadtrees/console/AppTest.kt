@@ -6,11 +6,16 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.view.View
+import android.webkit.CookieManager
 import android.webkit.WebView
 import android.widget.Button
 import android.widget.TextView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -21,12 +26,10 @@ import org.junit.runner.RunWith
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.InetAddress
-import java.net.ServerSocket
 import java.net.URL
 import java.net.URLDecoder
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import kotlin.concurrent.thread
 
 /**
  * The app on a real Android, with a stand-in for the site on the phone itself. Build with
@@ -36,13 +39,17 @@ import kotlin.concurrent.thread
 @RunWith(AndroidJUnit4::class)
 class AppTest {
     private val run = InstrumentationRegistry.getInstrumentation()
-    private val site = Site()
+    private val site = MockWebServer()
     private lateinit var app: MainActivity
     private lateinit var browser: ActivityMonitor
     @Volatile private var opened: String? = null
 
     @Before
     fun start() {
+        site.dispatcher = pages
+        site.start(InetAddress.getByName("localhost"), 8377)
+        // Nobody signed in, whichever test ran first.
+        CookieManager.getInstance().removeAllCookies(null)
         run.uiAutomation.grantRuntimePermission(run.targetContext.packageName, "android.permission.RECORD_AUDIO")
         browser = object : ActivityMonitor() {
             override fun onStartActivity(intent: Intent): ActivityResult? {
@@ -60,7 +67,7 @@ class AppTest {
     fun stop() {
         run.removeMonitor(browser)
         run.runOnMainSync { app.finish() }
-        site.close()
+        site.shutdown()
     }
 
     @Test
@@ -94,7 +101,7 @@ class AppTest {
     @Test
     fun saysWhenTheHouseCantBeReached() {
         until("the sign-in") { shown(R.id.panel) }
-        site.close()
+        site.shutdown()
         run.runOnMainSync { web().loadUrl(BuildConfig.SITE + "/") }
         until("the words for it") { title() == "Can't reach your home." }
         picture("3-offline")
@@ -138,40 +145,19 @@ class AppTest {
     }
 
     /** Console's site, as far as the app can tell. */
-    private class Site {
-        private val server = ServerSocket(8377, 50, InetAddress.getByName("localhost"))
-
-        init {
-            thread(isDaemon = true) {
-                while (true) {
-                    val call = try { server.accept() } catch (e: Exception) { return@thread }
-                    thread(isDaemon = true) { try { call.use(::answer) } catch (e: Exception) { /* it hung up */ } }
-                }
-            }
-        }
-
-        fun close() = server.close()
-
-        private fun answer(call: java.net.Socket) {
-            val reader = call.getInputStream().bufferedReader()
-            val path = reader.readLine()?.split(" ")?.get(1) ?: return
-            var house = false
-            while (true) {
-                val line = reader.readLine() ?: return
-                if (line.isEmpty()) break
-                if (line.startsWith("cookie:", true) && "__house=h" in line) house = true
-            }
-            val json = "Content-Type: application/json\r\n"
-            val (head, body) = when (path.substringBefore("?")) {
-                "/" -> if (house) "200 OK\r\nContent-Type: text/html\r\n" to HOUSE else "303 See Other\r\nLocation: /sign-in\r\n" to ""
-                "/auth/register" -> "201 Created\r\n$json" to """{"client_id": "http://localhost:8377/auth/client/x"}"""
-                "/auth/token" -> "200 OK\r\n$json" to """{"access_token": "a", "refresh_token": "r", "expires_in": 1800}"""
-                "/_console/app/open" -> "200 OK\r\n${json}Set-Cookie: __house=h; HttpOnly; Path=/; SameSite=lax\r\n" to """{"ok": true}"""
-                else -> "404 Not Found\r\n" to ""
-            }
-            call.getOutputStream().run {
-                write("HTTP/1.1 ${head}Content-Length: ${body.toByteArray().size}\r\nConnection: close\r\n\r\n$body".toByteArray())
-                flush()
+    private val pages = object : Dispatcher() {
+        override fun dispatch(request: RecordedRequest): MockResponse {
+            val json = MockResponse().addHeader("Content-Type", "application/json")
+            return when (request.path!!.substringBefore("?")) {
+                "/" ->
+                    if ("__house=h" in request.getHeader("Cookie").orEmpty())
+                        MockResponse().addHeader("Content-Type", "text/html").setBody(HOUSE)
+                    else MockResponse().setResponseCode(303).addHeader("Location", "/sign-in")
+                "/auth/register" -> json.setResponseCode(201).setBody("""{"client_id": "${BuildConfig.SITE}/auth/client/x"}""")
+                "/auth/token" -> json.setBody("""{"access_token": "a", "refresh_token": "r", "expires_in": 1800}""")
+                "/_console/app/open" -> json.setBody("""{"ok": true}""")
+                    .addHeader("Set-Cookie", "__house=h; HttpOnly; Path=/; SameSite=lax")
+                else -> MockResponse().setResponseCode(404)
             }
         }
     }

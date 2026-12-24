@@ -1,7 +1,9 @@
 package com.quantumquadtrees.console
 
-import com.sun.net.httpserver.HttpExchange
-import com.sun.net.httpserver.HttpServer
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -12,7 +14,6 @@ import org.junit.Before
 import org.junit.Test
 import java.io.IOException
 import java.net.HttpURLConnection
-import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URL
 import java.net.URLDecoder
@@ -21,43 +22,46 @@ import java.util.Base64
 
 /** The sign-in against a stand-in for the site that checks what the real one does (console-relay, main.py). */
 class SignInTest {
-    private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-    private val site = "http://127.0.0.1:${server.address.port}"
+    private val server = MockWebServer()
+    private lateinit var site: String
     private var challenge = ""
     private var stillIn = true
 
     @Before
     fun start() {
-        answer("/auth/register") {
-            val back = JSONObject(it).getJSONArray("redirect_uris").getString(0)
-            assertTrue(back, Regex("http://127\\.0\\.0\\.1:\\d+/back").matches(back))
-            201 to """{"client_id": "$site/auth/client/abc"}"""
-        }
-        answer("/auth/token") {
-            val sent = fields(it)
-            val hash = Base64.getUrlEncoder().withoutPadding()
-                .encodeToString(MessageDigest.getInstance("SHA-256").digest(sent.getValue("code_verifier").toByteArray()))
-            val right = sent["code"] == "the code" && hash == challenge && sent["client_id"] == "$site/auth/client/abc" &&
-                sent["grant_type"] == "authorization_code"
-            if (right) 200 to """{"access_token": "a", "refresh_token": "r</script>", "expires_in": 1800, "token_type": "Bearer"}"""
-            else 400 to """{"error": "invalid_request"}"""
-        }
-        answer("/_console/app/open") {
-            if (stillIn && JSONObject(it).getString("refresh_token") == "r</script>") 200 to """{"ok": true}""" else 401 to "{}"
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = answer(request.path!!, request.body.readUtf8())
         }
         server.start()
+        site = "http://127.0.0.1:${server.port}"
     }
 
     @After
-    fun stop() = server.stop(0)
+    fun stop() = server.shutdown()
 
-    private fun answer(path: String, with: (String) -> Pair<Int, String>) = server.createContext(path) { call: HttpExchange ->
-        val (status, body) = with(call.requestBody.bufferedReader().readText())
-        if (path == "/_console/app/open" && status == 200) {
-            call.responseHeaders.add("Set-Cookie", "__house=h; HttpOnly; Path=/; SameSite=lax; Secure")
+    private fun answer(path: String, body: String): MockResponse {
+        fun says(status: Int, json: String) = MockResponse().setResponseCode(status).setBody(json)
+        return when (path) {
+            "/auth/register" -> {
+                val back = JSONObject(body).getJSONArray("redirect_uris").getString(0)
+                if (Regex("http://127\\.0\\.0\\.1:\\d+/back").matches(back)) says(201, """{"client_id": "$site/auth/client/abc"}""")
+                else says(400, "{}")
+            }
+            "/auth/token" -> {
+                val sent = fields(body)
+                val hash = MessageDigest.getInstance("SHA-256").digest(sent.getValue("code_verifier").toByteArray())
+                val right = sent["code"] == "the code" && sent["client_id"] == "$site/auth/client/abc" &&
+                    sent["grant_type"] == "authorization_code" &&
+                    Base64.getUrlEncoder().withoutPadding().encodeToString(hash) == challenge
+                if (right) says(200, """{"access_token": "a", "refresh_token": "r</script>", "expires_in": 1800}""")
+                else says(400, """{"error": "invalid_request"}""")
+            }
+            "/_console/app/open" ->
+                if (stillIn && JSONObject(body).getString("refresh_token") == "r</script>")
+                    says(200, """{"ok": true}""").addHeader("Set-Cookie", "__house=h; HttpOnly; Path=/; SameSite=lax; Secure")
+                else says(401, "{}")
+            else -> says(404, "{}")
         }
-        call.sendResponseHeaders(status, body.length.toLong())
-        call.responseBody.use { it.write(body.toByteArray()) }
     }
 
     private fun fields(form: String) =

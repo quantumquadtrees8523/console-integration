@@ -162,4 +162,6 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
 - The relay's requests to the box are in `relay_api.py`, and their contract is `protocol/tunnel.md` in
   `console-relay`. Change the contract there first.
 - The pages' files are served from `/console_static/<what's in the folder>/` (`_served_from` in `__init__.py`): a new version has new addresses, so a phone never mixes a file it kept with a new one, and may keep every file for good. Between those files, import with a plain `./name.js`: no `?v=`.
+- **The Android app** (`android/`, its README) is a window on Console's site and nothing more: a feature goes in the pages, never
+  in the app, unless a web page can't do it. It's an extra: nothing in the house may ask anyone to install it.
 - Release: bump `version` in `manifest.json` and `VERSION` in `const.py`, merge. The `release` workflow publishes `vX.Y.Z` by itself when main's version has no release yet (a pushed tag or Run workflow does the same).
