@@ -321,7 +321,7 @@ async def ws_chat(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
     kept = live.kept
     data.history.add(
         user_id, "console", speech, thread_id, after=asked,
-        failed=failed, steps=kept.steps, meta={k: kept.meta.get(k) for k in ("route", "cost_usd", "choices", "model") if k in kept.meta} | {"ms": ms},
+        failed=failed, steps=kept.steps, meta={k: kept.meta.get(k) for k in ("route", "cost_usd", "choices", "model") if k in kept.meta} | {"ms": ms} | ({"first": kept.first} if kept.first else {}),
     )  # fmt: skip
     live.emit({"kind": "done", "reply": speech, "thread_id": thread_id, "conversation_id": thread_id, "error": failed, "ms": ms, "stopped": live.stop.worked})
 

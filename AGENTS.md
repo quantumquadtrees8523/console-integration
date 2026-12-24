@@ -82,6 +82,13 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   it already has, and the screen says what changed. For the other two the model finds the words while the sound plays: a
   question goes through `console_ask`, whose name is known before its words. A longer request ends at "Done" only when the
   model marked its `act` as `finishes`: anything unsaid means another model call, so no half of a request is dropped.
+- **When an answer is going to take a while, Console says so first** (owner, 2026-12-24: "a small acknowledgement to the
+  user ala 'good question let me figure that out'"). `Trail.first` says a few words of Console's own (`wording.FIRST_WORDS`,
+  picked by what was asked in `router.first_words`) once there has been nothing to read for `FIRST_S`, when the request
+  needs thinking about, or `FIRST_LATE_S` otherwise; at once on a call, where they're spoken. No model is asked: that would
+  be one more thing to wait for. They come once at most, and never after the answer has begun, how it went is known, or
+  Stop. They're kept beside the reply (`meta.first`), not in it, and no model reads them. They say nothing about how it
+  will go, and a kind that is no laughing matter (`urgent`) comes before "good question". English only so far.
 - **A chat can have several requests at once** (`overlap.py`, up to `MOST`): a new one never waits for the words of the last,
   it gets what they are written from. Home Assistant keeps only the last log to finish, so each chat's requests are put
   together there. What belongs to one running request is keyed by its context id, never by its chat.

@@ -4,7 +4,8 @@
 //
 // How a request turned out is heard before there are words for it: a sound of its own for done, didn't work and
 // needs something from you. They are files (sounds/, made by scripts/make_sounds.py), fetched when the call starts,
-// and so is the word "Done": nothing is asked of a model for them. Someone can go on talking while Console works:
+// and so is the word "Done": nothing is asked of a model for them. When the answer will take a while, Console says so
+// first in a few words of its own ("Let me check."), so nobody is left in silence. Someone can go on talking while Console works:
 // each thing said is a request of its own beside the others (overlap.py), and the replies are spoken one at a time.
 // When the person has taught Console their voice (console-voice.js), the box checks whose voice it is before it
 // listens to the words: other people and the television are left alone, and don't stop a reply or hold one back.
@@ -228,8 +229,8 @@ function ownVoice(language) {
   return language ? all.find((voice) => voice.localService && voice.lang.toLowerCase().split(/[-_]/)[0] === language) : undefined;
 }
 
-// `ask(text, { progress, outcome })` sends one message and resolves to the reply, telling meanwhile what is being done and
-// how it turned out ("done", "failed", "asks"), and putting a `halt` there that stops that one alone; `halt()` stops what is being answered (the reply then says what was already
+// `ask(text, { progress, first, outcome })` sends one message and resolves to the reply, telling meanwhile what is being
+// done, what to say `first` when the reply will take a while, and how it turned out ("done", "failed", "asks"), and putting a `halt` there that stops that one alone; `halt()` stops what is being answered (the reply then says what was already
 // done), and `fetch(path, options)` is signed in.
 export class Call {
   constructor({ host, audio, ask, halt, fetch, language, ended, learn }) {
@@ -380,8 +381,13 @@ export class Call {
     let trouble, left;
     const outcome = (how) => {
       if (this.over || job.silent || job.how === how) return;
-      job.how = how; this._chime(how);
-      if (took.sound_ms === undefined && this.sounds[how]) took.sound_ms = lap(began);
+      job.how = how;
+      const ring = () => {
+        if (this.over || job.silent || job.how !== how) return;
+        this._chime(how);
+        if (took.sound_ms === undefined && this.sounds[how]) took.sound_ms = lap(began);
+      };
+      if (this.first) this.first.then(ring); else ring();   // Console's own few words end before the sound
     };
     try {
       const listen = () => hear(this.fetch, frames, this.language, this.anyone);
@@ -397,7 +403,7 @@ export class Call {
       if (way !== undefined) took.way_ms = way;
       const asked = performance.now();
       job.asking = true; job.words = heard;
-      job.on = { outcome, progress: (step) => { this.step = step; if (!this.over && this.state === "thinking") this.$(".state").textContent = step; } };
+      job.on = { outcome, first: (words) => { this._first(job, words, () => { took.first_words_ms = lap(began); }).catch(() => {}); }, progress: (step) => { this.step = step; if (!this.over && this.state === "thinking") this.$(".state").textContent = step; } };
       this._draw(heard);
       let reply;
       try { reply = await this.ask(heard, job.on); } finally { job.asking = false; if (!this.over) this._several(); }
@@ -433,6 +439,26 @@ export class Call {
       if (!this.volume) { this.volume = this.audio.createGain(); this.volume.connect(this.audio.destination); }
       source.buffer = sound; source.connect(this.volume); source.onended = resolve; source.start();
     });
+  }
+
+  // Console's first words on something that will take a while. They are for the wait and nothing else: once there is an
+  // answer or it's known how it went, or while somebody is talking, they aren't said.
+  async _first(job, words, began) {
+    const wanted = () => !this.over && !job.silent && job.asking && !job.how && !this.ear.speaking;
+    if (!wanted()) return;
+    if (!this.saying) this._draw(words);
+    const sound = await this._load(words);
+    const say = async () => {
+      if (!wanted()) return;
+      const first = this.saying = {};   // of its own: talking over it ends these words, not what was asked
+      this.ear.reset(); this._draw(words); began();
+      try { await (this.first = this._play(sound)); if (!first.silent) this.ear.reset(); } finally {
+        this.first = null;
+        if (this.saying === first) { this.saying = null; this.playing = null; }
+        this._draw();
+      }
+    };
+    await (this.line = this.line.then(say).catch(() => {}));
   }
 
   // Say a reply. One that is only "it's done" is the word, which is here already; what was done is on the screen.
