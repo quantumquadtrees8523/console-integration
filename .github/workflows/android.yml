@@ -49,8 +49,6 @@ jobs:
             gradle --no-daemon :app:connectedDebugAndroidTest -Psite=http://localhost:8377 -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true
             adb pull /sdcard/Android/data/com.quantumquadtrees.console/files/pictures pictures
             python3 update_test.py $RUNNER_TEMP/1.apk $RUNNER_TEMP/2.apk
-      - if: always()
-        run: for p in pictures/*.png; do echo "PIC $p"; base64 -w 3000 "$p" | sed 's/^/B64 /'; done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
