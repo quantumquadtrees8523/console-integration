@@ -110,6 +110,9 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   that one add-on only; what its makers wrote is shown to the person and never given to a model. Claude passes its
   person's yes on, and it counts only for something Claude was told about first. A new way to fetch something goes
   through here.
+- **The box is small** (`PRINCIPLES.md`): whatever this keeps has a cap in records or bytes, what never stops arriving
+  goes in a circle (`deque(maxlen=…)` in memory, as `box.py` and `timings.py` do; `ring.py` in Sunrise on disk), and
+  it's written seldom.
 - **This box** (`box.py`, `www/console-box.js`): memory, disk, processor and temperature, for administrators to
   look at and never to change. Read when someone looks; the last day's readings stay in memory, never on the
   disk and never sent anywhere. The chat can answer the same through `about`.
