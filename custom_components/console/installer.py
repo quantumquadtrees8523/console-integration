@@ -44,7 +44,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.translation import async_get_translations
 
-from . import connect, features, openrouter, preferences, wording
+from . import connect, extras, features, openrouter, preferences, wording
 from .const import EFFORT_FULL, PATH_SETUP
 
 _LOGGER = logging.getLogger(__name__)
@@ -119,6 +119,7 @@ class Setup:
     over: bool = False  # stopped while a page was still on its way
     pages: int = 0  # answered by Console since its person last did
     turn: int = 0  # how often it has been handed over
+    extra: extras.Extra | None = None  # the add-on it was fetched with, after a yes to exactly that
 
     def view(self) -> dict[str, Any]:
         return {"id": self.id, "domain": self.domain, "name": self.name, "status": self.status, "log": self.log,
@@ -256,6 +257,29 @@ class Installer:
         return setup
 
     @callback
+    def fetch(self, extra: extras.Extra, user_id: str | None, language: str) -> Setup:
+        """Get an add-on somebody just said yes to, and set it up (extras.py)."""
+        for setup in self.setups.values():
+            if setup.domain == extra.domain and setup.user_id == user_id and setup.status in ("working", "yours"):
+                return setup
+        setup = Setup(extra.domain, extra.name, user_id, language, extra=extra)
+        self.setups[setup.id] = setup
+        self._say(setup, wording.extra_getting(extra.name))
+        self._go(setup, self._fetch(setup, extra))
+        return setup
+
+    async def _fetch(self, setup: Setup, extra: extras.Extra) -> None:
+        why = await extras.download(self.hass, extra)
+        if setup.over:  # stopped meanwhile: it isn't set up, and its files go again
+            await extras.take_out(self.hass, extra.id)
+        elif why:
+            self._stop(setup, why)
+        else:
+            self.data.extras.half_done(extra)
+            self._say(setup, wording.setup_opening(setup.name))
+            await self._open(setup, None)
+
+    @callback
     def open_for(self, domain: str, user_id: str | None) -> Setup | None:
         """This person's setup of one thing that is still going, or just finished."""
         self._put_away()
@@ -311,6 +335,8 @@ class Installer:
         if not setup or not setup.entry_id or not self.hass.config_entries.async_get_entry(setup.entry_id):
             return False
         await self.hass.config_entries.async_remove(setup.entry_id)
+        if setup.extra:
+            await extras.take_out(self.hass, setup.extra.id)
         self.setups.pop(setup_id, None)
         return True
 
@@ -749,6 +775,8 @@ class Installer:
             self._stop(setup, wording.setup_already(setup.name))
         elif reason in NONE_FOUND:
             self._stop(setup, wording.setup_none_found(setup.name))
+        elif reason in ("missing_credentials", "missing_configuration"):
+            self._stop(setup, wording.connect_needs_key(setup.name))
         else:
             self._stop(setup, wording.setup_stopped(setup.name, text))
 

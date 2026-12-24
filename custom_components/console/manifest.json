@@ -1,7 +1,7 @@
 {
   "domain": "console",
   "name": "Console",
-  "after_dependencies": ["sunrise", "assist_pipeline", "mcp_server", "backup", "person", "usb"],
+  "after_dependencies": ["assist_pipeline", "backup", "marketplace", "mcp_server", "person", "sunrise", "usb"],
   "codeowners": ["@quantumquadtrees8523"],
   "config_flow": true,
   "dependencies": ["auth", "conversation", "http", "frontend", "panel_custom", "homeassistant", "lovelace", "persistent_notification"],
@@ -10,5 +10,5 @@
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/quantumquadtrees8523/console-integration/issues",
   "single_config_entry": true,
-  "version": "0.25.0"
+  "version": "0.26.0"
 }

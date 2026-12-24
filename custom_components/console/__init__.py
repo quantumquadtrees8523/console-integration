@@ -16,6 +16,7 @@ from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, Platform
 from homeassistant.core import CoreState, HomeAssistant, ServiceCall
+from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers import llm as ha_llm  # this folder has an llm.py of its own
 
 from . import dashboard, music_app, relay_api, setup_api, theme, tools, voice, websocket_api, wording
@@ -23,6 +24,7 @@ from .const import DOMAIN, PANEL_URL, STATIC_URL
 from .alerts import UsageAlerts
 from .box import Box
 from .nudges import Nudges
+from .extras import Extras
 from .guard import AiGuard
 from .history import ChatHistory
 from .installer import Installer
@@ -68,6 +70,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     data.box = Box(hass)
     data.installer = Installer(hass, data)
     entry.async_on_unload(data.installer.start_listening())
+    data.extras = Extras(hass, data)
+    entry.async_on_unload(async_at_started(hass, data.extras.tidy))
     data.logins = Logins(hass)
     data.timings = Timings(hass)
     await data.timings.async_load()

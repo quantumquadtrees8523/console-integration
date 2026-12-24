@@ -18,7 +18,7 @@ from .conftest import link
 async def chat(hass, hass_ws_client, text: str, client=None, **extra) -> tuple[dict, list[dict]]:
     """Send one message the way the card does: the command's answer, then every event up to `done`."""
     client = client or await hass_ws_client(hass)
-    chat.n = getattr(chat, "n", 0) + 1
+    chat.n = getattr(chat, "n", 100) + 1  # above the ids a test sends by hand
     await client.send_json({"id": chat.n, "type": "console/chat", "text": text, **extra})
     answer = await client.receive_json()
     assert answer["success"], answer

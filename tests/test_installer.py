@@ -355,7 +355,7 @@ async def test_one_that_only_starts_from_a_page_gets_a_button_from_the_chat(hass
     mocked, _ = pretend("confirm")
     with mocked:
         got = await connect.start(hass, "hue", "someone")
-    assert got["ok"] and got["status"] == "needs_person" and got["label"] == "Set up Philips Hue" and got["link"] == "/console-home/add?setup=hue"
+    assert got["ok"] and got["status"] == "needs_person" and got["label"] == "Set up Philips Hue" and got["link"].startswith("/console-home/add?setup=hue&at=")
 
 
 async def test_asking_the_chat_runs_the_setup_and_gives_a_button_only_when_the_person_is_needed(hass, console, model, pretend):
@@ -366,7 +366,7 @@ async def test_asking_the_chat_runs_the_setup_and_gives_a_button_only_when_the_p
     mocked, _ = pretend("login")
     with mocked:
         got = await connect.start(hass, "hue", "someone")
-    assert got["status"] == "needs_person" and got["link"] == "/console-home/add?setup=hue" and got["label"] == "Go on with Philips Hue"
+    assert got["status"] == "needs_person" and got["link"].startswith("/console-home/add?setup=hue&at=") and got["label"] == "Go on with Philips Hue"
 
 
 def _phone(hass, user, name: str) -> list:
@@ -383,7 +383,8 @@ async def test_the_button_is_in_the_reply_and_on_the_askers_own_phone(hass, cons
     with mocked:
         reply = await ask(hass, "hey console, connect hue", Context(user_id=hass_admin_user.id))
         await hass.async_block_till_done()
-    address = "/console-home/add?setup=hue"
+    address = mine[0].data["data"]["url"]
+    assert address.startswith("/console-home/add?setup=hue&at=")
     assert reply == f"It needs your sign-in. I sent it to your phone too.\n\n[Go on with Philips Hue]({address})"
     assert len(mine) == 1 and mine[0].data["data"]["url"] == address == mine[0].data["data"]["clickAction"]
     assert theirs == []  # never sent to somebody else

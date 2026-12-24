@@ -124,7 +124,7 @@ def tool_step(name: str, args: Any) -> tuple[str, str]:
     elif name == "dashboard":
         title = f"Dashboard: {a.get('op', '')} {a.get('title', '')}".strip()
     elif name == "connect":
-        title = f"Getting {a.get('what') or 'it'} ready to connect"
+        title = f"Looking up how to connect {a.get('what') or 'it'}"
     elif name == "settings" and a.get("op") == "set":
         title = f"Changing its own setting: {str(a.get('setting', '')).replace('_', ' ')}"
     elif name in ("routine", "registry_edit", "backup", "diagnose_device", "fix_device", "undo", "discovered"):
