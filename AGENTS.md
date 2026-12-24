@@ -41,6 +41,9 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   The site says who is one (`guest: true`), `people.py` remembers it and tells Sunrise, whose tools hold them to it:
   what's exposed, locks too after a yes, and routines of their own that go with their login. The household's notes are
   never shown to them, so a new screen that shows notes asks `logins.is_guest` first.
+- **An admin can clear access** (owner, 2026-12-24: "either clear the entire user or else clear individual devices").
+  `devices.py` lists what is signed in and ends one device or a whole login; the site's People list asks for it. A new
+  way in for someone (a token, a webhook, an app's own login) has to end there too, or clearing isn't clearing.
 - **House rules hold on every way Console switches things** (`kept.py`). Sunrise keeps them, and its tools hold them;
   anything here that switches something without Sunrise's tools asks `kept.holds` first, or it's a way round them.
 - Console can be changed by asking (`preferences.py`, the `settings` tool): how hard it thinks, quiet hours, its

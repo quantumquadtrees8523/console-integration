@@ -207,6 +207,42 @@ class Logins:
                 _LOGGER.info("Console: ended %d login(s) of people who left the household", ended)
             return ended
 
+    async def whose(self) -> dict[str, str]:
+        """Home Assistant's user id: the site's id, for everyone the site knows."""
+        async with self._lock:
+            pairs = {**await self._known(), **(await self._kept())["links"]}
+            return {user_id: person_id for person_id, user_id in pairs.items()}
+
+    async def user_of(self, person_id: str) -> User | None:
+        """The login this person uses here now."""
+        async with self._lock:
+            if theirs := await self._linked(person_id):
+                return theirs
+            known = await self._known()
+            return await self.hass.auth.async_get_user(known[person_id]) if person_id in known else None
+
+    async def clear(self, user: User) -> None:
+        """An administrator clears someone from the house: their login goes, with every device signed in with it,
+        whoever made it. Not like `keep`, which leaves a login someone already had. Never the owner's."""
+        if user.is_owner or user.system_generated:
+            raise NotTheirs
+        async with self._lock:
+            own, known = await self._kept(), await self._known()
+            theirs = {one for one, user_id in {**known, **own["links"]}.items() if user_id == user.id}
+            # Someone with a login of their own may have one made here from before it, too.
+            also = [known[one] for one in theirs if known.get(one, user.id) != user.id]
+            for user_id in (user.id, *also):
+                if one := await self.hass.auth.async_get_user(user_id):
+                    await self._remove_person(one)
+                    await self.hass.auth.async_remove_user(one)
+            own["links"] = {one: user_id for one, user_id in own["links"].items() if one not in theirs}
+            own["asked"] = [one for one in own["asked"] if one not in theirs]
+            own["guests"] = [one for one in own["guests"] if one not in (user.id, *also)]
+            await self._own_store.async_save(own)
+            for one in theirs & known.keys():
+                del known[one]
+            await self._store.async_save(known)
+
     async def _role(self, user: User, admin: bool) -> None:
         if [group.id for group in user.groups] != [_group(admin)]:
             await self.hass.auth.async_update_user(user, group_ids=[_group(admin)])

@@ -13,6 +13,8 @@
 - POST /api/console/relay/link: someone invited says whether they already have a login here; if so, a one-use
   ticket their browser brings to POST /api/console/link, logged in with it (people.py).
 - POST /api/console/relay/people: who is in the household now; the logins of people who left end (people.py).
+- GET/POST /api/console/relay/devices: what is signed in to this house, by person; end one device, or a person's
+  login with everything signed in with it (devices.py).
 
 - GET  /api/console/relay/metrics: usage details (metrics.py): counts by day of what was used, from fixed
   lists, with a story in words made from those counts. The household sees the same bytes and has a switch.
@@ -31,11 +33,11 @@ from aiohttp import web
 
 from homeassistant.auth.models import Credentials
 from homeassistant.components.auth import DATA_STORE, indieauth
-from homeassistant.components.http import HomeAssistantView
+from homeassistant.components.http import KEY_HASS_REFRESH_TOKEN_ID, HomeAssistantView
 from homeassistant.const import __version__ as HA_VERSION
 from homeassistant.core import HomeAssistant
 
-from . import metrics, wording
+from . import devices, metrics, wording
 from .const import DOMAIN, VERSION
 from .people import PERSON_ID, NotTheirs, SwitchedOff
 from .state import ConsoleData
@@ -325,6 +327,47 @@ class LinkView(HomeAssistantView):
         before, now = linked
         if before:
             data.history.move(before, now)
+        return self.json({"ok": True})
+
+
+class DevicesView(HomeAssistantView):
+    """What is signed in to this house, for the People list on Console's site (devices.py)."""
+
+    url = "/api/console/relay/devices"
+    name = "api:console:relay:devices"
+
+    async def get(self, request: web.Request) -> web.Response:
+        if _owner_login(request) is None:
+            return self.json_message("The owner only.", 403)
+        hass: HomeAssistant = request.app["hass"]
+        people = await devices.everyone(hass, hass.data[DOMAIN].logins, request.get(KEY_HASS_REFRESH_TOKEN_ID))
+        return self.json({"people": people}, headers={"Cache-Control": "no-store"})
+
+    async def post(self, request: web.Request) -> web.Response:
+        """End one `device` of a `user`'s, or, without `device`, everything: the login itself. `person` in place of
+        `user`: whoever the site knows by that id."""
+        if _owner_login(request) is None:
+            return self.json_message("The owner only.", 403)
+        try:
+            body = await request.json()
+            user_id, person_id, device = body.get("user"), body.get("person"), body.get("device")
+        except (ValueError, AttributeError):
+            return self.json_message("Send user or person, and device.", 400)
+        if not isinstance(user_id or person_id, str) or not (device is None or isinstance(device, str)):
+            return self.json_message("Send user or person, and device.", 400)
+        hass: HomeAssistant = request.app["hass"]
+        logins = hass.data[DOMAIN].logins
+        user = await (hass.auth.async_get_user(user_id) if user_id else logins.user_of(person_id))
+        if user is None or user.system_generated:
+            return self.json_message("Nobody here by that id.", 404)
+        if device is not None:
+            if not await devices.end(hass, user, device, request.get(KEY_HASS_REFRESH_TOKEN_ID)):
+                return self.json_message("They have no such device.", 404)
+            return self.json({"ok": True})
+        try:
+            await logins.clear(user)
+        except NotTheirs:
+            return self.json_message("The owner's login can't be cleared.", 409)
         return self.json({"ok": True})
 
 
