@@ -26,6 +26,7 @@
 //
 // Three ways in, side by side: type, speak into the box (Dictation), or talk and hear the answer (Call).
 import { firstName, hello, houseLine } from "./console-hearth.js";
+import "./console-homes.js"; // the home you're in and the way to your others, at the top of the main screen
 
 const SENSOR = "sensor.console_cloud_agent";
 const PAGE = 10;
@@ -134,7 +135,8 @@ const STYLE = `
   ha-card[data-view] { min-height: 0; border: 0; box-shadow: none; background: none; padding-bottom: env(safe-area-inset-bottom, 0px); }
   ha-card[data-view] > * { box-sizing: border-box; width: 100%; max-width: 720px; margin-inline: auto; flex: none; }
   ha-card[data-view] > .log { flex: 1; padding: 8px 20px; gap: 20px; }
-  ha-card[data-view] .bar { display: flex; justify-content: space-between; min-height: 44px; padding: 4px 12px 0; }
+  ha-card[data-view] .bar { display: flex; min-height: 44px; padding: 4px 12px 0; }
+  .bar span { flex: 1; } .bar button { flex: none; } .bar console-homes { z-index: 5; }
   .bar button { border: 0; background: none; font: inherit; font-size: 14px; font-weight: 500; min-height: 44px; padding: 0 10px; color: var(--secondary-text-color); cursor: pointer; border-radius: 12px; }
   .bar button:hover { color: var(--primary-text-color); }
   .foot .open { display: none; }
@@ -297,7 +299,7 @@ class ConsoleChatCard extends HTMLElement {
     const sensor = hass.states[SENSOR];
     const key = sensor ? `${sensor.state}|${sensor.attributes.banner || ""}` : "none";
     if (key !== this._banner) { this._banner = key; this._drawBanner(sensor); }
-    if (this._front) this._greet();
+    if (this._front) { this._greet(); this.shadowRoot.querySelector("console-homes").hass = hass; }
     if (first) this._start();
   }
 
@@ -336,7 +338,7 @@ class ConsoleChatCard extends HTMLElement {
     root.innerHTML = `<style>${STYLE}</style>
       <ha-card>
         <div class="banner" hidden></div>
-        <div class="bar"><button class="fresh" type="button">New chat</button><span></span><button class="all" type="button">Earlier chats</button></div>
+        <div class="bar">${this._front ? "<console-homes></console-homes>" : ""}<span></span><button class="fresh" type="button">New chat</button><button class="all" type="button">Earlier chats</button></div>
         <div class="log" role="log" aria-live="polite"><div class="top"></div>${this._front ? "" : `<div class="hello"></div>`}</div>
         <div class="welcome"><h1></h1><p class="now" role="status"></p>${this._front ? `<div class="hello"></div>` : ""}
           <button class="orb" type="button" aria-label="Talk to Console">${TALK}</button><p class="hint" aria-hidden="true">Tap to talk</p></div>

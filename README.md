@@ -81,6 +81,10 @@ time, and keeps it up to date until someone edits it by hand (**Rebuild it from 
 settings puts it back). It is an ordinary Home Assistant dashboard made of ordinary custom cards, so
 Home Assistant's own editor, sidebar and apps all work with it:
 
+The home's name is at the top of the chat and of House. Tap it to switch to another of your homes, or to open
+Console's page of them (people, invites, settings). Opened at the box's own address instead of through Console's
+site, it is a link to that page: only the site knows which homes a person has (`www/console-homes.js`).
+
 | Card | Shows |
 |---|---|
 | `custom:console-greeting-card` | The day, a greeting, one line about the house (who's home, lights on, doors), the weather and five days ahead |

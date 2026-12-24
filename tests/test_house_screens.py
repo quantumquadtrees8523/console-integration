@@ -279,6 +279,21 @@ async def test_home_is_three_tabs_with_the_other_screens_one_tap_behind_the_hous
         assert f'register("console-{tag}-card"' in screens
 
 
+async def test_both_screens_name_the_home_and_lead_to_the_others(hass, console, hass_client):
+    """Owner, 2026-12-24: "simply switch between profiles for different homes", and Console's page of them
+    never buried. Which homes someone has is the site's to know: the house is never asked, and never told."""
+    client = await hass_client()
+    chat = await (await client.get("/console_static/console-chat-card.js")).text()
+    cards = await (await client.get("/console_static/console.js")).text()
+    homes = await (await client.get("/console_static/console-homes.js")).text()
+    for screen in (chat, cards):
+        assert 'import "./console-homes.js"' in screen and "<console-homes></console-homes>" in screen
+    assert 'this._front ? "<console-homes></console-homes>"' in chat  # a chat card on someone's own dashboard has no such bar
+    assert "location.origin === this._site" in homes  # only the site itself is asked, never another address
+    assert 'form.action = "/_console/switch"' in homes  # its answer clears this house's sign-in before the next opens
+    assert 'callWS({ type: "console/status" })' in homes and homes.count("callWS(") == 1
+
+
 async def test_a_rebuild_keeps_a_tab_someone_added(hass, console):
     from homeassistant.components.lovelace.const import LOVELACE_DATA
 
