@@ -138,3 +138,12 @@ async def test_a_factory_reset_wipes_only_as_home_assistant_closes(hass, console
     hass.bus.async_fire(EVENT_HOMEASSISTANT_CLOSE)
     await hass.async_block_till_done()
     assert wiped == [Path(hass.config.config_dir)]
+
+
+async def test_an_admin_names_the_house_on_the_settings_page(hass, console, hass_client, hass_ws_client):
+    """Owner, 2026-12-24: "a page in the ui that allows me to update the name of my house"."""
+    assert await async_setup_component(hass, "config", {})
+    script = await (await (await hass_client()).get("/console_static/console-panel.js")).text()
+    assert "Your house's name" in script and '{ type: "config/core/update", location_name: name }' in script
+    saved = await ws(hass, hass_ws_client, {"type": "config/core/update", "location_name": "5359"})
+    assert saved["success"] is True and hass.config.location_name == "5359"
