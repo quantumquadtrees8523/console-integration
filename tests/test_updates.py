@@ -7,6 +7,8 @@ from __future__ import annotations
 
 from datetime import timedelta
 
+import pytest
+
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
@@ -119,3 +121,88 @@ async def test_a_home_assistant_with_the_marketplace_is_updated_the_same_way(has
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=5))
     await hass.async_block_till_done()
     assert len(restarts) == 1
+
+
+class _Repository:
+    """One repository in a pretend store. `published` is what's on GitHub; the store knows only what it last read."""
+
+    def __init__(self, hass: HomeAssistant, eid: str, published: str, default: bool = False, error: Exception | None = None) -> None:
+        self.hass, self.eid, self.published, self.default, self.error = hass, eid, published, default, error
+        self.unreachable, self.asked = False, 0
+
+    async def update_repository(self, ignore_issues: bool = False, force: bool = False) -> None:
+        assert ignore_issues and force  # as the store's own "Update information" asks
+        self.asked += 1
+        if self.error:
+            raise self.error
+        if self.unreachable:
+            return
+        st = self.hass.states.get(self.eid)
+        waiting = st.attributes["installed_version"] != self.published
+        self.hass.states.async_set(self.eid, "on" if waiting else "off", {**st.attributes, "latest_version": self.published})
+
+
+def _stale(hass: HomeAssistant, platform: str, **published: str) -> dict[str, _Repository]:
+    """A store that thinks everything is up to date, while GitHub has newer releases."""
+    from types import SimpleNamespace
+
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    from homeassistant.config_entries import ConfigEntryState
+
+    reg, made = er.async_get(hass), {}
+    for n, (name, latest) in enumerate(published.items()):
+        eid = f"update.{name.lower()}"
+        reg.async_get_or_create("update", platform, str(n), suggested_object_id=name.lower())
+        hass.states.async_set(eid, "off", {"title": name, "installed_version": "v1.0.0", "latest_version": "v1.0.0"})
+        made[str(n)] = _Repository(hass, eid, latest)
+    store = SimpleNamespace(repositories=SimpleNamespace(get_by_id=made.get, is_default=lambda i: made[i].default))
+    if platform == "hacs":
+        hass.data["hacs"] = store
+    else:
+        entry = MockConfigEntry(domain=platform, state=ConfigEntryState.LOADED)
+        entry.runtime_data = store
+        entry.add_to_hass(hass)
+
+    async def install(c: ServiceCall) -> None:
+        st = hass.states.get(c.data["entity_id"])
+        hass.states.async_set(c.data["entity_id"], "off", {**st.attributes, "installed_version": st.attributes["latest_version"]})
+
+    hass.services.async_register("update", "install", install)
+    async_mock_service(hass, "homeassistant", "update_entity")  # as the real one: it never makes the store look
+    return {r.eid.removeprefix("update."): r for r in made.values()}
+
+
+@pytest.mark.parametrize("platform", ["marketplace", "hacs"])
+async def test_a_release_published_minutes_ago_is_seen(hass, console, platform):
+    """The first house, 2026-12-24: Update now was tapped with Console and Sunrise released that evening, and the
+    store, which looks every 48 hours, still showed the older ones."""
+    from custom_components.console import updates
+
+    repositories = _stale(hass, platform, Console="v1.1.0", Sunrise="v1.2.0", Mushroom="v1.3.0")
+    repositories["mushroom"].default = True  # on the store's own list, which it reads by itself
+    restarts = async_mock_service(hass, "homeassistant", "restart")
+    assert not any(r["waiting"] for r in updates.hacs_updates(hass))
+    done = await updates.update_all(hass, console, "someone")
+    assert {(u["name"], u["to"]) for u in done["updated"]} == {("Console", "v1.1.0"), ("Sunrise", "v1.2.0")}
+    assert done["ok"] and done["restarting"] and done["unchecked"] == [] and done["up_to_date"] == ["Mushroom"]
+    assert [repositories[n].asked for n in ("console", "sunrise", "mushroom")] == [1, 1, 0]
+    assert await _restarted(hass, restarts) == 1
+
+
+async def test_one_the_store_couldnt_check_is_never_called_up_to_date(hass, console):
+    from custom_components.console import updates
+
+    repositories = _stale(hass, "marketplace", Console="v1.1.0", Sunrise="v1.2.0")
+    repositories["console"].error = RuntimeError("rate limited")
+    repositories["sunrise"].unreachable = True
+    restarts = async_mock_service(hass, "homeassistant", "restart")
+    done = await updates.update_all(hass, console, "someone")
+    assert done["unchecked"] == ["Console", "Sunrise"] and done["up_to_date"] == [] and not done["restarting"]
+    line = console.data["support"]["log"][-1]["what"]
+    assert "Couldn't check for a newer release of: Console, Sunrise" in line and "up to date" not in line
+
+    repositories["console"].error = None  # one gets through: it's updated, and the other is still named
+    done = await updates.update_all(hass, console, "someone")
+    assert [u["name"] for u in done["updated"]] == ["Console"] and done["unchecked"] == ["Sunrise"]
+    assert await _restarted(hass, restarts) == 1
