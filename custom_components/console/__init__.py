@@ -121,6 +121,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             relay_api.AllowView,
             relay_api.PeopleView,
             relay_api.LinkTicketView,
+            relay_api.DevicesView,
             relay_api.LinkView,
             relay_api.UpdateView,
             *music_app.VIEWS,
