@@ -29,6 +29,7 @@
 // A chat can have several turns at once: what's said while Console is still answering in it goes beside that, with
 // what is known so far (overlap.py). `_lives` holds the turns this card is watching.
 import { firstName, halts, hello, houseLine } from "./console-hearth.js";
+import "./console-homes.js"; // the home you're in and the way to your others, at the top of the main screen
 import { draw } from "./console-steps.js";
 
 const TASK_MS = 1000;       // something an agent does outside this chat is shown once it takes this long
@@ -148,9 +149,10 @@ const STYLE = `
   ha-card[data-view] { min-height: 0; border: 0; box-shadow: none; background: none; padding-bottom: env(safe-area-inset-bottom, 0px); }
   ha-card[data-view] > * { box-sizing: border-box; width: 100%; max-width: 720px; margin-inline: auto; flex: none; }
   ha-card[data-view] > .log { flex: 1; padding: 8px 20px; gap: 20px; }
-  ha-card[data-view] .bar { display: flex; justify-content: space-between; min-height: 44px; padding: 4px 12px 0; }
+  ha-card[data-view] .bar { display: flex; min-height: 44px; padding: 4px 12px 0; }
+  .bar span { flex: 1; } .bar button { flex: none; } .bar console-homes { z-index: 5; }
   .bar button { border: 0; background: none; font: inherit; font-size: 14px; font-weight: 500; min-height: 44px; padding: 0 10px; color: var(--secondary-text-color); cursor: pointer; border-radius: 12px; }
-  .bar .pick { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .bar .pick::after { content: " \\25BE"; font-size: 11px; }
+  .bar .pick { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .bar .pick::after { content: " \\25BE"; font-size: 11px; }
   .picker { position: absolute; z-index: 5; top: 50px; left: 50%; transform: translateX(-50%); padding: 8px; border: 1px solid var(--divider-color); border-radius: 18px;
             background: var(--card-background-color, #fff); box-shadow: 0 8px 28px rgba(0, 0, 0, .18); max-height: calc(100% - 70px); overflow-y: auto; }
   ha-card[data-view] > .picker { width: min(340px, calc(100% - 24px)); margin: 0; }
@@ -327,7 +329,7 @@ class ConsoleChatCard extends HTMLElement {
     const sensor = hass.states[SENSOR];
     const key = sensor ? `${sensor.state}|${sensor.attributes.banner || ""}` : "none";
     if (key !== this._banner) { this._banner = key; this._drawBanner(sensor); }
-    if (this._front) this._greet();
+    if (this._front) { this._greet(); this.shadowRoot.querySelector("console-homes").hass = hass; }
     if (first) this._start();
   }
 
@@ -371,7 +373,7 @@ class ConsoleChatCard extends HTMLElement {
     root.innerHTML = `<style>${STYLE}</style>
       <ha-card>
         <div class="banner" hidden></div>
-        <div class="bar"><button class="fresh" type="button">New chat</button><button class="pick" type="button" aria-haspopup="dialog" aria-expanded="false" hidden></button><button class="all" type="button">Earlier chats</button></div>
+        <div class="bar">${this._front ? "<console-homes></console-homes>" : ""}<span></span><button class="fresh" type="button">New chat</button><button class="pick" type="button" aria-haspopup="dialog" aria-expanded="false" hidden></button><button class="all" type="button">Earlier chats</button></div>
         <div class="picker" role="dialog" aria-label="Model and thinking" hidden></div>
         <div class="log" role="log" aria-live="polite"><div class="top"></div>${this._front ? "" : `<div class="hello"></div>`}</div>
         <div class="welcome"><h1></h1><p class="now" role="status"></p>${this._front ? `<div class="hello"></div>` : ""}
@@ -436,6 +438,7 @@ class ConsoleChatCard extends HTMLElement {
     card.dataset.view = view;
     for (const node of this._log.querySelectorAll(".post")) node.classList.toggle("now", Boolean(post) && node === post.node);
     card.querySelector(".bar .fresh").hidden = view === "start";
+    card.querySelector("console-homes").toggleAttribute("small", view !== "start");   // four things share a phone's width then
     card.querySelector(".bar .all").hidden = view === "feed" || !this._any;
     this._keep();
   }
@@ -1152,6 +1155,10 @@ class ConsoleChatCard extends HTMLElement {
       this._call = new Call({
         host: this.shadowRoot.querySelector("ha-card"), audio, ask, halt: () => this._halt(), language: this._hass.language,
         fetch: (path, options) => this._hass.fetchWithAuth(path, options),
+        learn: async () => {
+          const { Lesson } = await import("./console-voice.js");
+          new Lesson({ host: document.body, fetch: (path, options) => this._hass.fetchWithAuth(path, options), ended: () => {} });
+        },
         ended: () => { this._call = null; if (this.isConnected) { this.shadowRoot.querySelector(this._view === "start" ? "button.orb" : "button.call").focus(); this._bottom(); } },
       });
       await this._call.start();

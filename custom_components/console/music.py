@@ -17,6 +17,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 
+from .kept import Held
+
 MA = "music_assistant"
 KINDS = ("track", "album", "artist", "playlist", "radio", "podcast", "audiobook")
 WAIT_S = 8.0
@@ -235,8 +237,17 @@ async def _now(hass: HomeAssistant, player: dict[str, Any], want_playing: bool =
         await asyncio.sleep(0.4)
 
 
-async def run(hass: HomeAssistant, args: dict[str, Any]) -> dict[str, Any]:
+async def run(hass: HomeAssistant, args: dict[str, Any], held: Held | None = None) -> dict[str, Any]:
+    """`held` is the house rules for whoever asked (kept.py): a speaker an administrator keeps isn't touched."""
     op = args.get("op")
+
+    def speaker(room: Any, action: str | None = None) -> dict[str, Any]:
+        player = _player(hass, str(room or ""))
+        both = [eid for eid in (player["id"], _twin(hass, player)) if eid]
+        if held is not None and (why := held(both, action)):
+            raise Refused(why)
+        return player
+
     if op == "speakers":
         return {"speakers": players(hass)}
     config_entry = entry_id(hass)
@@ -286,7 +297,7 @@ async def run(hass: HomeAssistant, args: dict[str, Any]) -> dict[str, Any]:
         what = str(args.get("what") or "").strip()
         if not what:
             raise Refused("Say what to play in what: a name, or a uri from search or library.")
-        player = _player(hass, str(args.get("room") or ""))
+        player = speaker(args.get("room"))
         if args.get("volume") is not None:
             level = max(0, min(100, int(args["volume"]))) / 100
             await hass.services.async_call("media_player", "volume_set", {"entity_id": player["id"], "volume_level": level}, blocking=True)
@@ -323,8 +334,7 @@ async def run(hass: HomeAssistant, args: dict[str, Any]) -> dict[str, Any]:
         return now
 
     if op == "move":
-        source = _player(hass, str(args.get("room") or ""))
-        target = _player(hass, str(args.get("to") or ""))
+        source, target = speaker(args.get("room")), speaker(args.get("to"))
         if source["id"] == target["id"]:
             raise Refused("That's the same speaker.")
         playing_on, other = _controls(hass, source), _twin(hass, target)
@@ -345,7 +355,6 @@ async def run(hass: HomeAssistant, args: dict[str, Any]) -> dict[str, Any]:
         return now | {"moved_from": source["name"]}
 
     if op == "control":
-        player = _player(hass, str(args.get("room") or ""))
         action = str(args.get("action") or "")
         if action == "volume":
             if args.get("volume") is None:
@@ -358,6 +367,7 @@ async def run(hass: HomeAssistant, args: dict[str, Any]) -> dict[str, Any]:
             service, data = CONTROLS[action]
         else:
             raise Refused(f"action is one of: {', '.join([*CONTROLS, 'volume', 'seek'])}.")
+        player = speaker(args.get("room"), f"media_player.{service}")
         where = _controls(hass, player)
         try:
             await hass.services.async_call("media_player", service, {"entity_id": where, **data}, blocking=True)

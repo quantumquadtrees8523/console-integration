@@ -33,7 +33,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.json import json_dumps
 from homeassistant.util import slugify
 
-from . import connect, features, metrics, openrouter, preferences, router, timings, toolbox, tools, topics, wording
+from . import connect, features, kept, metrics, openrouter, preferences, router, timings, toolbox, tools, topics, wording
 from .const import (
     AGENT_NAME,
     DOMAIN,
@@ -733,6 +733,8 @@ class ConsoleAgent(conversation.ConversationEntity):
         """Home Assistant's own agent: sentence triggers (learned sentences live there), then its
         built-in intents. None when it has no confident answer."""
         matched: dict[str, str] = {}
+        held = await kept.holds(self.hass, user_input.context.user_id if user_input.context else None)
+        stopped: list[tuple[str, bool]] = []
         chat = chat_log.conversation_id
 
         def refuse(result) -> bool:
@@ -741,6 +743,11 @@ class ConsoleAgent(conversation.ConversationEntity):
             kind = (getattr(result, "entities", None) or {}).get("domain")
             if kind is not None and isinstance(getattr(kind, "value", None), str):
                 matched["domain"] = kind.value  # "light", from "the lights": a kind of thing, never a name
+            if held is not None:
+                why, everything = kept.of_sentence(self.hass, result, held)
+                if why:
+                    stopped.append((why, everything))
+                    return True  # not done: an administrator keeps it, or part of it
             return moves_guarded(self.hass, result)
 
         plain = None
@@ -752,13 +759,13 @@ class ConsoleAgent(conversation.ConversationEntity):
                 category = "control"
                 topic = "learned.run"
                 self.data.plain.forget(chat)
-            elif plain := await self.data.plain.answer(user_input.text, chat, user_input.as_llm_context(DOMAIN), user_input.language):
+            elif plain := await self.data.plain.answer(user_input.text, chat, user_input.as_llm_context(DOMAIN), user_input.language, held):
                 turn = Turn(ROUTE_LOCAL, choices=list(plain.choices))
                 trail.step("Answered at home", "Console understood it by itself: no AI, no internet.", ok=plain.ok)
                 topic = topics.for_intent("HassGetState" if plain.category == "question" else "HassTurnOn", plain.domain)
                 return self._say(
                     user_input, chat_log, plain.words, ROUTE_LOCAL, "status" if plain.category == "question" else "control", plain.ok, trail, turn, topic=topic,
-                    done=plain.category == "control" and plain.domain is not None,
+                    done=plain.category == "control" and plain.domain is not None and not plain.kept,
                 )
             else:
                 response = await conversation.async_handle_intents(
@@ -773,6 +780,12 @@ class ConsoleAgent(conversation.ConversationEntity):
                     self.data.plain.about(chat, about(response))
         except Exception:  # noqa: BLE001 (whatever the local agent trips on, the cloud agent gets the turn)
             _LOGGER.exception("Console: the local agent failed")
+            return None
+        if stopped and (stopped[0][1] or self.data.cloud_state() not in ("ok", "near_limit")):
+            trail.step("Not done", "An administrator of this house keeps that for themselves.")
+            return self._say(user_input, chat_log, stopped[0][0], ROUTE_LOCAL, category, True)
+        if response is None and stopped:  # some of it is anyone's: the cloud agent does that part, held to the same rules
+            trail.step("Tried at home first", "Part of that is kept for administrators, so it needs sorting out.")
             return None
         if response is None:
             trail.step("Tried at home first", "Home Assistant's own agent didn't recognise this sentence.")

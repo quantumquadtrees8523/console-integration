@@ -193,6 +193,9 @@
             "log_run": {
               "$ref": "#/$defs/cell"
             },
+            "house_rules": {
+              "$ref": "#/$defs/cell"
+            },
             "music": {
               "$ref": "#/$defs/cell"
             },
@@ -703,6 +706,7 @@
               "behavior_log",
               "behavior_revert",
               "log_run",
+              "house_rules",
               "music",
               "dashboard",
               "about",
@@ -1002,6 +1006,7 @@
                 "requests",
                 "reverting",
                 "routines",
+                "rules",
                 "run",
                 "screens",
                 "scripts",

@@ -55,6 +55,12 @@ async def facts(hass: HomeAssistant) -> dict[str, Any]:
             "house is used; a tap runs one at home. Tapped 3 times on 2 different days, one becomes a quick action "
             "under the chat. Seen 4 times and never tapped, it's put away for 30 days."
         ),
+        "your_voice": (
+            "Anyone here can teach Console their voice, and then talking to it on their account only works for them: other "
+            "people and the television are left alone, checked on this box. Only the person can do it, for themselves: give "
+            "them this link: [Teach Console my voice](/console#voice). It takes half a minute, and Forget my voice is in the "
+            "same place. A speaker nobody is signed in to can't tell who is talking."
+        ),
         "support_mode": {"on": data.support.on(), "until": data.data["support"].get("until")},
         "relay_site": data.data.get("site"),
         "this_box": await data.box.facts(),
@@ -75,6 +81,8 @@ async def facts(hass: HomeAssistant) -> dict[str, Any]:
             "diagnose unreachable devices and the network, and undo its own changes",
             "run Sunrise's skills (list_skills), including welcome for first-time setup",
             "change itself when an administrator asks: how hard it thinks, quiet hours, its optional AI features (settings)",
+            "keep house rules: what an administrator says only administrators may do here is refused to everyone else (house_rules)",
+            "make routines for anyone signed in, from the things they can switch by asking; only an administrator can make any other",
             "start connecting a service or a phone: it gives a sign-in button and sends it to the person's own phone (connect)",
         ],
         "this_chat_cannot": [
@@ -87,7 +95,7 @@ async def facts(hass: HomeAssistant) -> dict[str, Any]:
         "what_is_kept": (
             "Chats are kept on this box only, per signed-in person, as threads with the steps behind each reply, "
             "and are deletable in the chat card's list and in Console settings under What the house knows about "
-            "you. Monthly totals (counts by kind and route, and "
+            "you. A saved voice is 512 numbers on this box, never the sound. Monthly totals (counts by kind and route, and "
             "credits used) go to Console's relay, and so do counts of what kind of thing each request was, as "
             "labels from a fixed list such as lights.on_off, which the relay adds to one total for all houses "
             "and does not keep for this house; no message, device name or room does. Usage details (how often each "

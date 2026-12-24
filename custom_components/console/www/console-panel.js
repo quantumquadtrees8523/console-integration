@@ -69,7 +69,7 @@ class ConsolePanel extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
-    this._status = null; this._knows = null; this._tab = "plan"; this._editing = null; this._said = "";
+    this._status = null; this._knows = null; this._tab = location.hash === "#voice" ? "settings" : "plan"; this._editing = null; this._said = "";
   }
   set hass(hass) {
     const first = !this._hass;
@@ -96,7 +96,10 @@ class ConsolePanel extends HTMLElement {
       }
       // Which of Console's screens was opened, counted once per visit to a tab (usage details: a fixed name, nothing else).
       if (this._seenTab !== this._tab) { this._seenTab = this._tab; this._ws({ type: "console/metrics/seen", screen: "settings_" + (this._tab === "settings" ? "general" : this._tab) }).catch(() => {}); }
-      if (this._tab === "settings") this._backup = await this._ws({ type: "console/backup/status" });
+      if (this._tab === "settings") {
+        this._backup = await this._ws({ type: "console/backup/status" });
+        try { this._voice = await (await this._hass.fetchWithAuth("/api/console/voice/mine")).json(); } catch (e) { this._voice = null; }
+      }
       if (this._tab === "features") {
         try { this._features = await this._ws({ type: "console/features" }); } catch (e) { this._features = null; }
         try { this._sugg = await this._ws({ type: "console/suggestions" }); } catch (e) { this._sugg = null; }
@@ -249,7 +252,15 @@ class ConsolePanel extends HTMLElement {
 
   _settings(s) {
     const admin = s.is_admin;
+    const v = this._voice || {};
     return `
+      <section id="voice"><h2>Your voice</h2>
+        ${v.made ? `<p><b>Only you are listened to</b></p>
+        <p class="soft">When you talk to Console on your account it checks, on this box, that it's you. Other people and the television are left alone, and what they say doesn't leave the house. Learned ${day(v.made)}. It's a filter, not a lock: a good recording of you could pass, so anything that asks for your yes still asks.</p>
+        <div class="row"><button class="act" data-do="voice-learn">Teach it again</button><button class="act danger" data-do="voice-forget">Forget my voice</button></div>`
+        : `<p class="soft">Teach Console your voice and it listens only to you when you talk to it on your account, however many people are in the room. It takes about half a minute. What your voice is like stays on this box as numbers; the recording isn't kept.</p>
+        ${v.available === false ? `<p class="soft">This Home Assistant can't compare voices: a part it needs isn't installed.</p>` : `<div class="row"><button class="act" data-do="voice-learn">Teach Console my voice</button></div>`}`}
+        <p class="soft" role="status">${esc(this._voiceSaid || "")}</p></section>
       <section><h2>Your house's name</h2>
         ${admin ? `<p class="soft"><label for="house-name">What this house is called here, in Home Assistant and on Console's site. If it runs on an Arduino board, the board takes the name too, within a minute: “Lake House” is <code>lake-house</code> on your network.</label></p>
         <form class="row" id="house-form"><input type="text" id="house-name" maxlength="60" autocomplete="off" value="${esc(this._houseName ?? this._hass.config.location_name)}" style="flex:1;min-width:180px;width:auto"><button class="act" type="submit">Save</button></form>` : `<p><b>${esc(this._hass.config.location_name)}</b></p><p class="soft">Someone who looks after this house can change it.</p>`}
@@ -409,7 +420,18 @@ class ConsolePanel extends HTMLElement {
 
   async _do(what, at) {
     try {
-      if (what === "house-name") {
+      if (what === "voice-learn") {
+        const { Lesson } = await import("./console-voice.js");
+        this._voiceSaid = "";
+        new Lesson({ host: document.body, fetch: (path, options) => this._hass.fetchWithAuth(path, options), ended: () => this._load() });
+        return;
+      }
+      else if (what === "voice-forget") {
+        if (!confirm("Forget your voice? Console goes back to listening to anyone who talks on your account.")) return;
+        const done = await this._hass.fetchWithAuth("/api/console/voice/mine", { method: "DELETE" });
+        this._voiceSaid = done.ok ? "Forgotten. Console listens to anyone who talks on your account." : "That didn't work. Try again.";
+      }
+      else if (what === "house-name") {
         const name = (this._houseName ?? this._hass.config.location_name).trim().replace(/\s+/g, " ");
         if (!name) { this._houseSaid = "Give the house a name."; return this._draw(); }
         await this._ws({ type: "config/core/update", location_name: name });

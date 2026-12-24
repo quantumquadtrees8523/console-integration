@@ -29,6 +29,16 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
 - Three ways in, one microphone (`www/console-call.js`): type, speak into the box (`Dictation`: the words are
   written at each pause, to read over and send) or talk and hear the answer (`Call`). It's open only from a tap
   until it stops, and what's heard is never kept as sound.
+- **A call listens to the person whose account it is** (owner, 2026-12-24: "only i can get the agent to do something",
+  "when there is cross talk the agent ignores people who are not me"; `voices.py`, `voiceprint.py`,
+  `www/console-voice.js`). Once someone taught it their voice, every recording from their account goes through
+  `Voices.whose` before anything else, and what isn't theirs never leaves the box. If that can't be checked, nothing is
+  listened to. The numbers for a voice are in `.storage/console_voices` only: no API, log, tool, page or report has
+  them, and no administrator can read, add or remove somebody else's. It's a filter and never a permission: don't let
+  anything be allowed because a voice matched. New ways of taking sound go through `_whose` too. The numbers in
+  `voices.py` were measured, not guessed: measure again before changing them.
+- **House rules hold on every way Console switches things** (`kept.py`). Sunrise keeps them, and its tools hold them;
+  anything here that switches something without Sunrise's tools asks `kept.holds` first, or it's a way round them.
 - Console can be changed by asking (`preferences.py`, the `settings` tool): how hard it thinks, quiet hours, its
   own features. Never the off switches, support mode, or whether the chat works at all. Admins only.
 - **Adding things** (`installer.py`, `catalog.py`, `setup_api.py`, `connect.py`, `www/console-add.js`): the Add

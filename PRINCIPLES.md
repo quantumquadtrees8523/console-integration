@@ -65,7 +65,9 @@ The chat, with talking built in, is Console's main screen (owner, 2026-12-23: "t
 should be the main interface", "extremely basic"). So:
 
 - Opening Console shows a greeting, one line on how the house is, one large way to talk, one box to type in,
-  and at most three suggestions. Nothing else.
+  and at most three suggestions. Nothing else but the name of the home you're in, top left, which is also
+  the way to your other homes and to Console's page of them (owner, 2026-12-24: "it should be quite
+  foundational to the app experience").
 - Everything the house can do is reachable by asking. Other screens (the house, devices, routines) are for
   looking and quick taps. They sit one step behind the chat and never compete with it.
 - **A new feature starts as something you can say.** It gets a screen only if seeing it is better than
