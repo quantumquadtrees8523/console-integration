@@ -4,6 +4,7 @@
 household's own inference key, count towards its allowance and stop with the same switches as the agent.
 The turn in between is an ordinary one in the chat (websocket_api.py), so a call reads back as a chat.
 A recording is passed on and dropped: it is never written down or logged, and neither are the words.
+When the person has saved their voice (voices.py), someone else's isn't even passed on: it's checked here first.
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ from homeassistant.components.http import HomeAssistantView
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from . import features, openrouter, timings, wording
+from . import features, openrouter, timings, voices, wording
 from .const import DOMAIN, PATH_CHAT
 
 _LOGGER = logging.getLogger(__name__)
@@ -124,6 +125,29 @@ class _View(HomeAssistantView):
         return self.json_message(wording.CALL_FAILED, 502)
 
 
+    async def _recording(self, request: web.Request) -> bytes | web.Response:
+        if (request.content_length or 0) > MOST_BYTES:
+            return self.json_message("That was too long.", 413)
+        wav = await request.read()
+        if len(wav) > MOST_BYTES:
+            return self.json_message("That was too long.", 413)
+        if wav[:4] != b"RIFF" or wav[8:12] != b"WAVE":
+            return self.json_message("Send a WAV recording.", 400)
+        return wav
+
+    async def _whose(self, request: web.Request, wav: bytes) -> voices.Heard | web.Response:
+        """Whose voice it is, for an account that has one saved. If that can't be told, it isn't listened to."""
+        data = request.app["hass"].data[DOMAIN]
+        started = time.monotonic()
+        try:
+            heard = await data.voices.whose(request["hass_user"].id, wav)
+        except (voices.Unavailable, ValueError):
+            return self.json_message(wording.VOICE_CANT_CHECK, 409)
+        if heard.who != voices.ANYONE:
+            data.timings.add("whose", ms=timings.since(started))
+        return heard
+
+
 FAILURES = (openrouter.ModelError, openrouter.LimitReached, openrouter.KeyRejected)
 
 
@@ -134,23 +158,65 @@ class HearView(_View):
     async def get(self, request: web.Request) -> web.Response:
         """Whether a call can start: asked when the person taps, before the microphone is."""
         hass: HomeAssistant = request.app["hass"]
-        return self._no(hass) or self.json({"ok": True})
+        return self._no(hass) or self.json({"ok": True, "known": hass.data[DOMAIN].voices.made(request["hass_user"].id) is not None})
 
     async def post(self, request: web.Request) -> web.Response:
         hass: HomeAssistant = request.app["hass"]
         if no := self._no(hass):
             return no
-        if (request.content_length or 0) > MOST_BYTES:
-            return self.json_message("That was too long.", 413)
-        wav = await request.read()
-        if len(wav) > MOST_BYTES:
-            return self.json_message("That was too long.", 413)
-        if wav[:4] != b"RIFF" or wav[8:12] != b"WAVE":
-            return self.json_message("Send a WAV recording.", 400)
+        if isinstance(wav := await self._recording(request), web.Response):
+            return wav
+        if "anyone" not in request.query:  # they asked, on this call, for everyone to be heard: they could type it too
+            if isinstance(heard := await self._whose(request, wav), web.Response):
+                return heard
+            if not heard.ok:
+                return self.json({"text": "", "who": heard.who})
+            wav = heard.wav
         try:
             return self.json({"text": await hear(hass, wav)})
         except FAILURES as error:
             return self._failed(hass, error)
+
+
+class WhoseView(_View):
+    """Someone spoke over a reply: is it the person whose call it is? Answered on this box; nothing is written down."""
+
+    url = "/api/console/voice/whose"
+    name = "api:console:voice:whose"
+
+    async def post(self, request: web.Request) -> web.Response:
+        if isinstance(wav := await self._recording(request), web.Response):
+            return wav
+        heard = await self._whose(request, wav)
+        return heard if isinstance(heard, web.Response) else self.json({"who": heard.who})
+
+
+class MineView(_View):
+    """The signed-in person's own voice: whether it's saved, saving it a line at a time, and forgetting it. Only ever
+    theirs, and never the numbers themselves."""
+
+    url = "/api/console/voice/mine"
+    name = "api:console:voice:mine"
+
+    async def get(self, request: web.Request) -> web.Response:
+        mine = request.app["hass"].data[DOMAIN].voices
+        return self.json({"made": mine.made(request["hass_user"].id), "available": await mine.available(), "lines": wording.VOICE_LINES})
+
+    async def post(self, request: web.Request) -> web.Response:
+        if isinstance(wav := await self._recording(request), web.Response):
+            return wav
+        try:
+            done = await request.app["hass"].data[DOMAIN].voices.learn(request["hass_user"].id, wav, first="first" in request.query)
+        except voices.Again as error:
+            return self.json({"again": str(error)})
+        except voices.Unavailable:
+            return self.json_message(wording.VOICE_UNAVAILABLE, 409)
+        except ValueError:
+            return self.json_message("Send a WAV recording.", 400)
+        return self.json(done)
+
+    async def delete(self, request: web.Request) -> web.Response:
+        return self.json({"forgot": await request.app["hass"].data[DOMAIN].voices.forget(request["hass_user"].id)})
 
 
 class SayView(_View):
@@ -193,4 +259,4 @@ class TimingView(_View):
         return self.json({"ok": True})
 
 
-VIEWS = (HearView, SayView, TimingView)
+VIEWS = (HearView, WhoseView, MineView, SayView, TimingView)

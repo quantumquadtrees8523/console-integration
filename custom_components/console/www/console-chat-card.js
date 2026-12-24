@@ -981,6 +981,10 @@ class ConsoleChatCard extends HTMLElement {
       this._call = new Call({
         host: this.shadowRoot.querySelector("ha-card"), audio, ask, language: this._hass.language,
         fetch: (path, options) => this._hass.fetchWithAuth(path, options),
+        learn: async () => {
+          const { Lesson } = await import("./console-voice.js");
+          new Lesson({ host: document.body, fetch: (path, options) => this._hass.fetchWithAuth(path, options), ended: () => {} });
+        },
         ended: () => { this._call = null; this._heard = null; if (this.isConnected) { this.shadowRoot.querySelector(this._view === "start" ? "button.orb" : "button.call").focus(); this._bottom(); } },
       });
       await this._call.start();

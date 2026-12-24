@@ -103,7 +103,7 @@ class Timings:
             "prompt_tokens_per_call": round(asked / len(calls)) if calls else 0,
             "prompt_cached_share": round(sum(m.get("cached_tokens") or 0 for m in calls) / asked, 2) if asked else 0,
             "tools": _by(("+".join(t["names"]), t["ms"]) for r in turns for t in r.get("tools", [])),
-            "voice": _by((f"{r['kind']}: {step}", r.get(step)) for r in rows for step in ("ms", *CALL_STEPS) if r["kind"] in ("hear", "say", "call")),
+            "voice": _by((f"{r['kind']}: {step}", r.get(step)) for r in rows for step in ("ms", *CALL_STEPS) if r["kind"] in ("whose", "hear", "say", "call")),
             "other_agents": _by((t["name"], t.get("ms")) for r in rows if r["kind"] == "other_agent" for t in r.get("tools", [])),
             "recent": rows[-max(0, min(recent, 100)):] if recent > 0 else [],
         }

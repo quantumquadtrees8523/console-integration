@@ -33,6 +33,7 @@ from .others import OtherAgents
 from .people import Logins
 from .state import ConsoleData
 from .timings import Timings
+from .voices import Voices
 from .style import Style
 from .suggestions import Suggestions
 from .support import Support
@@ -77,6 +78,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await data.timings.async_load()
     data.history = ChatHistory(hass)
     await data.history.async_load()
+    data.voices = Voices(hass)
+    await data.voices.async_load()
     hass.data[DOMAIN] = data
 
     if SERVED not in hass.data:
@@ -166,6 +169,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         if hass.state is CoreState.running:
             await build_dashboard()
 
+    async def person_gone(event) -> None:
+        await data.voices.forget(event.data["user_id"])
+
+    entry.async_on_unload(hass.bus.async_listen(EVENT_USER_REMOVED, person_gone))
     for event in (EVENT_USER_ADDED, EVENT_USER_UPDATED, EVENT_USER_REMOVED):
         entry.async_on_unload(hass.bus.async_listen(event, people_changed))
 
