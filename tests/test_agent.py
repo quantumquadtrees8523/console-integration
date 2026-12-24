@@ -44,7 +44,7 @@ async def test_the_model_gets_the_exposed_things_only_with_sunrise(hass, console
     model.say("Hello. [[other]]")
     await ask(hass, "tell me something nice about this house")
     names = [tool["function"]["name"] for tool in model.calls[0]["tools"]]
-    assert "assist__intent__HassTurnOn" in names and "console__dashboard" in names and "console_escalate" in names
+    assert "assist__intent__HassTurnOn" in names and "console__more_tools" in names and "console__dashboard" not in names and "console_escalate" in names
     assert model.calls[0]["messages"][0]["role"] == "system"
 
 

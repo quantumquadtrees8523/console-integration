@@ -2,7 +2,7 @@
 
 DOMAIN = "console"
 NAME = "Console"
-VERSION = "0.23.0"
+VERSION = "0.24.0"
 
 AGENT_NAME = "Console"
 
@@ -17,6 +17,9 @@ MODEL_TIMEOUT_S = 25
 MODEL_TIMEOUT_HIGH_S = 90  # thinking hard takes longer than a plain answer
 MAX_TOOL_ROUNDS = 8  # for a plain command
 MAX_TOOL_ROUNDS_FULL = 24  # for everything else: a skill like welcome reads memory, the house and other skills
+
+# The most a provider may charge, in dollars per million tokens, when the fastest is chosen.
+MAX_PRICE = {MODEL_FLASH: {"prompt": 0.35, "completion": 1.5}, MODEL_PRO: {"prompt": 1.5, "completion": 5.0}}
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1"
 

@@ -239,18 +239,26 @@ export class Call {
   async _answer(frames) {
     const turn = ++this.turn, mine = () => !this.over && turn === this.turn;
     this._show("thinking", "One moment");
+    const began = performance.now(), took = {}, lap = (from) => Math.round(performance.now() - from);
     try {
       const heard = await words(this.fetch, frames, this.language);
       if (!mine()) return;
       if (!heard) { this._listen(); return; }
+      took.hear_ms = lap(began);
+      const asked = performance.now();
       this._show("thinking", "One moment", heard);
       const reply = await this.ask(heard, (step) => { if (mine()) this.$(".state").textContent = step; });
-      if (mine()) await this._speak(reply, mine);
+      took.reply_ms = lap(asked);
+      const speaking = performance.now();
+      if (mine()) await this._speak(reply, mine, () => {
+        took.say_ms = lap(speaking); took.total_ms = lap(began);   // what they waited: numbers only, for the house's own timings
+        Promise.resolve(this.fetch("/api/console/voice/timing", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(took) })).catch(() => {});
+      });
       if (mine()) this._listen();
     } catch (error) { if (mine()) this._listen(error.message || "That didn't work. Say it again."); }
   }
 
-  async _speak(reply, mine) {
+  async _speak(reply, mine, began = () => {}) {
     const parts = pieces(reply), load = async (text) => {
       const answer = await this.fetch("/api/console/voice/say", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
       if (!answer.ok) throw new Error(parts.join(" "));   // it can still be read
@@ -266,6 +274,7 @@ export class Call {
       await new Promise((resolve) => {
         const source = this.playing = this.audio.createBufferSource();
         source.buffer = sound; source.connect(this.audio.destination); source.onended = resolve; source.start();
+        if (i === 0) began();
       });
       if (!mine()) return;
     }

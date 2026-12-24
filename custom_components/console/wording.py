@@ -195,6 +195,7 @@ SETTINGS = {
     "reply_style": {"name": "Matching how you talk", "choices": "on or off", "about": "Console learns how you like to be answered."},
     "chat_suggestions": {"name": "Suggestions in the chat", "choices": "on or off", "about": "The three things to tap above the box."},
 }
+TIMINGS_ADMIN = "Only a Home Assistant administrator can read how long things take."
 SETTINGS_ADMIN = "Only an administrator of this house can change that. Ask whoever set the house up."
 SETTINGS_LEVELS = "Thinking can be usual, more or most."
 SETTINGS_ON_OFF = "That one can only be on or off."
