@@ -301,7 +301,7 @@ class ConsolePanel extends HTMLElement {
           <tr><td>Used this month</td><td>${esc(used(x.this_month))}</td></tr>
           <tr><td>If you turn it off</td><td>${esc(x.off.replace(/^Off: (.)/, (all, first) => first.toUpperCase()))}</td></tr>
         </table>
-        ${admin ? `<div class="row"><button class="act ${x.on ? "danger" : ""}" data-do="feat" data-key="${esc(x.key)}" data-on="${x.on ? "0" : "1"}">${x.on ? "Turn it off" : "Turn it on"}</button>${x.key === "suggestions" ? `<button class="act" data-do="sugg-run">Suggest now</button>` : ""}</div>` : ""}
+        ${admin ? `<div class="row"><button class="act ${x.on ? "danger" : ""}" data-do="feat" data-key="${esc(x.key)}" data-on="${x.on ? "0" : "1"}">${x.on ? "Turn it off" : "Turn it on"}</button>${x.key === "suggestions" ? `<button class="act" ${this._suggRuns ? `data-do="sugg-stop">Stop` : `data-do="sugg-run">Suggest now`}</button>` : ""}</div>` : ""}
         ${x.key === "suggestions" ? this._routines(admin) : ""}
         ${x.key === "chips" ? this._chipRules() : ""}
       </section>`).join("");
@@ -415,7 +415,8 @@ class ConsolePanel extends HTMLElement {
         if (!confirm(`Let “${at.name}” run by itself? From now on it runs on its own trigger, without a tap. You can undo it from the chat.`)) return;
         const r = await this._ws({ type: "console/suggestions/keep", suggestion_id: at.id }); this._suggSaid = r.reply;
       }
-      else if (what === "sugg-run") { this._suggSaid = "Looking at the house…"; this._draw(); const r = await this._ws({ type: "console/suggestions/run" }); this._suggSaid = r.ran ? `${r.made} new suggestion${r.made === 1 ? "" : "s"}.` : `Skipped: ${r.why}.`; }
+      else if (what === "sugg-run") { this._suggSaid = "Looking at the house…"; this._suggRuns = true; this._draw(); let r; try { r = await this._ws({ type: "console/suggestions/run" }); } finally { this._suggRuns = false; } this._suggSaid = r.why === "stopped" ? "Stopped." : r.ran ? `${r.made} new suggestion${r.made === 1 ? "" : "s"}.` : `Skipped: ${r.why}.`; }
+      else if (what === "sugg-stop") { this._suggSaid = "Stopping…"; this._suggRuns = false; await this._ws({ type: "console/tasks/stop", kind: "suggestions" }); }
       else if (what === "sugg-dismiss") { const r = await this._ws({ type: "console/suggestions/dismiss", suggestion_id: at.id }); this._suggSaid = r.reply; }
       else if (what === "relink") { await this._ws({ type: "console/relink" }); this._wipeSaid = "Connected again. The cloud agent comes back when the relay next checks in."; }
       else if (what === "wipe") {

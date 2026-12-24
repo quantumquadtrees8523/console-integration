@@ -12,6 +12,7 @@ from __future__ import annotations
 from collections.abc import Callable
 import json
 from typing import Any
+import uuid
 
 from .stop import Stop
 
@@ -205,6 +206,7 @@ class LiveTurn:
 
     def __init__(self, user_id: str) -> None:
         self.user_id = user_id
+        self.id = uuid.uuid4().hex  # to stop this one alone when its chat has several
         self.stop = Stop()
         self.kept = Kept()
         self._events: list[dict[str, Any]] = []

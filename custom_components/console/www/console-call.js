@@ -105,6 +105,8 @@ const STYLE = `
   @keyframes wait { 0%, 100% { opacity: .45; } 50% { opacity: 1; } }
   @media (prefers-reduced-motion: reduce) { .orb { transform: none; } .orb.thinking { animation: none; opacity: .6; } }
   .state { font-size: 18px; font-weight: 600; } .words { font-size: 15px; line-height: 21px; max-width: 34em; min-height: 42px; max-height: 35%; overflow-y: auto; color: var(--secondary-text-color); }
+  .jobs { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; max-width: 34em; } .jobs[hidden] { display: none; }
+  .jobs button { height: 44px; padding: 0 16px; font-size: 14px; max-width: 16em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .buttons { display: flex; gap: 12px; }
   button { font: inherit; font-weight: 600; height: 48px; padding: 0 22px; border-radius: 24px; border: 0; cursor: pointer; background: var(--secondary-background-color); color: var(--primary-text-color); }
   button.end { background: var(--error-color, #db4437); color: #fff; }
@@ -207,7 +209,7 @@ function ownVoice(language) {
 }
 
 // `ask(text, { progress, outcome })` sends one message and resolves to the reply, telling meanwhile what is being done and
-// how it turned out ("done", "failed", "asks"); `halt()` stops what is being answered (the reply then says what was already
+// how it turned out ("done", "failed", "asks"), and putting a `halt` there that stops that one alone; `halt()` stops what is being answered (the reply then says what was already
 // done), and `fetch(path, options)` is signed in.
 export class Call {
   constructor({ host, audio, ask, halt, fetch, language, ended }) {
@@ -216,7 +218,7 @@ export class Call {
     this.jobs = new Set(); this.line = Promise.resolve(); this.sounds = {}; this.quietUntil = 0;
     this.node = document.createElement("div");
     this.node.attachShadow({ mode: "open" }).innerHTML = `<style>${STYLE}</style><div class="orb" aria-hidden="true"></div>
-      <div class="state" role="status">Connecting…</div><div class="words"></div>
+      <div class="state" role="status">Connecting…</div><div class="words"></div><div class="jobs" hidden></div>
       <div class="buttons"><button class="mute" type="button" aria-pressed="false">Mute</button><button class="halt" type="button" hidden>Stop</button><button class="end" type="button">End call</button></div>`;
     this.node.setAttribute("role", "dialog"); this.node.setAttribute("aria-label", "Voice call with Console");
     this.$ = (query) => this.node.shadowRoot.querySelector(query);
@@ -255,9 +257,22 @@ export class Call {
   // What the call is doing, from what is going on: speaking, else working on something, else listening.
   _draw(words) {
     if (this.over || this.state === "stopped") return;
+    this._several();
     if (this.saying) this._show("speaking", "Speaking", words);
     else if (this.jobs.size) this._show("thinking", this.step || "One moment", words);
     else { this.heard = Date.now(); this.step = ""; this._show("listening", this.muted ? "Muted" : "Listening", words); }
+  }
+
+  // Several at once: each can be stopped alone, by its words.
+  _several() {
+    const asking = [...this.jobs].filter((job) => job.asking), row = this.$(".jobs");
+    row.hidden = asking.length < 2;
+    row.replaceChildren(...(row.hidden ? [] : asking).map((job) => {
+      const b = document.createElement("button");
+      b.type = "button"; b.textContent = `✕ ${job.words}`; b.setAttribute("aria-label", `Stop: ${job.words}`);
+      b.addEventListener("click", () => { b.disabled = true; if (job.on.halt) job.on.halt(); });
+      return b;
+    }));
   }
 
   // The sounds, and the word "Done" as Console says it, before they're needed. Without them the words still come.
@@ -318,9 +333,11 @@ export class Call {
       took.hear_ms = lap(began);   // from their last word
       if (way !== undefined) took.way_ms = way;
       const asked = performance.now();
-      job.asking = true; this._draw(heard);
+      job.asking = true; job.words = heard;
+      job.on = { outcome, progress: (step) => { this.step = step; if (!this.over && this.state === "thinking") this.$(".state").textContent = step; } };
+      this._draw(heard);
       let reply;
-      try { reply = await this.ask(heard, { outcome, progress: (step) => { this.step = step; if (!this.over && this.state === "thinking") this.$(".state").textContent = step; } }); } finally { job.asking = false; }
+      try { reply = await this.ask(heard, job.on); } finally { job.asking = false; if (!this.over) this._several(); }
       took.reply_ms = lap(asked);
       const speaking = performance.now(), before = this.line;
       await (this.line = before.then(() => this._speak(job, reply, () => {

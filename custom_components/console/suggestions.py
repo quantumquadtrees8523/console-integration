@@ -70,6 +70,7 @@ from homeassistant.util import dt as dt_util
 
 from . import wording
 from .const import DOMAIN, LLM_API_SUNRISE, PATH_SUGGESTIONS, PATH_TAPS
+from .stop import Stop
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -512,6 +513,8 @@ class Suggestions:
         if cloud not in ("ok", "near_limit"):
             return self._ran(False, f"cloud agent {cloud}")
         self.running = True
+        stop = Stop()
+        task = None if new_only else self.data.tasks.begin(PATH_SUGGESTIONS, None, stop)
         try:
             await self.reconcile()
             await self.expire()
@@ -520,6 +523,7 @@ class Suggestions:
                 return self._ran(False, "full")
             if new_only and not await self._heard_something_new():
                 return self._ran(False, "nothing new")
+            task = task or self.data.tasks.begin(PATH_SUGGESTIONS, None, stop)
             from homeassistant.components import conversation  # noqa: PLC0415
 
             before = self.data.spend_usd
@@ -529,16 +533,20 @@ class Suggestions:
                 live=", ".join(f"“{i['name']}”" for i in state["items"]) or "none",
             )
             context = Context()
-            self.data.via[context.id] = PATH_SUGGESTIONS
+            self.data.via[context.id], self.data.stops[context.id] = PATH_SUGGESTIONS, stop
             try:
                 await conversation.async_converse(self.hass, text, None, context, self.hass.config.language, agent_id="conversation.console")
             finally:
                 self.data.via.pop(context.id, None)
-            made = await self.reconcile()
+                self.data.stops.pop(context.id, None)
+            made = await self.reconcile()  # what it had already made is kept, and can be dismissed like any other
             self._tell(made)
+            if stop.worked:
+                return self._ran(False, "stopped", made=made, cost=round(self.data.spend_usd - before, 6))
             return self._ran(True, None, made=made, cost=round(self.data.spend_usd - before, 6))
         finally:
             self.running = False
+            self.data.tasks.end(task)
 
     async def _heard_something_new(self) -> bool:
         """Asked at home, with no model: does Sunrise's `usage` list a pair (a sensor or a person, and what

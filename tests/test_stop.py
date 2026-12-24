@@ -68,9 +68,10 @@ class Thinking:
         if self.model.script:
             return await self.real(*args, **kwargs)
         self.model.calls.append({"model": args[2], "messages": args[3], "tools": args[4]})
-        kwargs["on_delta"]("id", self.generation)
-        if self.words:
-            kwargs["on_delta"]("text", self.words)
+        if on_delta := kwargs.get("on_delta"):  # nobody watches a speaker's request or a run
+            on_delta("id", self.generation)
+            if self.words:
+                on_delta("text", self.words)
         self.entered.set()
         try:
             await asyncio.Event().wait()

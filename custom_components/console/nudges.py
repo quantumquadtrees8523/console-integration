@@ -27,6 +27,8 @@ from homeassistant.util import dt as dt_util
 
 from . import knows, wording
 from .const import PATH_ASSIST
+from .stop import Stop
+from .tasks import FIX as FIX_TASK
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -199,7 +201,9 @@ class Nudges:
         from homeassistant.components import conversation  # noqa: PLC0415
 
         context = Context(user_id=event.context.user_id)
-        self.data.via[context.id] = PATH_ASSIST
+        stop = Stop()
+        self.data.via[context.id], self.data.stops[context.id] = PATH_ASSIST, stop
+        task = self.data.tasks.begin(FIX_TASK, context.user_id, stop)
         try:
             result = await conversation.async_converse(
                 self.hass, wording.nudge_prompt(problem["name"], problem["kind"], fix), None, context, self.hass.config.language, agent_id="conversation.console"
@@ -210,6 +214,8 @@ class Nudges:
             answer = wording.NUDGE_NO_ANSWER
         finally:
             self.data.via.pop(context.id, None)
+            self.data.stops.pop(context.id, None)
+            self.data.tasks.end(task)
         title = wording.nudge_answer_title(problem["name"], fix)
         await self._bell(f"console_answer_{pid}", title, answer)
         await self.push(f"console_answer_{pid}", title, answer, now=True)

@@ -242,5 +242,25 @@ async def test_no_more_than_a_few_at_once_and_stop_ends_them_all(hass, console, 
     assert console.live == {}
 
 
+async def test_one_of_several_can_be_stopped_alone(hass, console, model, two, monkeypatch):
+    async def wait(*args, **kwargs):
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(openrouter, "complete", wait)
+    await two.first.say(LONG)
+    assert (await two.beside("and how about the hallway, is anything odd there tonight"))["success"]
+    [one, other] = console.live[two.first.thread]
+    turn = (await two.first.until("thread"))["turn"]
+    assert turn in (one.id, other.id) and one.id != other.id
+    got = await two.first._answer(await two.first._send({"type": "console/chat/cancel", "thread_id": two.first.thread, "turn": turn}))
+    assert got["result"]["stopping"] is True
+    assert (await two.first.until("done"))["stopped"]
+    await hass.async_block_till_done(wait_background_tasks=False)
+    [left] = console.live[two.first.thread]
+    assert left.id != turn
+    assert await two.first.stop() is True  # and the box's Stop still ends whatever is left
+    assert (await two.second.until("done"))["stopped"]
+
+
 async def test_english_is_near_enough():
     assert agent.in_english("make it cosy, s'il vous plaît") and not agent.in_english("రండి")

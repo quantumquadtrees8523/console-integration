@@ -62,7 +62,10 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   can become a button.
 - **Everything can be stopped** (`stop.py`; owner, 2026-12-23: "all chats should be cancelable"): the Stop button,
   "stop" typed or said, and Escape. The model's answer is cut off, no new tool starts, and a tool already running
-  gets a moment to answer. It stops everything running in that chat. The reply then says what was already done. New waiting goes through `stop.race`.
+  gets a moment to answer. It stops everything running in that chat; when
+  several run, each also has its own Stop (`turn`). What an agent does outside a chat (a run, a fix from a notification, a
+  speaker's or Assist's request, a setup) is listed by `tasks.py` with a Stop in the chat card: anything new that uses
+  a model has one of the two. The reply then says what was already done. New waiting goes through `stop.race`.
 - **How it turned out is heard before the words** (owner, 2026-12-24: "success, failure, and input required get their own
   different types of response"). `Trail.outcome` says `done`, `failed` or `asks` the moment it's known, and a call plays that
   sound (`www/sounds`, made by `scripts/make_sounds.py`). Done needs no more from a model: the call says "Done" from a sound

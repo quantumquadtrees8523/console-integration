@@ -448,6 +448,12 @@ class ConsoleAgent(conversation.ConversationEntity):
         token = PATH.set(path_of(self.data, user_input))  # every count and spend in this turn goes to its path
         clock = timings.Clock()
         ticking = timings.CLOCK.set(clock)
+        # Whoever started it with a Stop of its own (a chat, a run) shows it too. The rest is listed here (tasks.py).
+        asked = user_input.context.id if user_input.context else None
+        task = None
+        if asked not in self.data.stops:
+            stop = self.data.stops[asked] = Stop()
+            task = self.data.tasks.begin(PATH.get(), user_input.context.user_id if user_input.context else None, stop)
         joined = self.data.overlaps.join(chat_log)
         if not joined:
             self._earlier(user_input, chat_log)
@@ -456,6 +462,9 @@ class ConsoleAgent(conversation.ConversationEntity):
             return await self._handle(user_input, chat_log)
         finally:
             self.data.overlaps.end(request)
+            if task is not None:
+                self.data.stops.pop(asked, None)
+                self.data.tasks.end(task)
             self.data.timings.finish(clock, PATH.get())
             timings.CLOCK.reset(ticking)
             PATH.reset(token)

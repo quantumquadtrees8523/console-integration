@@ -16,6 +16,7 @@ from homeassistant.helpers.storage import Store
 
 from .overlap import Overlaps
 from .stop import Stop
+from .tasks import Tasks
 from .timings import CLOCK
 from .const import (
     CATEGORIES,
@@ -104,6 +105,7 @@ class ConsoleData:
         self.streams: dict[str, Callable[[dict[str, Any]], None]] = {}
         self.live: dict[str, list[Any]] = {}  # thread id -> its trail.LiveTurns, in the order they were asked
         self.overlaps = Overlaps()
+        self.tasks = Tasks(self)  # what agents are doing outside a chat
         self.sounds: OrderedDict[tuple[str, str], bytes] = OrderedDict()  # the latest short replies, as sound (voice.py)
         self.stops: dict[str, Stop] = {}  # context id -> its Stop, while a request that has one is running
         self.earlier: dict[str, list[dict[str, Any]]] = {}

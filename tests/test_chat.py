@@ -321,6 +321,7 @@ async def test_a_card_that_opens_a_chat_mid_turn_watches_the_turn_and_the_reply_
     await late.send_json({"id": 2, "type": "console/chat/watch", "thread_id": thread})
     assert (await late.receive_json())["result"] == {"working": True}
     caught_up = [(await late.receive_json())["event"] for _ in range(4)]
+    assert caught_up[0].pop("turn")  # to stop this one alone
     assert caught_up[0] == {"kind": "thread", "thread_id": thread}
     assert [e.get("title") or e["kind"] for e in caught_up[1:]] == ["Tried at home first", "Sent to the cloud agent", "thinking"]
 

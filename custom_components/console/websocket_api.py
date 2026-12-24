@@ -46,6 +46,8 @@ def async_setup(hass: HomeAssistant) -> None:
         ws_chat,
         ws_chat_watch,
         ws_chat_cancel,
+        ws_tasks,
+        ws_tasks_stop,
         ws_chat_threads,
         ws_chat_history,
         ws_chat_thread_delete,
@@ -280,7 +282,7 @@ async def ws_chat(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
     live.attach(send)
     connection.subscriptions[msg["id"]] = lambda: live.detach(send)
     connection.send_result(msg["id"], {"thread_id": thread_id, "conversation_id": thread_id})
-    live.emit({"kind": "thread", "thread_id": thread_id})  # first, so a card knows which chat this is before anything else
+    live.emit({"kind": "thread", "thread_id": thread_id, "turn": live.id})  # first, so a card knows which chat this is before anything else
     if not text:
         data.ended(thread_id, live)
         send({"kind": "done", "reply": "", "thread_id": thread_id, "conversation_id": thread_id, "error": True})
@@ -320,16 +322,44 @@ async def ws_chat(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
     live.emit({"kind": "done", "reply": speech, "thread_id": thread_id, "conversation_id": thread_id, "error": failed, "ms": ms, "stopped": live.stop.worked})
 
 
-@websocket_api.websocket_command({vol.Required("type"): "console/chat/cancel", vol.Required("thread_id"): str})
+@websocket_api.websocket_command({vol.Required("type"): "console/chat/cancel", vol.Required("thread_id"): str, vol.Optional("turn"): vol.Any(str, None)})
 @callback
 def ws_chat_cancel(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
-    """Stop, for every turn running in one of this person's chats (or anyone's, for an administrator). The answer says
+    """Stop, for the turn named, or every turn running in one of this person's chats (or anyone's, for an administrator). The answer says
     whether there was one; the turn's own `done` says what had already happened. Closing the card is never a Stop."""
-    mine = [live for live in hass.data[DOMAIN].live.get(msg["thread_id"], []) if live.user_id == connection.user.id or connection.user.is_admin]
+    mine = [live for live in hass.data[DOMAIN].live.get(msg["thread_id"], []) if (live.user_id == connection.user.id or connection.user.is_admin) and msg.get("turn") in (None, live.id)]
     for live in mine:
         live.stop.press()
         live.emit({"kind": "stopping"})
     connection.send_result(msg["id"], {"stopping": bool(mine)})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "console/tasks"})
+@callback
+def ws_tasks(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Follow what agents are doing outside a chat (tasks.py): all of it now, and again at each change."""
+    tasks = hass.data[DOMAIN].tasks
+    last: list[Any] = [None]
+
+    @callback
+    def send() -> None:
+        rows = tasks.view(connection.user.id, connection.user.is_admin)
+        key = [(row["id"], row["stopping"]) for row in rows]
+        if key != last[0]:
+            last[0] = key
+            connection.send_message(websocket_api.event_message(msg["id"], {"tasks": rows}))
+
+    connection.subscriptions[msg["id"]] = tasks.listen(send)
+    connection.send_result(msg["id"])
+    send()
+
+
+@websocket_api.websocket_command({vol.Required("type"): "console/tasks/stop", vol.Exclusive("task_id", "which"): str, vol.Exclusive("kind", "which"): str})
+@callback
+def ws_tasks_stop(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Stop one of them, or all of one kind. People stop their own; an administrator, any."""
+    done = hass.data[DOMAIN].tasks.stop(connection.user.id, connection.user.is_admin, msg.get("task_id"), msg.get("kind"))
+    connection.send_result(msg["id"], {"stopping": done})
 
 
 @websocket_api.websocket_command({vol.Required("type"): "console/chat/watch", vol.Required("thread_id"): str})

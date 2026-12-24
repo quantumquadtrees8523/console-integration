@@ -318,6 +318,7 @@ class Installer:
             self._listeners.pop(setup_id, None)
             if event := self._waiting.pop(setup_id, None):
                 event.set()
+            self.data.tasks.changed()
 
     @callback
     def cancel_since(self, user_id: str | None, since: float) -> None:
@@ -379,6 +380,7 @@ class Installer:
 
     @callback
     def changed(self, setup: Setup) -> None:
+        self.data.tasks.changed()
         if event := self._waiting.get(setup.id):
             event.set()
         for listener in list(self._listeners.get(setup.id, ())):

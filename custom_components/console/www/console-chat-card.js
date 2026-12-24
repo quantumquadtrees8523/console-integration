@@ -31,6 +31,7 @@
 import { firstName, halts, hello, houseLine } from "./console-hearth.js";
 import { draw } from "./console-steps.js";
 
+const TASK_MS = 1000;       // something an agent does outside this chat is shown once it takes this long
 const SENSOR = "sensor.console_cloud_agent";
 const PAGE = 10;
 const REPLIES = 50;   // a chat's replies, read at a time
@@ -104,6 +105,11 @@ const STYLE = `
   .step .d { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; user-select: text; -webkit-user-select: text; }
   .step .fold { font: inherit; padding: 0 5px; border: 0; border-radius: 6px; background: color-mix(in srgb, var(--primary-text-color) 9%, transparent); color: inherit; cursor: pointer; text-align: left; overflow-wrap: anywhere; }
   .step .fold:hover { color: var(--primary-text-color); } .step .fold:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 1px; }
+  .one { font: inherit; font-size: 13px; align-self: flex-start; min-height: 32px; margin: 2px 0 0 12px; padding: 0 12px; border: 1px solid var(--divider-color); border-radius: 16px; background: none; color: var(--primary-text-color); cursor: pointer; }
+  [data-view=chat] .one { margin-left: 0; } .one[hidden] { display: none; }
+  .tasks { padding: 4px 16px; } .tasks[hidden] { display: none; }
+  .task { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--secondary-text-color); } .task .name { flex: 1; min-width: 0; }
+  .task button { font: inherit; font-weight: 600; min-height: 44px; padding: 0 12px; border: 0; background: none; color: var(--primary-color); cursor: pointer; } .task button:disabled { color: inherit; cursor: default; }
   .step.think .d { font-style: italic; }
   .step .more { font: inherit; font-size: 11px; margin-left: 8px; padding: 0; border: 0; background: none; color: var(--primary-color); text-decoration: underline; cursor: pointer; }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -315,6 +321,7 @@ class ConsoleChatCard extends HTMLElement {
   }
 
   connectedCallback() {
+    if (this._loaded) this._follow_tasks();
     if (!this._timer) this._timer = setInterval(() => { if (!this._busy && document.visibilityState === "visible") this._loadSuggested(); }, REFRESH_MS);
     if (!this._onVisible) {
       this._onVisible = () => { if (document.visibilityState === "visible" && this._loaded) this._resync(); };
@@ -326,6 +333,8 @@ class ConsoleChatCard extends HTMLElement {
     if (this._call && this._call.end) this._call.end();
     if (this._dictation) this._dictation.stop();
     clearInterval(this._timer); this._timer = null;
+    clearTimeout(this._later);
+    if (this._tasks) { const stop = this._tasks; this._tasks = null; try { stop(); } catch (e) { /* already closed */ } }
     if (this._onVisible) { document.removeEventListener("visibilitychange", this._onVisible); this._onVisible = null; }
   }
 
@@ -336,6 +345,7 @@ class ConsoleChatCard extends HTMLElement {
     // chat again from the box: the turn that was running went on without this card.
     this._hass.connection.addEventListener("ready", () => { if (this._loaded) this._resync(true); });
     try { this._welcome = (await this._ws({ type: "console/status" })).onboarding || {}; } catch (e) { this._welcome = {}; }
+    this._follow_tasks();
     this._loadSuggested();
     if (this._front) this._current = this._lastChat();
     await this._loadFeed();
@@ -353,6 +363,7 @@ class ConsoleChatCard extends HTMLElement {
         <div class="welcome"><h1></h1><p class="now" role="status"></p>${this._front ? `<div class="hello"></div>` : ""}
           <button class="orb" type="button" aria-label="Talk to Console">${TALK}</button><p class="hint" aria-hidden="true">Tap to talk</p></div>
         <div class="strip suggested" hidden><div class="row" role="group" aria-label="Suggestions"></div></div>
+        <div class="tasks" role="group" aria-label="What Console is working on" hidden></div>
         <div class="note" role="alert" hidden></div>
         <form><textarea rows="1" placeholder="${ASK}" aria-label="Ask Console" enterkeyhint="send"></textarea>
         <button class="dictate" type="button" aria-pressed="false" aria-label="Speak instead of typing" title="Speak instead of typing">${MIC}</button>
@@ -446,7 +457,10 @@ class ConsoleChatCard extends HTMLElement {
   // Whether something can be sent into a chat now: nothing is running, or it runs in that very chat.
   _free(post) { return !this._busy || Boolean(post && post.id && [...this._lives].some((live) => live.post === post)); }
 
-  _unwatch(live) { this._lives.delete(live); if (live.stop) { try { live.stop(); } catch (e) { /* already closed */ } live.stop = null; } }
+  // With several turns at once each has its own Stop; with one, the Stop by the box is enough.
+  _ones() { for (const live of this._lives) if (live.button) live.button.hidden = this._lives.size < 2; }
+
+  _unwatch(live) { this._lives.delete(live); if (live.button) live.button.remove(); this._ones(); if (live.stop) { try { live.stop(); } catch (e) { /* already closed */ } live.stop = null; } }
 
   // A turn ended: the card is free when it was the last one.
   _ended(live) {
@@ -464,7 +478,14 @@ class ConsoleChatCard extends HTMLElement {
   }
 
   // Stop. The turn ends on the box, and its own reply says what was already done. Closing the card isn't a Stop.
-  async _halt() {
+  // `live`: that turn alone.
+  async _halt(live) {
+    if (live) {
+      live.button.disabled = true;
+      for (let i = 0; !live.turn && i < 30; i++) await new Promise((go) => setTimeout(go, 100));
+      try { await this._ws({ type: "console/chat/cancel", thread_id: live.post.id, turn: live.turn }); } catch (e) { live.button.disabled = false; }
+      return;
+    }
     const post = this._running;
     if (!post || this._halting) return;
     this._halting = true;
@@ -473,6 +494,31 @@ class ConsoleChatCard extends HTMLElement {
     let heard = false;
     try { heard = (await this._ws({ type: "console/chat/cancel", thread_id: post.id })).stopping; } catch (e) { /* the connection went: the person can press it again */ }
     if (!heard && this._running === post) { this._halting = false; this.shadowRoot.querySelector("button.halt").disabled = false; }
+  }
+
+  // What agents are doing outside this chat (tasks.py), each with a Stop. One that is over in a moment never shows.
+  async _follow_tasks() {
+    if (this._tasks || !this._hass) return;
+    this._tasks = () => {};
+    const show = ({ tasks }) => {
+      clearTimeout(this._later);
+      const at = performance.now();
+      const draw = () => {
+        const box = this.shadowRoot.querySelector(".tasks"), old = tasks.filter((task) => task.ms + performance.now() - at >= TASK_MS);
+        box.hidden = !old.length;
+        box.replaceChildren(...old.map((task) => {
+          const row = el("div", "task"), stop = el("button", "", task.stopping ? "Stopping…" : "Stop"); stop.type = "button"; stop.disabled = task.stopping;
+          stop.setAttribute("aria-label", `Stop: ${task.title}`);
+          stop.addEventListener("click", async () => { stop.disabled = true; stop.textContent = "Stopping…"; try { await this._ws({ type: "console/tasks/stop", task_id: task.id }); } catch (e) { stop.disabled = false; stop.textContent = "Stop"; } });
+          row.append(el("span", "dot"), el("span", "name", task.title), stop);
+          return row;
+        }));
+        const young = tasks.filter((task) => !old.includes(task));
+        if (young.length) this._later = setTimeout(draw, Math.max(50, TASK_MS - Math.max(...young.map((task) => task.ms)) - (performance.now() - at)));
+      };
+      draw();
+    };
+    try { const stop = await this._hass.connection.subscribeMessage(show, { type: "console/tasks" }); if (this._tasks) this._tasks = stop; else stop(); } catch (e) { this._tasks = null; }
   }
 
   _note(text) { const note = this.shadowRoot.querySelector(".note"); note.textContent = text; note.hidden = !text; }
@@ -931,12 +977,17 @@ class ConsoleChatCard extends HTMLElement {
   _live(post, call) {   // `call`: a voice call waiting for this reply
     const seq = this._seq, live = { post, seq, stop: null };
     this._lives.add(live);
+    if (call) call.halt = () => this._halt(live);
     this._busy = true;
     this._runs(post);
     const turn = this._turn("it", "", { post });
     turn.bubble.hidden = true; turn.foot.hidden = true;
     const work = this._work(turn);
+    live.button = el("button", "one", "Stop this"); live.button.type = "button"; live.button.hidden = true;
+    live.button.addEventListener("click", () => this._halt(live));
+    turn.body.appendChild(live.button);
     this._append(post, turn);
+    this._ones();
     turn.node.scrollIntoView({ block: "nearest" });
     const started = performance.now();
     let streamed = "", meta = {}, frame = 0, done = false;
@@ -968,7 +1019,7 @@ class ConsoleChatCard extends HTMLElement {
       if (call && event.kind === "done") { if (event.error) call.outcome("failed"); call.done(event.reply || "Done."); }   // even if the feed was drawn again
       if (seq !== this._seq || done) return;
       const was = this._atBottom();
-      if (event.kind === "thread") this._name(post, event.thread_id);
+      if (event.kind === "thread") { live.turn = event.turn; this._name(post, event.thread_id); }
       else if (event.kind === "step") {
         let step = work.byKey.get(event.key);
         if (!step) { step = work.add("", event.title || "Step"); work.byKey.set(event.key, step); step.asked = event.detail; }
@@ -1028,7 +1079,7 @@ class ConsoleChatCard extends HTMLElement {
     this._call = {};
     let post = this._on();   // the chat on screen goes on aloud
     let line = Promise.resolve();   // one is sent after another, though they're answered side by side
-    const ask = (text, { progress, outcome }) => {
+    const ask = (text, on) => {
       const send = async (call) => {
         if (post && post.id) post = this._posts.get(post.id) || null;   // the feed may have been drawn again, or the chat deleted
         for (let i = 0; !this._free(post) && i < 240; i++) await new Promise((go) => setTimeout(go, 50));   // a new chat learns its id with its first event
@@ -1037,7 +1088,7 @@ class ConsoleChatCard extends HTMLElement {
       };
       return new Promise((resolve, reject) => {
         const late = setTimeout(() => reject(new Error("That took too long. Look in the chat for the answer.")), 120000);
-        const call = { progress, outcome, done: (reply) => { clearTimeout(late); resolve(reply); } };
+        const call = { progress: on.progress, outcome: on.outcome, set halt(stop) { on.halt = stop; }, done: (reply) => { clearTimeout(late); resolve(reply); } };
         line = line.then(() => send(call)).catch((error) => { clearTimeout(late); reject(error); });
       });
     };
