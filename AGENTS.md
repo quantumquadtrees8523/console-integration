@@ -42,6 +42,16 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
 - **A request always ends** (`_enough` in `conversation.py`): one that goes in circles, takes too long or costs too
   much gets a last model call with no tools, to say what's done and what isn't. A tool that never comes back ends it
   too. Nobody waits on a spinner, and one request can't use up the month.
+- **Plain commands are read on the box** (`plain.py`), before Home Assistant's own agent and with no model: "dim the
+  hallway", "kitchen and hallway lights off", "make it 20 percent", "is the back door locked?". It is strict: a word it
+  doesn't understand means it doesn't take the sentence, because that word may be "don't" or "at 10". Add a phrasing to
+  `SHAPES` with a test for what it takes, and one for what it must leave. Changes go through Sunrise's `act`, so they
+  are read back and can be undone. Once something was tried, the answer is given there: never pass it on, or it may
+  be done twice.
+- **Doors ask first, everywhere** (`guarded` in `plain.py`, `moves_guarded` in `conversation.py`): Home Assistant's own
+  agent would open a garage door the moment it's told to, so those sentences never reach it.
+- **The house test** (`house_test/`) is about a hundred real requests judged by what changed. Run it (free, with
+  `--model none`) after changing how requests are understood. A run with real models costs money: ask the owner first.
 - **"I have some speakers"** (`guide.py`): somebody who wants to add something and doesn't know what it's called is
   helped with no model: what already showed up on the network first, then one short question (the name on the
   front), then on into the setup in the same chat. Only sentences that are about nothing else are taken. What can

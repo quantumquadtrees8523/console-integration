@@ -63,6 +63,7 @@ from .const import (
     WRAP_UP_S,
 )
 from .extras import Extra
+from .plain import guarded
 from .state import PATH, ConsoleData
 from .stop import GRACE_S, Stop, Stopped
 from .trail import LabelGate, Trail, tool_step
@@ -289,6 +290,25 @@ def _bare(tool_name: str) -> str:
     return tool_name.rsplit("__", 1)[-1]
 
 
+def moves_guarded(hass: HomeAssistant, result) -> bool:
+    """Whether a sentence Home Assistant recognised would move a lock, an alarm, a garage door or a gate."""
+    if any(part in result.intent.name for part in ("GetState", "GetCurrent", "GetWeather")):
+        return False
+    said = {name: found.value for name, found in (getattr(result, "entities", None) or {}).items() if isinstance(getattr(found, "value", None), str)}
+    wanted = intent.MatchTargetsConstraints(
+        name=said.get("name"), area_name=said.get("area"), floor_name=said.get("floor"),
+        domains={said["domain"]} if "domain" in said else None, device_classes={said["device_class"]} if "device_class" in said else None,
+        assistant=conversation.DOMAIN, allow_duplicate_names=True,
+    )  # fmt: skip
+    return wanted.has_constraints and any(guarded(hass, state.entity_id) for state in intent.async_match_targets(hass, wanted).states)
+
+
+def about(response: intent.IntentResponse) -> list[str]:
+    """The things an answer of Home Assistant's own agent was about."""
+    changed = [target.id for target in response.success_results if target.id and target.type is intent.IntentResponseTargetType.ENTITY]
+    return changed or [state.entity_id for state in response.matched_states]
+
+
 def confirmed_reply(calls: list[llm.ToolInput], results: list[conversation.ToolResultContent]) -> str | None:
     """A plain command that every device confirmed gets its reply from the read-back, with no second
     model call. None when anything wasn't a confirmed `act`."""
@@ -415,6 +435,7 @@ class ConsoleAgent(conversation.ConversationEntity):
         clock.note(home_ms=timings.since(started))
         if local is not None:
             return local
+        self.data.plain.forget(chat_log.conversation_id)
 
         state = self.data.cloud_state()
         blocked = {
@@ -620,14 +641,17 @@ class ConsoleAgent(conversation.ConversationEntity):
         """Home Assistant's own agent: sentence triggers (learned sentences live there), then its
         built-in intents. None when it has no confident answer."""
         matched: dict[str, str] = {}
+        chat = chat_log.conversation_id
 
-        def note(result) -> bool:
+        def refuse(result) -> bool:
+            """Notes what matched, and leaves anything that would move a lock or a garage door to an agent that asks first."""
             matched["intent"] = result.intent.name
             kind = (getattr(result, "entities", None) or {}).get("domain")
             if kind is not None and isinstance(getattr(kind, "value", None), str):
                 matched["domain"] = kind.value  # "light", from "the lights": a kind of thing, never a name
-            return False  # never filter: this only records what matched
+            return moves_guarded(self.hass, result)
 
+        plain = None
         try:
             said = await conversation.async_handle_sentence_triggers(self.hass, user_input, chat_log)
             if said is not None:
@@ -635,13 +659,25 @@ class ConsoleAgent(conversation.ConversationEntity):
                 response.async_set_speech(said)
                 category = "control"
                 topic = "learned.run"
+                self.data.plain.forget(chat)
+            elif plain := await self.data.plain.answer(user_input.text, chat, user_input.as_llm_context(DOMAIN), user_input.language):
+                turn = Turn(ROUTE_LOCAL, choices=list(plain.choices))
+                trail.step("Answered at home", "Console understood it by itself: no AI, no internet.", ok=plain.ok)
+                topic = topics.for_intent("HassGetState" if plain.category == "question" else "HassTurnOn", plain.domain)
+                return self._say(
+                    user_input, chat_log, plain.words, ROUTE_LOCAL, "status" if plain.category == "question" else "control", plain.ok, trail, turn, topic=topic
+                )
             else:
                 response = await conversation.async_handle_intents(
-                    self.hass, user_input, chat_log, intent_filter=note
+                    self.hass, user_input, chat_log, intent_filter=refuse
                 )
                 category = router.category_for_intent(matched.get("intent"))
                 kinds = [state.domain for state in getattr(response, "matched_states", None) or []]
                 topic = topics.for_intent(matched.get("intent"), kinds or matched.get("domain"))
+                if response is not None and "GetState" in matched.get("intent", "") and not kinds and not getattr(response, "unmatched_states", None):
+                    response = None  # "are all the doors locked?" is not a yes when it knows of no doors
+                if response is not None:
+                    self.data.plain.about(chat, about(response))
         except Exception:  # noqa: BLE001 (whatever the local agent trips on, the cloud agent gets the turn)
             _LOGGER.exception("Console: the local agent failed")
             return None

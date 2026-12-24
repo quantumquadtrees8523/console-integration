@@ -32,6 +32,7 @@ from .installer import Installer
 from .learned import Learned
 from .others import OtherAgents
 from .people import Logins
+from .plain import Plain
 from .state import ConsoleData
 from .timings import Timings
 from .style import Style
@@ -73,6 +74,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     entry.async_on_unload(data.installer.start_listening())
     data.extras = Extras(hass, data)
     data.guide = Guide(hass, data)
+    data.plain = Plain(hass, data)
     entry.async_on_unload(async_at_started(hass, data.extras.tidy))
     data.logins = Logins(hass)
     data.timings = Timings(hass)

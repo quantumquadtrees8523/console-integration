@@ -481,6 +481,66 @@ def setup_is_ready(name: str) -> str:
 
 
 # Help with adding something nobody has named yet (guide.py). Short, one question at a time, and never a dead end.
+# --- plain commands, done at home (plain.py) ---
+PLAIN_NO = "No, leave it"
+PLAIN_LEFT = "OK, I left it as it is."
+PLAIN_BACK = "Back as it was."
+PLAIN_NOT_BACK = "I put back what I could, but not everything answered."
+_PLAIN_IS = {"on": "on", "off": "off", "open": "opening", "close": "closing", "lock": "locked", "unlock": "unlocked", "play": "playing", "pause": "paused"}
+_PLAIN_MISSED = {
+    "UNREACHABLE": "isn't answering. Check that it has power",
+    "NOT ALLOWED": "isn't one your account may control",
+    "NOT EXPOSED": "isn't shared with me",
+}
+
+
+def _names(names: list[str]) -> str:
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + f" and {names[-1]}"
+
+
+def plain_done(verb: str, value: Any, names: list[str], domain: str) -> str:
+    """What changed, as short as a person would say it: "Kitchen lights off."."""
+    kind = {"light": "lights", "cover": "blinds", "fan": "fans", "media_player": "speakers"}.get(domain, "things")
+    who = _names(names) if len(names) <= 3 else f"{len(names)} {kind}"
+    if verb in ("level", "volume"):
+        return f"{who} {'going to' if domain == 'cover' else 'at'} {value}%."
+    if verb == "white":
+        return f"{who}: {value}."
+    if verb == "heat":
+        return f"{who} set to {value:g} degrees."
+    return f"{who} {_PLAIN_IS[verb]}."
+
+
+def plain_told(done: list[str], missed: list[tuple[str, str]]) -> str:
+    """What changed, then what didn't. Never "done" for something that didn't answer."""
+    by: dict[str, list[str]] = {}
+    for name, why in missed:
+        by.setdefault(why, []).append(name)
+    for why, names in by.items():
+        done = [*done, f"{_names(names)} {_PLAIN_MISSED.get(why, 'did not confirm it. Have a look')}." if len(names) == 1
+                else f"These didn't confirm it: {_names(names)}."]
+    return " ".join(done)
+
+
+def plain_look(state: str, fits: list[str], rest: list[tuple[str, str]], some: bool) -> str:
+    """The answer to "is it on?", "are they all locked?" and "are any open?", with the names that matter."""
+    if some:
+        return f"Yes: {_names(fits)}." if fits else "No, none of them."
+    if len(fits) + len(rest) == 1:
+        return f"Yes, it's {state}." if fits else f"No, it's {rest[0][1]}."
+    if not rest:
+        return f"Yes: {_names(fits)}."
+    return f"No. {_names([name for name, _ in rest])} {'is' if len(rest) == 1 else 'are'} {rest[0][1] if len({now for _, now in rest}) == 1 else f'not {state}'}."
+
+
+def plain_ask(verb: str, name: str) -> str:
+    return f"{verb.capitalize()} the {name[0].lower() + name[1:] if name[1:2].islower() else name}?"
+
+
+def plain_yes(verb: str) -> str:
+    return f"Yes, {verb} it"
+
+
 GUIDE_ALL = "All of them"
 GUIDE_ELSE = "Something else"
 GUIDE_NO_NAME = "There's no name"
