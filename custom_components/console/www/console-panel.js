@@ -54,7 +54,7 @@ const STYLE = PAGE + `
   @media (max-width: 600px) { .facts td { display: block; width: auto !important; padding: 6px 0 0; } .facts td:last-child { border-top: 0; padding: 2px 0 8px; } }
 ` + PAGE_AFTER;
 
-const PATH_NAMES = { chat: "Chat card", voice: "Voice", assist: "Assist in the app", suggestions: "Suggested routines", style: "Weekly reply style", automations: "Automations and scripts",
+const PATH_NAMES = { chat: "Chat card", voice: "Voice", assist: "Assist in the app", suggestions: "Suggested routines", style: "Weekly reply style", setup: "Setting things up", automations: "Automations and scripts",
   suggestion_taps: "Taps on suggestions and quick actions", claude: "Claude and other agents", support: "While support mode was on" };
 const PATH_NOTES = { suggestion_taps: "they run at home", claude: "on your own Claude plan", support: "Console's operator, or anyone's Claude while it was on" };
 const credits = (n) => `${n} credit${Number(n) === 1 ? "" : "s"}`;
@@ -237,12 +237,12 @@ class ConsolePanel extends HTMLElement {
         <div class="row"><button class="act ${s.switches.ai ? "danger" : ""}" data-do="switch" data-entity="switch.console_ai" data-on="${s.switches.ai ? "0" : "1"}">${s.switches.ai ? "Turn all AI off" : "Turn AI back on"}</button></div>
         <p class="soft">Both are also switches in Home Assistant (<code>switch.console_cloud_access</code>, <code>switch.console_ai</code>) and tiles on the Home dashboard.</p>
       </section>
-      <section><h2>Connect Claude</h2>
+      ${admin ? `<section><h2>Connect Claude</h2>
         <p class="soft">Claude can work on this house with the same tools as the chat, plus the things the chat can't do (a browser, the router's pages, a shell). ${s.site ? `In a terminal, add this house to Claude Code:` : "This house isn't linked to Console's site yet."}</p>
         ${s.site ? `<pre>claude mcp add --transport http --scope user console ${esc(s.site)}/api/mcp/sunrise</pre>
         <p class="soft">Then, inside Claude Code, type <code>/mcp</code>, pick <b>console</b> and choose <b>Authenticate</b>. A browser opens: sign in with Google if it asks, then with your Home Assistant username and password. (Newer versions of Claude Code can also do this step from the terminal: <code>claude mcp login console</code>.)</p>
         <p class="soft">In Claude on the web or phone: Settings → Connectors → Add custom connector, with the address <code>${esc(s.site)}/api/mcp/sunrise</code>.</p>` : ""}
-      </section>
+      </section>` : ""}
       <section><h2>Backups and your recovery code</h2>
         ${this._backup && this._backup.available ? `
         <p><b>${this._backup.encrypted ? "Backups are encrypted with your recovery code" : "No recovery code yet"}</b></p>

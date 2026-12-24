@@ -68,7 +68,7 @@ async def test_only_an_administrator_changes_console_by_asking(hass, console, mo
 
 
 async def test_the_chat_can_never_reach_the_off_switches_itself_or_support_mode(hass, console):
-    assert set(wording.SETTINGS) == {preferences.THINKING, preferences.QUIET, *preferences.SWITCHES}
+    assert set(wording.SETTINGS) == {preferences.THINKING, preferences.QUIET, preferences.BRAIN, *preferences.SWITCHES}
     assert features.AGENT not in preferences.SWITCHES.values()
     for setting in ("cloud", "ai", "agent", "support", "support_mode", "updates"):
         try:
@@ -82,7 +82,7 @@ async def test_the_chat_can_never_reach_the_off_switches_itself_or_support_mode(
 async def test_quiet_hours_and_features_are_set_in_words(hass, console):
     was = preferences.value(console, "quiet_hours")
     assert preferences.change(console, "quiet_hours", "21:30 to 8").now == "21:30-08:00" and was == "22:00-07:00"
-    assert console.nudges.state["quiet"] == ["21:30", "08:00"] and len(console.nudges._stop) == 5  # still listening, once
+    assert console.nudges.state["quiet"] == ["21:30", "08:00"] and len(console.nudges._stop) == 4  # still listening, once
     assert preferences.change(console, "quiet_hours", "off").now == "off"
     for bad in ("late", "25:00-07:00", "22:75-07:00"):
         try:
@@ -105,26 +105,6 @@ async def test_the_settings_page_changes_the_same_settings(hass, console, hass_w
     member = await hass_ws_client(hass, hass_read_only_access_token)
     await member.send_json({"id": 1, "type": "console/settings/set", "setting": "thinking", "value": "most"})
     assert (await member.receive_json())["success"] is False and preferences.level(console) == "more"
-
-
-def _phone(hass, user, name: str) -> list:
-    MockConfigEntry(domain="mobile_app", title=name, data={"device_name": name, "user_id": user.id}).add_to_hass(hass)
-    return async_mock_service(hass, "notify", "mobile_app_" + name.lower().replace(" ", "_"))
-
-
-async def test_connect_puts_a_button_in_the_chat_and_the_link_on_the_askers_own_phone(hass, console, model, hass_admin_user):
-    link(console)
-    mine, theirs = _phone(hass, hass_admin_user, "My phone"), _phone(hass, MockUser().add_to_hass(hass), "Someone else")
-    model.call_tool("console__connect", {"what": "ring"})
-    model.say("Tap the button to sign in to Ring. I sent it to your phone too. [[setup]]")
-    reply = await ask(hass, "hey console, connect ring", Context(user_id=hass_admin_user.id))
-    await hass.async_block_till_done()
-    address = "/config/integrations/dashboard/add?domain=ring"
-    assert reply == f"Tap the button to sign in to Ring. I sent it to your phone too.\n\n[Connect Ring]({address})"
-    assert len(mine) == 1 and mine[0].data["data"]["url"] == address == mine[0].data["data"]["clickAction"]
-    assert theirs == []  # a sign-in link is never sent to somebody else
-    assert '"sent_to":["My phone"]' in model.calls[-1]["messages"][-1]["content"]
-    assert not hass.config_entries.flow.async_progress() and not hass.config_entries.async_entries("ring")  # nothing was added
 
 
 def test_a_link_is_added_once_and_never_read_out_by_a_speaker():
@@ -161,11 +141,11 @@ async def test_connecting_a_phone_gives_the_steps_and_the_page_with_the_code(has
     console.data["site"] = "https://house.example"
     got = await connect.start(hass, "my iPhone", None)
     assert got["ok"] and got["link"] == "https://house.example/_console/" and any("https://house.example" in step for step in got["steps"])
-    assert (await connect.start(hass, "Apple TV", None))["service"] == "Apple TV"  # a thing of its own, not a phone
+    assert (await connect.find(hass, "Apple TV"))[0].name == "Apple TV"  # a thing of its own, not a phone
 
 
 async def test_console_knows_it_can_change_itself(hass, console):
     facts = await about.facts(hass)
-    assert facts["how_hard_it_thinks"]["now"] == "usual"
+    assert facts["how_hard_it_thinks"]["now"] == "usual" and facts["whose_models"]["now"] == "deepseek"
     assert any("change itself" in line for line in facts["this_chat_can"]) and any("connecting" in line for line in facts["this_chat_can"])
     assert any("off switches" in line for line in facts["this_chat_cannot"])

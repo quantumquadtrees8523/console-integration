@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
+from homeassistant.auth import EVENT_USER_ADDED, EVENT_USER_REMOVED, EVENT_USER_UPDATED
 from homeassistant.components import frontend, panel_custom
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
@@ -16,12 +17,13 @@ from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, Platform
 from homeassistant.core import CoreState, HomeAssistant, ServiceCall
 from homeassistant.helpers import llm
 
-from . import dashboard, music_app, relay_api, theme, tools, voice, websocket_api, wording
+from . import dashboard, music_app, relay_api, setup_api, theme, tools, voice, websocket_api, wording
 from .const import DOMAIN, PANEL_URL, STATIC_URL, VERSION
 from .alerts import UsageAlerts
 from .nudges import Nudges
 from .guard import AiGuard
 from .history import ChatHistory
+from .installer import Installer
 from .learned import Learned
 from .others import OtherAgents
 from .people import Logins
@@ -50,6 +52,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     data.style = Style(hass, data)
     data.alerts = UsageAlerts(hass, data)
     data.nudges = Nudges(hass, data)
+    data.installer = Installer(hass, data)
+    entry.async_on_unload(data.installer.start_listening())
     data.logins = Logins(hass)
     data.history = ChatHistory(hass)
     await data.history.async_load()
@@ -79,6 +83,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         ):
             hass.http.register_view(view())
         websocket_api.async_setup(hass)
+        setup_api.async_setup(hass)
 
     if PANEL_URL not in hass.data.get(frontend.DATA_PANELS, {}):
         await panel_custom.async_register_panel(
@@ -130,6 +135,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         entry.async_create_background_task(hass, build_dashboard(), "console dashboard")
     else:
         entry.async_on_unload(hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, build_dashboard))
+
+    async def people_changed(_event) -> None:
+        """Perhaps who may add things to the house, which is who sees that tab."""
+        if hass.state is CoreState.running:
+            await build_dashboard()
+
+    for event in (EVENT_USER_ADDED, EVENT_USER_UPDATED, EVENT_USER_REMOVED):
+        entry.async_on_unload(hass.bus.async_listen(event, people_changed))
 
     async def rebuild(call: ServiceCall) -> None:
         await dashboard.ensure(hass, data, force=bool(call.data.get("force", True)))

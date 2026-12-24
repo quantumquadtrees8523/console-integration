@@ -31,9 +31,19 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   until it stops, and what's heard is never kept as sound.
 - Console can be changed by asking (`preferences.py`, the `settings` tool): how hard it thinks, quiet hours, its
   own features. Never the off switches, support mode, or whether the chat works at all. Admins only.
-- "Connect X" (`connect.py`) ends in one button: Home Assistant's own setup page for X, in the chat and on the
-  asker's own phones. Console never sees a password. It adds the button to the reply itself, because a small
-  model can't be relied on to copy an address. The chat opens only `/config…` and `/console…` in place.
+- **Adding things** (`installer.py`, `catalog.py`, `setup_api.py`, `connect.py`, `www/console-add.js`): the Add
+  tab shows what Home Assistant can connect to, by brand; one tap, or "connect X" in the chat, and Console runs
+  Home Assistant's own setup itself. It hands over only for what a person alone can do (a sign-in, a key, a
+  button on the thing, an address it couldn't find), and says which. Rules do most of it; the model
+  (`MODEL_SETUP`) only picks among a page's own plain options, and never sees a field that is, or might be, a
+  password, key, code or account. What a person types goes to Home Assistant's own setup and nowhere else.
+  A setup can be taken out again from the same sheet. Admins only, over HTTP because some makers send the
+  person back to the address they came from.
+- **People who were invited just use the house** (owner, 2026-12-23: "the user should not be asked to download
+  anything"). Nothing in the house asks anyone to connect Claude, get an app or finish a setup, and a screen
+  someone can't use isn't shown to them (`dashboard.py`: Add is for admins).
+- The two model families are DeepSeek and GLM (`const.py`, `FAMILIES`; the `settings` tool changes which is
+  used). When one is out of reach before anything was done, the other's quick model takes the turn.
 - What the agent is doing during a turn (`trail.py`) goes to the cards showing that chat, and its steps are
   kept with the reply in that person's thread (owner, 2026-11-28: "show each chat and agent's work within
   the thread of a chat"). Same file, same rules as the chat history: on the box only, never logged, never
@@ -46,7 +56,7 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   suggestion. Three taps on two days makes one a quick action; four sightings on two days with no tap
   discards it. Only lights, switches, fans, helpers and scenes exposed to Assist.
 - What Console tells the phones without being asked is in `nudges.py`: a suggested routine waiting, a
-  problem Sunrise's `watch` heard (with Try to fix and Show me how), quiet hours, and the setup checklist.
+  problem Sunrise's `watch` heard (with Try to fix and Show me how), and quiet hours.
   Watching and telling never call a model; only a person's tap does.
 - Each use of the cloud agent is an AI feature with its own switch and its cost in words (`features.py`,
   the AI features tab). A new one gets a row there. `cloud_state()` is what the relay is told: a feature

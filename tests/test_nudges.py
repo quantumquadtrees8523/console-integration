@@ -1,9 +1,11 @@
 """Nudges: what Console tells the phones without being asked (a problem Sunrise heard, with Try to fix and
-Show me how), quiet hours, the checklist while a house is set up, and Home Assistant's outside address."""
+Show me how), quiet hours, how far the setup has got, and Home Assistant's outside address."""
 
 from __future__ import annotations
 
 from datetime import timedelta
+
+from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
 from homeassistant.core import Context, HomeAssistant
 
@@ -124,26 +126,32 @@ async def test_a_button_pressed_when_the_agent_cant_be_used_or_the_problem_is_go
     assert pushes[-1]["title"] == "That's sorted" and len(pushes) == 3
 
 
-async def test_the_setup_report_is_counts_and_yes_or_no_and_the_checklist_follows_it(hass, console, freezer):
-    """What the relay passes to the household's own admins as the site's steps: no names, nothing said."""
+async def test_the_setup_report_is_counts_and_yes_or_no(hass, console, freezer):
+    """What the relay passes to the household's owner as the site's steps: no names, nothing said."""
     await _midday(hass, freezer)
     setup = await console.nudges.setup()
     assert setup == {"welcome": "new", "stage": 0, "claude": False, "phones": 0, "suggestions": 0, "external_url": False}
-    from homeassistant.components import persistent_notification
-
-    assert "⬜ This box is online" in await console.nudges.show_setup()
-    await hass.async_block_till_done()
-    note = persistent_notification._async_get_or_create_notifications(hass)["console_setup"]  # noqa: SLF001
-    assert note["title"] == "Setting up this house" and "⬜ Claude Code is connected" in note["message"]
-
     link(console)
     _phone(hass)
     console.count_turn("other_agent", "setup", True, agent="other_agents", path="claude")  # Claude used the house's tools
-    text = await console.nudges.show_setup()
-    assert "✅ This box is online" in text and "✅ Claude Code is connected" in text and "✅ The Home Assistant app" in text
-    assert "⬜ The tour with Claude: not started" in text
+    setup = await console.nudges.setup()
+    assert setup["claude"] is True and setup["phones"] == 1
     freezer.tick(timedelta(days=40))  # a new month: Claude having connected is remembered, not counted again
     assert (await console.nudges.setup())["claude"] is True
+
+
+async def test_nobody_in_the_house_is_asked_to_connect_or_download_anything(hass, console, freezer):
+    """Home Assistant shows a notification to everyone who lives there. Owner, 2026-12-23: someone who was
+    invited just uses the house, and "should not be asked to download anything"."""
+    from homeassistant.components import persistent_notification
+
+    await _midday(hass, freezer)
+    for _ in range(3):
+        freezer.tick(timedelta(minutes=5))
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+    said = [str(note) for note in persistent_notification._async_get_or_create_notifications(hass).values()]  # noqa: SLF001
+    assert not [note for note in said if "Claude" in note or "app" in note.split()]
 
 
 async def test_home_assistants_outside_address_becomes_the_site_unless_the_household_set_one(hass, console):

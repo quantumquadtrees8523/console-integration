@@ -16,7 +16,7 @@ from typing import Any
 from homeassistant.core import HomeAssistant
 
 from . import wording
-from .const import MODEL_PRO, PATH_ASSIST, PATH_AUTOMATIONS, PATH_CHAT, PATH_STYLE, PATH_SUGGESTIONS, PATH_TAPS, PATH_VOICE, ROUTE_PRO
+from .const import GLM_PRO, MODEL_PRO, PATH_ASSIST, PATH_AUTOMATIONS, PATH_CHAT, PATH_SETUP, PATH_STYLE, PATH_SUGGESTIONS, PATH_TAPS, PATH_VOICE, ROUTE_PRO
 from .credits import credits
 
 
@@ -28,17 +28,18 @@ class Feature:
     paths: tuple[str, ...] = ()  # where its requests are counted (the Plan tab's "Where it went")
 
 
-AGENT, PRO, WEEKLY, STYLE, CHIPS = "agent", "pro", "suggestions", "style", "chips"
+AGENT, PRO, WEEKLY, STYLE, SETUP, CHIPS = "agent", "pro", "suggestions", "style", "setup", "chips"
 FEATURES = (
     Feature(AGENT, True, "low", (PATH_CHAT, PATH_VOICE, PATH_ASSIST, PATH_AUTOMATIONS)),
     Feature(PRO, True, "high"),
     Feature(WEEKLY, True, "low", (PATH_SUGGESTIONS,)),
     Feature(STYLE, True, "medium", (PATH_STYLE,)),
+    Feature(SETUP, True, "low", (PATH_SETUP,)),
     Feature(CHIPS, True, "none", (PATH_TAPS,)),
 )
 BY_KEY = {feature.key: feature for feature in FEATURES}
 # Requests that are a feature of their own: the cloud-agent switch doesn't stop them, their own does.
-OWN_SWITCH = (PATH_SUGGESTIONS, PATH_STYLE)
+OWN_SWITCH = (PATH_SUGGESTIONS, PATH_STYLE, PATH_SETUP)
 
 
 def is_on(data, key: str) -> bool:
@@ -66,7 +67,7 @@ def _spent(data, feature: Feature) -> dict[str, Any]:
     month = data.month()
     if feature.key == PRO:
         requests = int(month["by_route"].get(ROUTE_PRO) or 0)
-        usd = float(((month.get("by_model") or {}).get(MODEL_PRO) or {}).get("spend_usd") or 0.0)
+        usd = sum(float(((month.get("by_model") or {}).get(model) or {}).get("spend_usd") or 0.0) for model in (MODEL_PRO, GLM_PRO))
     else:
         rows = [data.paths().get(path) or {} for path in feature.paths]
         requests = sum(int(row.get("turns") or 0) for row in rows)

@@ -208,9 +208,10 @@ class ConnectTool(llm.Tool):
     name = "connect"
     title = "Connect a service or a phone"
     description = (
-        "Start connecting something to the house: a service, an account, a brand of device, or the person's own "
-        "phone (\"connect Spotify\", \"connect my iPhone\"). what is its name as they said it. The answer has a link; "
-        "Console shows it under your reply as a button and has sent it to the phones in sent_to, so don't write the "
+        "Set something up in the house: a service, an account, a brand of device, or the person's own phone (\"connect "
+        "Ring\", \"add my Hue lights\", \"connect my iPhone\"). what is its name as they said it. This does the setup itself, "
+        "as far as it can. status=done: say what it brought. status=needs_person: say in one sentence what is needed "
+        "(needs); Console shows the button under your reply and has sent it to the phones in sent_to, so never write a "
         "link yourself. ok=false says why in words: pass that on, with the closest names if there are some. "
         "needs_key means the maker wants a key first: say so, and offer to hand it to Claude Code. Say what_it_gives "
         "when it's there. Never ask for a password, code or key."

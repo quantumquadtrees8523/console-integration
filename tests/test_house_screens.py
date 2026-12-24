@@ -58,6 +58,29 @@ async def test_a_hand_edited_dashboard_is_left_alone_until_asked(hass, console):
     assert (await board.async_load(False))["views"][0]["title"] == "Console"
 
 
+async def test_only_the_people_who_can_add_things_are_shown_where_to(hass, console, hass_admin_user, hass_read_only_user):
+    """Someone who was invited uses the house; a tab where every tap is refused is no use to them."""
+    await dashboard.ensure(hass, console)
+    board = hass.data[LOVELACE_DATA].dashboards["console-home"]
+
+    async def shown_to() -> set[str]:
+        views = {v["path"]: v for v in (await board.async_load(False))["views"]}
+        assert not [path for path, view in views.items() if path != "add" and "visible" in view]
+        return {one["user"] for one in views["add"]["visible"]}
+
+    before = await shown_to()
+    assert hass_admin_user.id in before and hass_read_only_user.id not in before
+    kim = await hass.auth.async_create_user("Kim", group_ids=["system-users"])
+    await hass.async_block_till_done()
+    assert await shown_to() == before
+    await hass.auth.async_update_user(kim, group_ids=["system-admin"])
+    await hass.async_block_till_done()
+    assert await shown_to() == before | {kim.id}
+    await hass.auth.async_remove_user(kim)
+    await hass.async_block_till_done()
+    assert await shown_to() == before
+
+
 async def test_a_new_device_appears_on_an_untouched_dashboard(hass, console):
     await dashboard.ensure(hass, console)
     hass.states.async_set("light.new", "on", {"friendly_name": "New lamp"})
@@ -231,14 +254,14 @@ async def test_the_home_cards_and_their_fonts_are_served_from_the_box(hass, cons
         assert (await client.get(f"/console_static/fonts/{font}.woff2")).status == 200
 
 
-async def test_home_is_two_tabs_with_the_other_screens_one_tap_behind_the_house(hass, console, hass_client):
+async def test_home_is_three_tabs_with_the_other_screens_one_tap_behind_the_house(hass, console, hass_client):
     config = dashboard.build(hass)
     assert [v["path"] for v in config["views"]] == list(dashboard.OWN_VIEWS)
-    assert [v["title"] for v in config["views"] if not v.get("subview")] == ["Console", "House"]
+    assert [v["title"] for v in config["views"] if not v.get("subview")] == ["Console", "House", "Add"]
     ways = [c["tap_action"]["navigation_path"] for s in config["views"][1]["sections"] for c in s["cards"] if c["type"] == "button"]
-    assert ways == [f"/console-home/{v['path']}" for v in config["views"][2:]]  # every other screen can be reached, and left again
-    assert all(v["back_path"] == "/console-home/house" for v in config["views"][2:])
-    kinds = [[c["type"] for s in v["sections"] for c in s["cards"]] for v in config["views"][2:]]
+    assert ways == [f"/console-home/{v['path']}" for v in config["views"][3:]]  # every other screen can be reached, and left again
+    assert all(v["back_path"] == "/console-home/house" for v in config["views"][3:])
+    kinds = [[c["type"] for s in v["sections"] for c in s["cards"]] for v in config["views"][3:]]
     assert kinds == [
         ["custom:console-ask-card", "custom:console-devices-card"],
         ["custom:console-ask-card", "custom:console-routines-card"],
@@ -246,8 +269,11 @@ async def test_home_is_two_tabs_with_the_other_screens_one_tap_behind_the_house(
     ]
     assert all(v["theme"] == "Console" for v in config["views"])
     assert dashboard.check(hass, config)["ok"]
+    assert config["views"][2]["cards"] == [{"type": "custom:console-add-card"}]
     client = await hass_client()
-    assert 'import "./console-screens.js"' in await (await client.get("/console_static/console.js")).text()
+    cards = await (await client.get("/console_static/console.js")).text()
+    assert 'import "./console-screens.js"' in cards and 'import "./console-add.js"' in cards
+    assert 'register("console-add-card"' in await (await client.get("/console_static/console-add.js")).text()
     screens = await (await client.get("/console_static/console-screens.js")).text()
     for tag in ("ask", "devices", "routines", "notifications"):
         assert f'register("console-{tag}-card"' in screens

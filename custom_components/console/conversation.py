@@ -39,8 +39,7 @@ from .const import (
     LLM_API_SUNRISE,
     MAX_TOOL_ROUNDS,
     MAX_TOOL_ROUNDS_FULL,
-    MODEL_FLASH,
-    MODEL_PRO,
+    MODEL_NAMES,
     MODEL_TIMEOUT_HIGH_S,
     MODEL_TIMEOUT_S,
     PATH_ASSIST,
@@ -344,22 +343,24 @@ class ConsoleAgent(conversation.ConversationEntity):
         unattended = PATH.get() == PATH_SUGGESTIONS
         if unattended:
             route, effort = ROUTE_FULL, EFFORT_FAST
-        model = MODEL_FLASH
+        quick, strong = preferences.models(self.data)
+        model = quick
         if route == ROUTE_FULL and not unattended:  # as hard as this household asked it to think
             model, effort = preferences.thinking(self.data)
-            route = ROUTE_PRO if model == MODEL_PRO else route
+            route = ROUTE_PRO if model == strong else route
+        first, second = MODEL_NAMES[quick], MODEL_NAMES[strong]
         turn = Turn(route=route, text=user_input.text)
         trail.step(
             "Sent to the cloud agent",
-            "DeepSeek V4.1 Flash, thinking off: suggested routines never use thinking or the stronger model."
+            f"{first}, thinking off: suggested routines never use thinking or the stronger model."
             if unattended
-            else "DeepSeek V4.1 Flash, thinking off: this reads as a plain command."
+            else f"{first}, thinking off: this reads as a plain command."
             if effort == EFFORT_FAST
-            else "DeepSeek V4 Pro, thinking hard: this house asked for the most thinking."
-            if model == MODEL_PRO
-            else "DeepSeek V4.1 Flash, thinking hard: this house asked for more thinking."
+            else f"{second}, thinking hard: this house asked for the most thinking."
+            if model == strong
+            else f"{first}, thinking hard: this house asked for more thinking."
             if effort == EFFORT_HIGH
-            else "DeepSeek V4.1 Flash, with a little thinking: this isn't a plain command.",
+            else f"{first}, with a little thinking: this isn't a plain command.",
         )
         keep = len(chat_log.content)
         began = time.time()
@@ -377,11 +378,21 @@ class ConsoleAgent(conversation.ConversationEntity):
                 trail.reset()
                 trail.step(
                     "Handed to the stronger model",
-                    "DeepSeek V4 Pro: the first model asked for help with this one."
+                    f"{second}: the first model asked for help with this one."
                     if isinstance(why, Escalate)
-                    else "DeepSeek V4 Pro: the first model failed, so this one starts the request again.",
+                    else f"{second}: the first model failed, so this one starts the request again.",
                 )
-                await self._run(chat_log, inference, MODEL_PRO, EFFORT_FULL, turn, trail, escalate=False)
+                try:
+                    await self._run(chat_log, inference, strong, EFFORT_FULL, turn, trail, escalate=False)
+                except openrouter.ModelError:
+                    if turn.calls:  # it already did something in the house: starting over could do it twice
+                        raise
+                    # Neither of this house's own models could be reached: the other family's quick one has a go.
+                    spare = preferences.spare(self.data)
+                    del chat_log.content[keep:]
+                    trail.reset()
+                    trail.step("Handed to the spare model", f"{MODEL_NAMES[spare]}: this house's own models didn't answer.")
+                    await self._run(chat_log, inference, spare, EFFORT_FULL, turn, trail, escalate=False)
         except HandedOff as handed:
             del chat_log.content[keep:]
             trail.step("Handed to Claude Code", "This needs something the chat's tools can't do.")
