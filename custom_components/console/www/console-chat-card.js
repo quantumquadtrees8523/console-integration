@@ -346,6 +346,7 @@ class ConsoleChatCard extends HTMLElement {
     this._hass.connection.addEventListener("ready", () => { if (this._loaded) this._resync(true); });
     try { this._welcome = (await this._ws({ type: "console/status" })).onboarding || {}; } catch (e) { this._welcome = {}; }
     this._follow_tasks();
+    this._ws({ type: "console/metrics/seen", screen: "chat_card" }).catch(() => {});  // usage details: that the card was opened, nothing else
     this._loadSuggested();
     if (this._front) this._current = this._lastChat();
     await this._loadFeed();

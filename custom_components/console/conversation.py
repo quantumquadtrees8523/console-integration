@@ -33,7 +33,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.json import json_dumps
 from homeassistant.util import slugify
 
-from . import connect, features, openrouter, preferences, router, timings, toolbox, tools, topics, wording
+from . import connect, features, metrics, openrouter, preferences, router, timings, toolbox, tools, topics, wording
 from .const import (
     AGENT_NAME,
     DOMAIN,
@@ -66,7 +66,7 @@ from .const import (
 )
 from .extras import Extra
 from .plain import guarded
-from .state import PATH, ConsoleData
+from .state import ASKER, PATH, STARTED, ConsoleData
 from .stop import GRACE_S, Stop, Stopped
 from .trail import LabelGate, Trail, tool_step
 
@@ -448,6 +448,8 @@ class ConsoleAgent(conversation.ConversationEntity):
         token = PATH.set(path_of(self.data, user_input))  # every count and spend in this turn goes to its path
         clock = timings.Clock()
         ticking = timings.CLOCK.set(clock)
+        began = STARTED.set(time.monotonic())
+        asker = ASKER.set(user_input.context.user_id if user_input.context else None)
         # Whoever started it with a Stop of its own (a chat, a run) shows it too. The rest is listed here (tasks.py).
         asked = user_input.context.id if user_input.context else None
         task = None
@@ -465,6 +467,8 @@ class ConsoleAgent(conversation.ConversationEntity):
             if task is not None:
                 self.data.stops.pop(asked, None)
                 self.data.tasks.end(task)
+            ASKER.reset(asker)
+            STARTED.reset(began)
             self.data.timings.finish(clock, PATH.get())
             timings.CLOCK.reset(ticking)
             PATH.reset(token)
@@ -901,6 +905,8 @@ class ConsoleAgent(conversation.ConversationEntity):
                     args = json.loads(function.get("arguments") or "{}")
                 except ValueError as error:
                     raise openrouter.ModelError("tool arguments weren't JSON") from error
+                if function.get("name") in (ESCALATE, CANNOT):  # Console's own two: every other tool is counted in guard.py
+                    metrics.tool(self.data, DOMAIN, function["name"], None, None, False)
                 if function.get("name") == ESCALATE:
                     raise Escalate
                 if function.get("name") == CANNOT:
