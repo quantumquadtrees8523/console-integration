@@ -128,3 +128,16 @@ async def test_the_soonest_provider_is_asked_for_within_a_price(hass, aioclient_
     assert sent["provider"] == {"sort": "latency", "max_price": MAX_PRICE[MODEL_FLASH]} and MODEL_PRO in MAX_PRICE
     assert sent["session_id"] and "console-abc" not in sent["session_id"]
     assert done.stats["provider"] == "Quick" and done.stats["cached_tokens"] == 4
+
+
+async def test_a_request_that_turns_out_long_gets_thinking_and_more_always_does(hass, console, model):
+    link(console)
+    for wanted, efforts in ((None, ["none", "none", "none", "low"]), ("more", ["high"] * 4)):
+        if wanted:
+            console.data["preferences"]["thinking"] = wanted
+        model.calls.clear()
+        for n in range(3):
+            model.call_tool("more_tools", {"kind": "routines"}, f"call_{n}")
+        model.say("Two lights are on. [[status]]")
+        await ask(hass, "which lights are on downstairs")
+        assert [c["effort"] for c in model.calls] == efforts

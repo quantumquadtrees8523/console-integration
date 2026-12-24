@@ -141,6 +141,7 @@ class Turn:
     label: str | None = None
     model_calls: int = 0
     groups: set[str] = field(default_factory=set)  # the kinds of tool it has (toolbox.py)
+    eased: bool = False  # thinking was turned off because the request looked simple, not because the household wants less
     system: str = ""  # the whole instructions, before what this request doesn't need is left out
     links: dict[str, str] = field(default_factory=dict)  # what a tool gave to tap (address: words), shown under the reply
 
@@ -352,9 +353,10 @@ class ConsoleAgent(conversation.ConversationEntity):
         used = {_bare(call.tool_name) for content in chat_log.content for call in getattr(content, "tool_calls", None) or []}
         earlier = set().union(*(toolbox.of_tool(name) for name in used))
         groups = earlier | toolbox.for_text(user_input.text)
+        eased = False
         if effort == EFFORT_FULL and not earlier and "notes_and_skills" not in groups and not router.needs_thought(user_input.text):
-            effort = EFFORT_FAST  # "what's on?" needs an answer, not a think; following a skill does
-        turn = Turn(route=route, text=user_input.text, groups=set(toolbox.ALL) if unattended or route == ROUTE_PRO else groups)
+            effort, eased = EFFORT_FAST, True  # "what's on?" needs an answer, not a think; following a skill does
+        turn = Turn(route=route, text=user_input.text, eased=eased, groups=set(toolbox.ALL) if unattended or route == ROUTE_PRO else groups)
         turn.system = chat_log.content[0].content
         clock.note(prepare_ms=timings.since(preparing))
         trail.step(
@@ -557,7 +559,7 @@ class ConsoleAgent(conversation.ConversationEntity):
             offered.append(HANDOFF_TOOL)
             if escalate:
                 offered.append(ESCALATE_TOOL)
-            if n == STILL_GOING and effort == EFFORT_FAST and turn.route == ROUTE_FULL and PATH.get() != PATH_SUGGESTIONS:
+            if n == STILL_GOING and turn.eased and turn.route == ROUTE_FULL:
                 effort = EFFORT_FULL  # more to it than it looked
             chat_log.content[0] = conversation.SystemContent(content=toolbox.instructions(turn.system, turn.groups))
             messages = [m for content in chat_log.content if (m := _to_message(content))]
