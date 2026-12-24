@@ -13,9 +13,12 @@ leaves one route and one label, and nothing that was said, in this month's count
 
 from __future__ import annotations
 
+import asyncio
+from collections import Counter
 from dataclasses import dataclass, field
 import json
 import logging
+import math
 import time
 from typing import Any, Literal
 
@@ -52,6 +55,12 @@ from .const import (
     ROUTE_FULL,
     ROUTE_LOCAL,
     ROUTE_PRO,
+    SAME_AGAIN,
+    TOOL_S,
+    TURN_S,
+    TURN_S_UNATTENDED,
+    TURN_USD,
+    WRAP_UP_S,
 )
 from .extras import Extra
 from .state import PATH, ConsoleData
@@ -73,6 +82,11 @@ End your final reply with one label in double square brackets for the kind of re
 [[control]] (switching or setting a device), [[status]] (a question about the house), [[customization]]
 (dashboards, routines, names, memory), [[setup]] (adding devices, first-time setup),
 [[troubleshooting]] (something is broken) or [[other]]."""
+
+WRAP_UP = (
+    "(From Console, not the person: this has gone on long enough, so there are no tools any more. Answer now, in one to "
+    "three short sentences: what is done, going only by the tool results above, and what isn't. Offer to go on with the rest.)"
+)
 
 DEVICES_HEADER = (
     "\n\nThings you may switch right now (entity id | name | room | state). Use these ids with the act tool "
@@ -126,6 +140,10 @@ class Escalate(Exception):
     """Flash handed the turn up to Pro."""
 
 
+class GaveUp(openrouter.ModelError):
+    """This request ends here: no other model takes it over."""
+
+
 class HandedOff(Exception):
     """The model handed the request to Claude Code: the reply is the handoff itself."""
 
@@ -145,6 +163,8 @@ class Turn:
     groups: set[str] = field(default_factory=set)  # the kinds of tool it has (toolbox.py)
     eased: bool = False  # thinking was turned off because the request looked simple, not because the household wants less
     system: str = ""  # the whole instructions, before what this request doesn't need is left out
+    until: float = math.inf  # on the monotonic clock: when somebody has waited long enough
+    seen: Counter = field(default_factory=Counter)  # each call with its answer, to notice one going in circles
     links: dict[str, str] = field(default_factory=dict)  # what a tool gave to tap (address: words), shown under the reply
 
 
@@ -247,6 +267,15 @@ def ask_first(result: conversation.ToolResultContent) -> str | None:
     """What to ask the person, when connecting something takes an add-on they haven't said yes to."""
     data = result.result.data
     return data["ask"] if _bare(result.tool_name) == "connect" and isinstance(data, dict) and data.get("status") == "ask_first" else None
+
+
+def _enough(turn: Turn) -> str | None:
+    """Why a request should end here, or None."""
+    if time.monotonic() > turn.until:
+        return "too long"
+    if turn.cost_usd >= TURN_USD:
+        return "too expensive"
+    return "going in circles" if turn.seen and max(turn.seen.values()) >= SAME_AGAIN else None
 
 
 def with_links(reply: str, links: dict[str, str]) -> str:
@@ -373,6 +402,7 @@ class ConsoleAgent(conversation.ConversationEntity):
             effort, eased = EFFORT_FAST, True  # "what's on?" needs an answer, not a think; following a skill does
         turn = Turn(route=route, text=user_input.text, eased=eased, groups=set(toolbox.ALL) if unattended or route == ROUTE_PRO else groups)
         turn.system = chat_log.content[0].content
+        turn.until = started + (TURN_S_UNATTENDED if unattended else TURN_S)
         clock.note(prepare_ms=timings.since(preparing))
         trail.step(
             "Sent to the cloud agent",
@@ -395,6 +425,8 @@ class ConsoleAgent(conversation.ConversationEntity):
             try:
                 await self._run(chat_log, inference, model, effort, turn, trail, escalate=stronger and route == ROUTE_FULL)
             except (openrouter.ModelError, Escalate) as why:
+                if isinstance(why, GaveUp):
+                    raise
                 if not stronger:  # the stronger model is switched off under AI features: this is where it ends
                     raise openrouter.ModelError(f"no stronger model to hand to ({why})") from why
                 # Flash failed or handed it up: Pro takes the turn, from where it got to if it already did something.
@@ -409,6 +441,8 @@ class ConsoleAgent(conversation.ConversationEntity):
                 )
                 try:
                     await self._run(chat_log, inference, strong, EFFORT_FULL, turn, trail, escalate=False)
+                except GaveUp:
+                    raise
                 except openrouter.ModelError:
                     # Neither of this house's own models could be reached: the other family's quick one has a go.
                     spare = preferences.spare(self.data)
@@ -434,14 +468,16 @@ class ConsoleAgent(conversation.ConversationEntity):
             return self._say(user_input, chat_log, wording.NOT_LINKED_REPLY, ROUTE_FALLBACK, "other", False)
         except openrouter.ModelError as why:
             _LOGGER.warning("Console: the cloud agent failed (%s)", why)
+            partway = any(getattr(content, "tool_calls", None) for content in chat_log.content[keep:])
             del chat_log.content[keep:]
-            trail.reset()
+            if not partway:  # what it did before it failed stays in view
+                trail.reset()
             trail.step(
                 "The cloud agent failed",
                 "Both models gave up on this request" if stronger else "The model gave up on this request, and the stronger one is switched off",
                 ok=False,
             )
-            return self._say(user_input, chat_log, wording.MODEL_FAILED_REPLY, turn.route, "other", False)
+            return self._say(user_input, chat_log, wording.MODEL_FAILED_PARTWAY if partway else wording.MODEL_FAILED_REPLY, turn.route, "other", False)
         finally:
             self.data.others.mark_own(began, time.time())
 
@@ -597,15 +633,23 @@ class ConsoleAgent(conversation.ConversationEntity):
         if chat_log.llm_api:
             serializer = chat_log.llm_api.custom_serializer
             schemas = {tool.name: _tool_schema(tool, serializer) for tool in chat_log.llm_api.tools}
-        for n in range(MAX_TOOL_ROUNDS if turn.route == ROUTE_FAST else MAX_TOOL_ROUNDS_FULL):
+        rounds = MAX_TOOL_ROUNDS if turn.route == ROUTE_FAST else MAX_TOOL_ROUNDS_FULL
+        for n in range(rounds):
+            enough = _enough(turn) or ("too many steps" if n == rounds - 1 and turn.route != ROUTE_FAST else None)
             offered = [schema for name, schema in schemas.items() if toolbox.offered(_bare(name), turn.groups)]
             offered.append(HANDOFF_TOOL)
             if escalate:
                 offered.append(ESCALATE_TOOL)
+            if enough:
+                offered, turn.until = [], 0.0  # and if this call fails, whoever is asked next only wraps up too
+                _LOGGER.warning("Console: a request was wrapped up early (%s)", enough)
+                trail.step("Stopped there", f"It had gone on long enough ({enough}).")
             if n == STILL_GOING and turn.eased and turn.route == ROUTE_FULL:
                 effort = EFFORT_FULL  # more to it than it looked
             chat_log.content[0] = conversation.SystemContent(content=toolbox.instructions(turn.system, turn.groups))
             messages = [m for content in chat_log.content if (m := _to_message(content))]
+            if enough:
+                messages.append({"role": "user", "content": WRAP_UP})
             gate = LabelGate()
 
             def on_delta(kind: str, piece: str, gate: LabelGate = gate) -> None:
@@ -615,12 +659,16 @@ class ConsoleAgent(conversation.ConversationEntity):
                     trail.text(shown)
 
             asked = time.monotonic()
-            done = await openrouter.complete(
-                session, inference, model, messages, offered, effort,
-                timeout_s=MODEL_TIMEOUT_HIGH_S if effort == EFFORT_HIGH else MODEL_TIMEOUT_S,
-                on_delta=on_delta if trail.live else None,
-                chat=chat_log.conversation_id,
-            )
+            try:
+                async with asyncio.timeout(WRAP_UP_S if enough else max(WRAP_UP_S, turn.until - time.monotonic())):
+                    done = await openrouter.complete(
+                        session, inference, model, messages, offered, effort,
+                        timeout_s=MODEL_TIMEOUT_HIGH_S if effort == EFFORT_HIGH else MODEL_TIMEOUT_S,
+                        on_delta=on_delta if trail.live else None,
+                        chat=chat_log.conversation_id,
+                    )
+            except TimeoutError as error:
+                raise openrouter.ModelError("no answer in time") from error
             clock.model(model=model, effort=effort, ms=timings.since(asked), tools=len(offered), **done.stats)
             turn.model_calls += 1
             turn.cost_usd += done.cost_usd
@@ -641,6 +689,8 @@ class ConsoleAgent(conversation.ConversationEntity):
                 calls.append(llm.ToolInput(id=call["id"], tool_name=function["name"], tool_args=args))
                 turn.calls.append((function["name"], args if isinstance(args, dict) else {}))
             text = done.message.get("content") or None
+            if enough and calls:  # it was given none
+                raise GaveUp("too many tool rounds")
             if not calls:
                 if not text:
                     raise openrouter.ModelError("empty answer")
@@ -654,12 +704,21 @@ class ConsoleAgent(conversation.ConversationEntity):
                 trail.said(router.split_label(text)[0])
             keys = [trail.begin(*tool_step(_bare(call.tool_name), call.tool_args)) for call in calls]
             running = time.monotonic()
-            results = [
-                result
-                async for result in chat_log.async_add_assistant_content(
-                    conversation.AssistantContent(agent_id=self.entity_id, content=None, tool_calls=calls)
-                )
-            ]
+            try:
+                async with asyncio.timeout(max(TOOL_S, turn.until - running)):
+                    results = [
+                        result
+                        async for result in chat_log.async_add_assistant_content(
+                            conversation.AssistantContent(agent_id=self.entity_id, content=None, tool_calls=calls)
+                        )
+                    ]
+            except TimeoutError as error:
+                raise GaveUp("a tool didn't come back") from error
+            turn.seen.update({
+                f"{call.tool_name} {json_dumps(call.tool_args)} {json_dumps(result.result.data)}"
+                for call, result in zip(calls, results, strict=False)
+                if _bare(call.tool_name) != "act" and not _bare(call.tool_name).startswith("Hass")  # "blink the lights five times" isn't a circle
+            })  # fmt: skip
             names = [_bare(call.tool_name) for call in calls]
             clock.tool(names, timings.since(running), any(result.result.error for result in results))
             for call, name in zip(calls, names, strict=True):
