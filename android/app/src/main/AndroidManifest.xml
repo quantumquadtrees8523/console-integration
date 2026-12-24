@@ -9,6 +9,8 @@
     <!-- Its own updates (Updates.kt). The second lets Android 12 and later put them in without asking again. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+    <!-- What the house tells this phone (Push.kt). Asked for once, when the house first opens. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <!-- allowBackup: the house's sign-in is in the web view's storage and must not leave this phone. -->
@@ -48,5 +50,15 @@
         </activity>
 
         <receiver android:name=".InstallReceiver" android:exported="false" />
+
+        <!-- Notifications (Push.kt). Google's push service isn't told of this phone until a house may use it. -->
+        <meta-data android:name="firebase_messaging_installation_id_enabled" android:value="true" />
+        <meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />
+        <service android:name=".PushService" android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+        <receiver android:name=".TapReceiver" android:exported="false" />
     </application>
 </manifest>

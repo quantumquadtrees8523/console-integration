@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Which Firebase app this is, for push notifications (android/README.md). None of it is a secret: it's in every
+     APK. Without the first two the app has no notifications and everything else works. -->
+<resources>
+    <string name="google_app_id" translatable="false"></string>
+    <string name="google_api_key" translatable="false"></string>
+    <string name="gcm_defaultSenderId" translatable="false">665518962343</string>
+    <string name="project_id" translatable="false">console-home-c4c63</string>
+</resources>

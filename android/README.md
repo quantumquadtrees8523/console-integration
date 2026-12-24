@@ -10,7 +10,20 @@ can't do around it, so a new version of Console shows up here without a new app.
   else in the browser, which is the one signed in there.
 - **Another home**: hold the app's icon, **Switch home**. The browser asks which.
 - The microphone is asked for at the first tap on it, and only the house's pages get it.
-- There are no notifications: a web view can't receive them. Home Assistant's own app does.
+- **Notifications** (below): what Console and Home Assistant tell the house's phones reaches this one.
+
+## Notifications
+
+The app registers with the house as Home Assistant's own app does, under a name of its own ("Console on Pixel 8"), so
+nudges, automations and every `notify` action reach it (`House.kt`, `Push.kt`). The house posts each to the site,
+which hands it to Firebase Cloud Messaging: console-relay, `protocol/tunnel.md`, "Notifications for Console's own
+apps". A button on one tells the house; a tap opens its page. Signing out or switching home ends it on the phone. It's
+the way in for an iPhone or iPad app too: only the last step, from Firebase to the phone, differs.
+
+It needs this app to be known to the relay's Firebase project (`console-home-c4c63`): Firebase console, Project
+settings, Add app, Android, package `com.quantumquadtrees.console`. Copy `mobilesdk_app_id` and `current_key` from the
+`google-services.json` it gives into `google_app_id` and `google_api_key` in `res/values/firebase.xml`. Neither is a
+secret. While they're empty the app has no notifications, and everything else works.
 
 ## Build
 

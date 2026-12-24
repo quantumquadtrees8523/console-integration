@@ -1,18 +1,14 @@
 package com.quantumquadtrees.console
 
 import org.json.JSONArray
-import org.json.JSONException
 import org.json.JSONObject
 import java.io.Closeable
 import java.io.IOException
-import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketException
-import java.net.URL
 import java.net.URLDecoder
-import java.net.URLEncoder
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
@@ -22,9 +18,6 @@ import kotlin.concurrent.thread
 
 /** What the window needs to open the house: Home Assistant's sign-in as its pages keep it, and the site's cookie. */
 class SignedIn(val tokens: String, val cookie: String)
-
-/** The site or the house said no. Trying again starts over. */
-class Refused(what: String) : Exception(what)
 
 /**
  * One sign-in, the way Console on the desktop does it (console-relay, protocol/tunnel.md, "One sign-in"): the
@@ -42,10 +35,10 @@ class SignIn(private val site: String) : Closeable {
     /** The page to open in the browser. */
     fun page(): String {
         val asked = JSONObject().put("redirect_uris", JSONArray().put(back))
-        clientId = post("/auth/register", "application/json", asked.toString()).json.text("client_id")
+        clientId = post("/auth/register", Web.JSON, asked.toString()).json.text("client_id")
         thread(isDaemon = true) { listen() }
         val challenge = encoded(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray()))
-        return "$site/auth/authorize?" + form(
+        return "$site/auth/authorize?" + Web.form(
             "response_type" to "code",
             "client_id" to clientId,
             "redirect_uri" to back,
@@ -58,15 +51,15 @@ class SignIn(private val site: String) : Closeable {
     /** Waits for the browser to come back, then finishes. */
     fun finish(minutes: Long = 10): SignedIn {
         val code = codes.poll(minutes, TimeUnit.MINUTES)?.ifEmpty { null } ?: throw Refused("no code")
-        val trade = form(
+        val trade = Web.form(
             "grant_type" to "authorization_code",
             "code" to code,
             "code_verifier" to verifier,
             "client_id" to clientId,
         )
-        val mine = post("/auth/token", "application/x-www-form-urlencoded", trade).json
+        val mine = post("/auth/token", Web.FORM, trade).json
         val opened = post(
-            "/_console/app/open", "application/json",
+            "/_console/app/open", Web.JSON,
             JSONObject().put("refresh_token", mine.text("refresh_token")).toString(),
         )
         val cookie = opened.cookies.firstOrNull { it.startsWith("__house=") } ?: throw Refused("no cookie")
@@ -107,27 +100,7 @@ class SignIn(private val site: String) : Closeable {
         if (ours) codes.offer(code)
     }
 
-    private class Answer(val json: JSONObject, val cookies: List<String>)
-
-    private fun post(path: String, type: String, body: String): Answer {
-        val call = URL(site + path).openConnection() as HttpURLConnection
-        try {
-            call.requestMethod = "POST"
-            call.connectTimeout = 15_000
-            call.readTimeout = 30_000
-            call.instanceFollowRedirects = false
-            call.doOutput = true
-            call.setRequestProperty("Content-Type", type)
-            call.outputStream.use { it.write(body.toByteArray()) }
-            if (call.responseCode !in 200..299) throw Refused("$path ${call.responseCode}")
-            val cookies = call.headerFields.filterKeys { it.equals("Set-Cookie", ignoreCase = true) }.values.flatten()
-            return Answer(JSONObject(call.inputStream.bufferedReader().readText()), cookies)
-        } catch (e: JSONException) {
-            throw Refused("$path answered something else")
-        } finally {
-            call.disconnect()
-        }
-    }
+    private fun post(path: String, type: String, body: String) = Web.post(site + path, body, type)
 
     companion object {
         /** The browser's last page. It goes back to the app by itself where the browser lets it, else by the button. */
@@ -138,11 +111,8 @@ a{padding:16px 28px;border-radius:28px;background:light-dark(#3a2a1f,#f0eae0);co
 <h1>You're in.</h1><a id="on" href="intent://back#Intent;scheme=com.quantumquadtrees.console;package=com.quantumquadtrees.console;end">Back to Console</a>
 <script>history.replaceState(null, "", "/done"); location.href = document.getElementById("on").href;</script></html>"""
 
-        private fun JSONObject.text(name: String) = optString(name).ifEmpty { throw Refused("no $name") }
         private fun encoded(bytes: ByteArray) = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
         private fun secret() = encoded(ByteArray(32).also { SecureRandom().nextBytes(it) })
-        private fun form(vararg fields: Pair<String, String>) =
-            fields.joinToString("&") { (name, value) -> "$name=${URLEncoder.encode(value, "UTF-8")}" }
     }
 }
 

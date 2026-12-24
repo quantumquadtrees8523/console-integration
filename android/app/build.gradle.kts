@@ -17,8 +17,8 @@ android {
         minSdk = 29
         targetSdk = 35
         // One more with every change: a merge to main then publishes it, and phones offer it (Updates.kt).
-        versionCode = (findProperty("code") as String?)?.toInt() ?: 2
-        versionName = "0.2.0"
+        versionCode = (findProperty("code") as String?)?.toInt() ?: 3
+        versionName = "0.3.0"
         buildConfigField("String", "SITE", "\"$site\"")
         buildConfigField("String", "UPDATES", "\"$updates\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -47,6 +47,8 @@ android {
 }
 
 dependencies {
+    implementation("com.google.firebase:firebase-messaging:26.0.3") // the one library: push has no other way in
+    implementation("com.google.firebase:firebase-installations:20.0.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")

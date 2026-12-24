@@ -2,6 +2,7 @@ package com.quantumquadtrees.console
 
 import android.app.Instrumentation.ActivityMonitor
 import android.app.Instrumentation.ActivityResult
+import android.app.NotificationManager
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Bitmap
@@ -47,6 +48,8 @@ class AppTest {
     private lateinit var app: MainActivity
     private lateinit var browser: ActivityMonitor
     @Volatile private var opened: String? = null
+    @Volatile private var registered: String? = null
+    @Volatile private var tapped: String? = null
 
     @Before
     fun start() {
@@ -54,7 +57,10 @@ class AppTest {
         site.start(InetAddress.getByName("localhost"), 8377)
         // Nobody signed in, whichever test ran first.
         CookieManager.getInstance().removeAllCookies(null)
-        run.uiAutomation.grantRuntimePermission(run.targetContext.packageName, "android.permission.RECORD_AUDIO")
+        for (what in listOf("RECORD_AUDIO", "POST_NOTIFICATIONS"))
+            run.uiAutomation.grantRuntimePermission(run.targetContext.packageName, "android.permission.$what")
+        Push.leave(run.targetContext)
+        Push.address = { "fid" } // Google's push service isn't asked: a test build has none of its ids
         browser = object : ActivityMonitor() {
             override fun onStartActivity(intent: Intent): ActivityResult? {
                 if (intent.action != Intent.ACTION_VIEW) return null
@@ -101,6 +107,65 @@ class AppTest {
         page("location.assign('/auth/authorize?client_id=x'), 1")
         until("the sign-in again") { title() == "Welcome home." && shown(R.id.panel) }
     }
+
+    /** From the sign-in to a notification on the phone, its button and its tap. Google's part is played by the test. */
+    @Test
+    fun theHouseNotifiesThisPhone() {
+        until("the app's own sign-in") { title() == "Welcome home." }
+        tap()
+        until("the browser opens") { opened != null }
+        allowInTheBrowser(opened!!)
+        until("the house knows this phone") { registered != null }
+        val about = JSONObject(registered!!)
+        assertTrue(about.getString("device_name").startsWith("Console on "))
+        assertEquals("fid", about.getJSONObject("app_data").getString("push_token"))
+        assertEquals("s1", about.getJSONObject("app_data").getString("console_sign_in"))
+        val shade = run.targetContext.getSystemService(NotificationManager::class.java)
+        until("the webhook, kept") {
+            Push.show(run.targetContext, note("w1") + ("message" to "x") + ("tag" to "probe"))
+            shade.activeNotifications.any { it.tag == "probe" }
+        }
+
+        // Another home's isn't shown; this one's is, with its buttons, and can be taken back.
+        Push.show(run.targetContext, note("another") + ("tag" to "other"))
+        Push.show(run.targetContext, mapOf("house" to House.markOf("w1"), "tag" to "probe", "message" to "clear_notification"))
+        Push.show(run.targetContext, note("w1"))
+        until("only ours") { shade.activeNotifications.map { it.tag } == listOf("t") }
+        val device = UiDevice.getInstance(run)
+        device.openNotification()
+        assertNotNull("its words", device.wait(Until.findObject(By.text("Hall sensor stopped answering")), 10_000))
+        picture("6-notification")
+
+        // A button tells the house, and the notification goes.
+        val made = shade.activeNotifications.single().notification
+        assertEquals(listOf("Try to fix", "Show me how"), made.actions.map { it.title.toString() })
+        made.actions[0].actionIntent.send()
+        until("the house hears it") { tapped != null }
+        val data = JSONObject(tapped!!).getJSONObject("data")
+        assertEquals("mobile_app_notification_action", data.getString("event_type"))
+        assertEquals("CONSOLE_FIX__1", data.getJSONObject("event_data").getString("action"))
+        until("it's gone") { shade.activeNotifications.isEmpty() }
+
+        // A tap opens what it's about, in the house.
+        Push.show(run.targetContext, note("w1"))
+        val again = device.wait(Until.findObject(By.text("Hall sensor stopped answering")), 10_000)
+        assertNotNull("in the shade again", again)
+        again.click()
+        until("its page") { page("location.pathname") == "\"/console-home\"" && app.hasWindowFocus() }
+
+        // Signed out: nothing more from it.
+        page("location.assign('/auth/authorize?client_id=x'), 1")
+        until("the sign-in again") { title() == "Welcome home." }
+        Push.show(run.targetContext, note("w1"))
+        Thread.sleep(500)
+        assertEquals(0, shade.activeNotifications.size)
+    }
+
+    private fun note(webhook: String) = mapOf(
+        "house" to House.markOf(webhook), "tag" to "t", "url" to "/console-home",
+        "title" to "Hall sensor stopped answering", "message" to "It was last heard from an hour ago.",
+        "actions" to """[{"action": "CONSOLE_FIX__1", "title": "Try to fix"}, {"action": "CONSOLE_HOW__1", "title": "Show me how"}]""",
+    )
 
     /** The same with the phone's real browser: Allow is tapped there, and it hands back to the app. */
     @Test
@@ -169,7 +234,7 @@ class AppTest {
         override fun dispatch(request: RecordedRequest): MockResponse {
             val json = MockResponse().addHeader("Content-Type", "application/json")
             return when (request.path!!.substringBefore("?")) {
-                "/" ->
+                "/", "/console-home" ->
                     if ("__house=h" in request.getHeader("Cookie").orEmpty())
                         MockResponse().addHeader("Content-Type", "text/html").setBody(HOUSE)
                     else MockResponse().setResponseCode(303).addHeader("Location", "/sign-in")
@@ -180,7 +245,17 @@ class AppTest {
                         .setBody("""<meta name="viewport" content="width=device-width"><a href="$back" style="font-size:40px">Allow</a>""")
                 }
                 "/auth/register" -> json.setResponseCode(201).setBody("""{"client_id": "${BuildConfig.SITE}/auth/client/x"}""")
-                "/auth/token" -> json.setBody("""{"access_token": "a", "refresh_token": "r", "expires_in": 1800}""")
+                "/auth/token" -> json.setBody("""{"access_token": "$ACCESS", "refresh_token": "r", "expires_in": 1800}""")
+                "/api/services" -> json.setBody("[]")
+                "/api/mobile_app/registrations" -> {
+                    registered = request.body.readUtf8()
+                    json.setResponseCode(201).setBody("""{"webhook_id": "w1"}""")
+                }
+                "/api/webhook/w1" -> {
+                    val said = request.body.readUtf8()
+                    if ("fire_event" in said) tapped = said
+                    MockResponse()
+                }
                 "/_console/app/open" -> json.setBody("""{"ok": true}""")
                     .addHeader("Set-Cookie", "__house=h; HttpOnly; Path=/; SameSite=lax")
                 else -> MockResponse().setResponseCode(404)
@@ -188,6 +263,9 @@ class AppTest {
         }
     }
 }
+
+/** A token of Home Assistant's, as far as the app reads one: {"iss": "s1"}. */
+private const val ACCESS = "h.eyJpc3MiOiAiczEifQ.s"
 
 private const val HOUSE = """<!doctype html><title>House</title><meta name="viewport" content="width=device-width">
 <style>body{margin:0;background:#f8f3e9;font:24px serif;color:#2b1f16}header{background:#d97230;padding:16px}</style>

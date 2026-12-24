@@ -1,8 +1,10 @@
 package com.quantumquadtrees.console
 
+import android.Manifest.permission.POST_NOTIFICATIONS
 import android.Manifest.permission.RECORD_AUDIO
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.NotificationManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -30,6 +32,7 @@ import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.TextView
 import android.widget.Toast
+import org.json.JSONArray
 import java.io.IOException
 import kotlin.concurrent.thread
 
@@ -38,6 +41,7 @@ private const val SWITCH_HOME = "com.quantumquadtrees.console.SWITCH_HOME"
 private const val MICROPHONE = 1
 private const val FILES = 2
 private const val LET_INSTALL = 3
+private const val NOTIFICATIONS = 4
 private const val LOOK_EVERY_MS = 60 * 60 * 1000L
 
 /** The house, in a window of its own: Console's site, with what a browser tab can't do around it. */
@@ -49,6 +53,7 @@ class MainActivity : Activity() {
     private var entering = false // a new sign-in: what came before isn't there to go back to
     private var looked = 0L // when it last looked for a new version of itself
     private var updating = false
+    private var joined = false // the house knows this phone, or has been asked to
     private var microphone: PermissionRequest? = null
     private var files: ValueCallback<Array<Uri>>? = null
 
@@ -127,7 +132,33 @@ class MainActivity : Activity() {
 
     private fun open() {
         lost = false
-        web.loadUrl("$SITE/")
+        web.loadUrl(intent.getStringExtra(TO)?.let(::inTheHouse) ?: "$SITE/")
+        intent.removeExtra(TO)
+    }
+
+    /** A notification was tapped while the app was there. */
+    override fun onNewIntent(new: Intent) {
+        super.onNewIntent(new)
+        intent = new
+        if (new.hasExtra(TO) && signIn == null) open()
+    }
+
+    /** Where a notification leads, when that's a page of the house. */
+    private fun inTheHouse(to: String): String? =
+        (if (to.startsWith("/")) SITE + to else to).takeIf { placeOf(it, SITE) == Place.HOUSE }
+
+    /** The house may notify this phone, once its person lets it. Android asks them; no is remembered there. */
+    private fun join() {
+        if (joined) return
+        joined = true
+        if (!getSystemService(NotificationManager::class.java).areNotificationsEnabled()) {
+            if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(POST_NOTIFICATIONS), NOTIFICATIONS)
+            return
+        }
+        web.evaluateJavascript("localStorage.getItem('hassTokens')") { kept ->
+            val tokens = JSONArray("[$kept]").optString(0)
+            if (tokens.startsWith("{")) thread { Push.join(applicationContext, tokens) } else joined = false
+        }
     }
 
     private fun signIn() {
@@ -158,6 +189,7 @@ class MainActivity : Activity() {
 
     private fun enter(signedIn: SignedIn) {
         entering = true
+        joined = false
         CookieManager.getInstance().run {
             setCookie(SITE, signedIn.cookie)
             flush()
@@ -229,7 +261,11 @@ class MainActivity : Activity() {
             val address = request.url.toString()
             when (placeOf(address, SITE)) {
                 Place.HOUSE -> return false
-                Place.SIGN_IN -> show(R.string.welcome, R.string.welcome_why, R.string.sign_in, ::signIn)
+                Place.SIGN_IN -> {
+                    joined = false
+                    Push.leave(applicationContext)
+                    show(R.string.welcome, R.string.welcome_why, R.string.sign_in, ::signIn)
+                }
                 Place.BROWSER -> browse(address)
                 Place.NOWHERE -> Unit
             }
@@ -241,10 +277,12 @@ class MainActivity : Activity() {
         }
 
         override fun onPageFinished(view: WebView, url: String) {
-            if (entering && placeOf(url, SITE) == Place.HOUSE) {
+            if (lost || signIn != null || placeOf(url, SITE) != Place.HOUSE) return
+            if (entering) {
                 entering = false
                 view.clearHistory()
             }
+            join()
         }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
@@ -294,8 +332,12 @@ class MainActivity : Activity() {
     }
 
     override fun onRequestPermissionsResult(code: Int, names: Array<out String>, results: IntArray) {
-        if (code != MICROPHONE) return
         val yes = results.firstOrNull() == PERMISSION_GRANTED
+        if (code == NOTIFICATIONS && yes) {
+            joined = false
+            join()
+        }
+        if (code != MICROPHONE) return
         microphone?.run { if (yes) grant(arrayOf(RESOURCE_AUDIO_CAPTURE)) else deny() }
         microphone = null
     }
@@ -309,6 +351,7 @@ class MainActivity : Activity() {
     }
 
     companion object {
+        const val TO = "to"
         const val ON_TOP = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
     }
 }

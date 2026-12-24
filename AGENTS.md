@@ -171,4 +171,10 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
 - The pages' files are served from `/console_static/<what's in the folder>/` (`_served_from` in `__init__.py`): a new version has new addresses, so a phone never mixes a file it kept with a new one, and may keep every file for good. Between those files, import with a plain `./name.js`: no `?v=`.
 - **The Android app** (`android/`, its README) is a window on Console's site and nothing more: a feature goes in the pages, never
   in the app, unless a web page can't do it. It's an extra: nothing in the house may ask anyone to install it.
+- **Every app of ours gets push notifications** (owner, 2026-12-24: "we need push notifications on electron and android and
+  in the future the ios and ipados apps"). Each registers with the house as a phone app does, so `nudges.py` and automations
+  reach it with nothing of their own: phones through the relay and Firebase, the desktop's window over Home Assistant's own
+  connection (`www/console-desktop.js`), so only while it runs. An app says which sign-in it registered with
+  (`app_data.console_sign_in`): `devices.py` ends exactly that one. Home Assistant tells them apart by name, so a new app takes
+  a free name, and can't load one with no `os_version`.
 - Release: bump `version` in `manifest.json` and `VERSION` in `const.py`, merge. The `release` workflow publishes `vX.Y.Z` by itself when main's version has no release yet (a pushed tag or Run workflow does the same).
