@@ -16,7 +16,9 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.storage import Store
 
 from . import metrics
+from .overlap import Overlaps
 from .stop import Stop
+from .tasks import Tasks
 from .timings import CLOCK
 from .const import (
     CATEGORIES,
@@ -105,16 +107,24 @@ class ConsoleData:
         self.data: dict[str, Any] = _fresh()
         self.now = now or (lambda: datetime.now(UTC))
         self._listeners: list[Callable[[], None]] = []
-        # While a chat turn runs: where to send that conversation's trail, the turn itself (for a card
-        # that opens the chat meanwhile), and the thread's earlier messages for a model starting fresh.
-        # Held in memory for the length of the turn only.
+        # While a chat turn runs: where to send its trail, the turn itself (for a card that opens the chat
+        # meanwhile), and the thread's earlier messages for a model starting fresh. By the turn's context id,
+        # because a chat can have several at once. Held in memory for the length of the turn only.
         self.streams: dict[str, Callable[[dict[str, Any]], None]] = {}
-        self.live: dict[str, Any] = {}  # thread id -> trail.LiveTurn
+        self.live: dict[str, list[Any]] = {}  # thread id -> its trail.LiveTurns, in the order they were asked
+        self.overlaps = Overlaps()
+        self.tasks = Tasks(self)  # what agents are doing outside a chat
         self.sounds: OrderedDict[tuple[str, str], bytes] = OrderedDict()  # the latest short replies, as sound (voice.py)
-        self.stops: dict[str, Stop] = {}  # conversation id -> its Stop, while a request that has one is running
+        self.stops: dict[str, Stop] = {}  # context id -> its Stop, while a request that has one is running
         self.earlier: dict[str, list[dict[str, Any]]] = {}
         # Requests whose path the caller knows (the chat card, the suggestions run), by context id, for one turn.
         self.via: dict[str, str] = {}
+
+    def ended(self, thread_id: str, live: Any) -> None:
+        """One of a chat's running turns is over."""
+        self.live[thread_id] = [other for other in self.live.get(thread_id, []) if other is not live]
+        if not self.live[thread_id]:
+            del self.live[thread_id]
 
     async def async_load(self) -> None:
         stored = await self._store.async_load()

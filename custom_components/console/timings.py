@@ -20,7 +20,8 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.storage import Store
 
 KEEP = 1000
-CALL_MORE = ("quiet_ms", "way_ms")  # the silence before it knew they had finished, and the recording's way to the box and back
+# The silence before it knew they had finished, the recording's way to the box and back, and their last word to the sound that says how it went.
+CALL_MORE = ("quiet_ms", "way_ms", "sound_ms")
 CALL_STEPS = ("hear_ms", "reply_ms", "say_ms", "total_ms")  # what the card measures on a voice call (www/console-call.js)
 
 

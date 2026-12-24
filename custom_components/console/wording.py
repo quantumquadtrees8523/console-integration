@@ -780,6 +780,22 @@ TAP_STEP = ("Ran at home", "A tap on a suggestion: no AI, no internet.")
 CALL_OVER_LIMIT = "A call can't start: this month's allowance is used up. Plain commands typed in the chat still work."
 CALL_NOT_LINKED = "A call can't start: this house has no link to Console's cloud agent right now."
 CALL_FAILED = "I couldn't hear or speak just then. Try again in a moment."
+# What is running outside a chat, by name only (tasks.py).
+TASKS = {
+    "suggestions": "Looking for routines to suggest",
+    "style": "Learning how people like their replies",
+    "fix": "Looking into a problem",
+    "voice": "Answering a speaker",
+    "assist": "Answering in Assist",
+    "automations": "Answering an automation",
+}
+TASK = "Working on something"
+
+
+def task_setup(name: str) -> str:
+    return f"Setting up {name}"
+
+
 CHAT_BUSY = "Console is still answering in this chat. Wait for it to finish, or start a new chat."
 
 

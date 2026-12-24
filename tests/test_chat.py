@@ -321,6 +321,7 @@ async def test_a_card_that_opens_a_chat_mid_turn_watches_the_turn_and_the_reply_
     await late.send_json({"id": 2, "type": "console/chat/watch", "thread_id": thread})
     assert (await late.receive_json())["result"] == {"working": True}
     caught_up = [(await late.receive_json())["event"] for _ in range(4)]
+    assert caught_up[0].pop("turn")  # to stop this one alone
     assert caught_up[0] == {"kind": "thread", "thread_id": thread}
     assert [e.get("title") or e["kind"] for e in caught_up[1:]] == ["Tried at home first", "Sent to the cloud agent", "thinking"]
 
@@ -422,7 +423,7 @@ async def test_a_streamed_answer_is_put_back_together():
     ])
     done = await openrouter.complete(session, {"key": "k", "base_url": "https://example.test/api/v1"}, "m", [], [], "low", on_delta=lambda kind, piece: heard.append((kind, piece)))
     assert session.sent["stream"] is True
-    assert heard == [("thinking", "Kitchen. "), ("thinking", "Play it."), ("text", "Playing "), ("text", "now.")]
+    assert heard == [("thinking", "Kitchen. "), ("thinking", "Play it."), ("text", "Playing "), ("text", "now."), ("tool", "console__music")]
     assert done.message["content"] == "Playing now." and done.thinking == "Kitchen. Play it." and done.cost_usd == 0.0007
     assert done.message["tool_calls"] == [{"id": "call_9", "type": "function", "function": {"name": "console__music", "arguments": '{"op":"play"}'}}]
 

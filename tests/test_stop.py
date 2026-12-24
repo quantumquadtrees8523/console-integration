@@ -68,9 +68,10 @@ class Thinking:
         if self.model.script:
             return await self.real(*args, **kwargs)
         self.model.calls.append({"model": args[2], "messages": args[3], "tools": args[4]})
-        kwargs["on_delta"]("id", self.generation)
-        if self.words:
-            kwargs["on_delta"]("text", self.words)
+        if on_delta := kwargs.get("on_delta"):  # nobody watches a speaker's request or a run
+            on_delta("id", self.generation)
+            if self.words:
+                on_delta("text", self.words)
         self.entered.set()
         try:
             await asyncio.Event().wait()
@@ -334,6 +335,6 @@ async def test_every_way_of_chatting_has_a_stop(hass, console, hass_client):
     call = await (await client.get("/console_static/console-call.js")).text()
     assert 'class="halt" type="button" aria-label="Stop"' in script and "console/chat/cancel" in script
     assert "this._running && halts(text)" in script and "halt: () => this._halt()" in script
-    assert 'class="halt"' in call and "halts(await words(" in call  # a button, and the word
+    assert 'class="halt"' in call and "busy && halts(heard)" in call  # a button, and the word
 
 

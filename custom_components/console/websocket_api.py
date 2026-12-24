@@ -13,7 +13,7 @@ import probatio as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 
-from . import backups, dashboard, features, knows, metrics, preferences, suggestions, voice, wipe, wording
+from . import backups, dashboard, features, knows, metrics, overlap, preferences, suggestions, voice, wipe, wording
 from .const import DOMAIN, PATH_CHAT, ROUTE_LOCAL
 from .history import new_id
 from .status import status
@@ -46,6 +46,8 @@ def async_setup(hass: HomeAssistant) -> None:
         ws_chat,
         ws_chat_watch,
         ws_chat_cancel,
+        ws_tasks,
+        ws_tasks_stop,
         ws_chat_threads,
         ws_chat_history,
         ws_chat_thread_delete,
@@ -249,6 +251,7 @@ def _thread_for(data, user_id: str, asked: str | None) -> str:
         vol.Required("type"): "console/chat",
         vol.Required("text"): str,
         vol.Optional("thread_id"): vol.Any(str, None),
+        vol.Optional("overlap", default=False): bool,  # go beside what this chat is still being answered (overlap.py)
         vol.Optional("spoken", default=False): bool,  # on a voice call: the reply is read aloud (voice.py)
         vol.Optional("conversation_id"): vol.Any(str, None),  # what the card before threads sent
         vol.Optional("earlier", default=0): vol.All(vol.Coerce(int), vol.Range(min=0, max=40)),  # the same; not used
@@ -273,24 +276,27 @@ async def ws_chat(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
     def send(event: dict[str, Any]) -> None:
         connection.send_message(websocket_api.event_message(msg["id"], event))
 
-    if thread_id in data.live:
+    beside = data.live.get(thread_id) or []
+    if beside and (not msg["overlap"] or len(beside) >= overlap.MOST):
         connection.send_error(msg["id"], "busy", wording.CHAT_BUSY)
         return
-    live = data.live[thread_id] = LiveTurn(user_id)
+    live = LiveTurn(user_id)
+    data.live.setdefault(thread_id, []).append(live)
     live.attach(send)
     connection.subscriptions[msg["id"]] = lambda: live.detach(send)
     connection.send_result(msg["id"], {"thread_id": thread_id, "conversation_id": thread_id})
-    live.emit({"kind": "thread", "thread_id": thread_id})  # first, so a card knows which chat this is before anything else
+    live.emit({"kind": "thread", "thread_id": thread_id, "turn": live.id})  # first, so a card knows which chat this is before anything else
     if not text:
-        data.live.pop(thread_id, None)
+        data.ended(thread_id, live)
         send({"kind": "done", "reply": "", "thread_id": thread_id, "conversation_id": thread_id, "error": True})
         return
-    data.earlier[thread_id] = data.history.context(user_id, thread_id, EARLIER)
-    data.streams[thread_id], data.stops[thread_id] = live.emit, live.stop
+    context = connection.context(msg)
+    data.earlier[context.id] = data.history.context(user_id, thread_id, EARLIER)
+    data.streams[context.id], data.stops[context.id] = live.emit, live.stop
     data.history.add(user_id, "you", text, thread_id)
+    asked = data.history.newest_at(user_id, thread_id)
     started = time.monotonic()
     try:
-        context = connection.context(msg)
         data.via[context.id] = PATH_CHAT
         result = await live.stop.race(conversation.async_converse(
             hass, text, thread_id, context, hass.config.language, agent_id="conversation.console",
@@ -305,43 +311,67 @@ async def ws_chat(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
         speech, failed = wording.MODEL_FAILED_REPLY, True
         _LOGGER.warning("Console: a chat turn failed (%s)", type(error).__name__)
     finally:
-        data.streams.pop(thread_id, None)
-        data.stops.pop(thread_id, None)
-        data.earlier.pop(thread_id, None)
-        data.live.pop(thread_id, None)
-        if "context" in locals():
-            data.via.pop(context.id, None)
+        for held in (data.streams, data.stops, data.earlier, data.via):
+            held.pop(context.id, None)
+        data.ended(thread_id, live)
     if not speech:
         speech, failed = wording.MODEL_FAILED_REPLY, True
     ms = round((time.monotonic() - started) * 1000)
     kept = live.kept
     data.history.add(
-        user_id, "console", speech, thread_id,
+        user_id, "console", speech, thread_id, after=asked,
         failed=failed, steps=kept.steps, meta={k: kept.meta.get(k) for k in ("route", "cost_usd", "choices") if k in kept.meta} | {"ms": ms},
     )  # fmt: skip
     live.emit({"kind": "done", "reply": speech, "thread_id": thread_id, "conversation_id": thread_id, "error": failed, "ms": ms, "stopped": live.stop.worked})
 
 
-@websocket_api.websocket_command({vol.Required("type"): "console/chat/cancel", vol.Required("thread_id"): str})
+@websocket_api.websocket_command({vol.Required("type"): "console/chat/cancel", vol.Required("thread_id"): str, vol.Optional("turn"): vol.Any(str, None)})
 @callback
 def ws_chat_cancel(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
-    """Stop, for the turn running in one of this person's chats (or anyone's, for an administrator). The answer says
+    """Stop, for the turn named, or every turn running in one of this person's chats (or anyone's, for an administrator). The answer says
     whether there was one; the turn's own `done` says what had already happened. Closing the card is never a Stop."""
-    live = hass.data[DOMAIN].live.get(msg["thread_id"])
-    mine = live is not None and (live.user_id == connection.user.id or connection.user.is_admin)
-    if mine:
+    mine = [live for live in hass.data[DOMAIN].live.get(msg["thread_id"], []) if (live.user_id == connection.user.id or connection.user.is_admin) and msg.get("turn") in (None, live.id)]
+    for live in mine:
         live.stop.press()
         live.emit({"kind": "stopping"})
-    connection.send_result(msg["id"], {"stopping": mine})
+    connection.send_result(msg["id"], {"stopping": bool(mine)})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "console/tasks"})
+@callback
+def ws_tasks(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Follow what agents are doing outside a chat (tasks.py): all of it now, and again at each change."""
+    tasks = hass.data[DOMAIN].tasks
+    last: list[Any] = [None]
+
+    @callback
+    def send() -> None:
+        rows = tasks.view(connection.user.id, connection.user.is_admin)
+        key = [(row["id"], row["stopping"]) for row in rows]
+        if key != last[0]:
+            last[0] = key
+            connection.send_message(websocket_api.event_message(msg["id"], {"tasks": rows}))
+
+    connection.subscriptions[msg["id"]] = tasks.listen(send)
+    connection.send_result(msg["id"])
+    send()
+
+
+@websocket_api.websocket_command({vol.Required("type"): "console/tasks/stop", vol.Exclusive("task_id", "which"): str, vol.Exclusive("kind", "which"): str})
+@callback
+def ws_tasks_stop(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Stop one of them, or all of one kind. People stop their own; an administrator, any."""
+    done = hass.data[DOMAIN].tasks.stop(connection.user.id, connection.user.is_admin, msg.get("task_id"), msg.get("kind"))
+    connection.send_result(msg["id"], {"stopping": done})
 
 
 @websocket_api.websocket_command({vol.Required("type"): "console/chat/watch", vol.Required("thread_id"): str})
 @callback
 def ws_chat_watch(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
-    """Watch the turn running in one of this person's chats: everything it has done so far, then the
+    """Watch the turn running in one of this person's chats (the newest, when there are several): everything it has done so far, then the
     rest, ending with `done`. The answer says whether a turn is running at all; when none is, one `gone`
     event follows, so a card that was waiting reads the thread again instead."""
-    live = hass.data[DOMAIN].live.get(msg["thread_id"])
+    live = hass.data[DOMAIN].live.get(msg["thread_id"], [None])[-1]
 
     def send(event: dict[str, Any]) -> None:
         connection.send_message(websocket_api.event_message(msg["id"], event))
@@ -383,7 +413,7 @@ def ws_chat_history(hass: HomeAssistant, connection: websocket_api.ActiveConnect
     data = hass.data[DOMAIN]
     page = data.history.page(connection.user.id, msg.get("thread_id"), msg.get("before"), msg["limit"])
     live = data.live.get(page["thread_id"])
-    connection.send_result(msg["id"], page | {"working": bool(live and live.user_id == connection.user.id)})
+    connection.send_result(msg["id"], page | {"working": bool(live and live[-1].user_id == connection.user.id)})
 
 
 @websocket_api.websocket_command(
@@ -402,7 +432,7 @@ def ws_chat_feed(hass: HomeAssistant, connection: websocket_api.ActiveConnection
     feed = data.history.feed(connection.user.id, msg.get("before"), msg["limit"])
     for chat in feed["chats"]:
         live = data.live.get(chat["id"])
-        chat["working"] = bool(live and live.user_id == connection.user.id)
+        chat["working"] = bool(live and live[-1].user_id == connection.user.id)
     connection.send_result(msg["id"], feed)
 
 
@@ -410,6 +440,7 @@ def ws_chat_feed(hass: HomeAssistant, connection: websocket_api.ActiveConnection
 @callback
 def ws_chat_thread_delete(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """Delete one of this person's chats from the box."""
+    hass.data[DOMAIN].overlaps.forget(msg["thread_id"])
     connection.send_result(msg["id"], {"deleted": hass.data[DOMAIN].history.delete(connection.user.id, msg["thread_id"])})
 
 
@@ -417,6 +448,7 @@ def ws_chat_thread_delete(hass: HomeAssistant, connection: websocket_api.ActiveC
 @callback
 def ws_chat_clear(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """Delete all of this person's chats from the box."""
+    hass.data[DOMAIN].overlaps.forget()
     connection.send_result(msg["id"], {"deleted": hass.data[DOMAIN].history.clear(connection.user.id)})
 
 

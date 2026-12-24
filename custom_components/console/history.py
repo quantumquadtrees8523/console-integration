@@ -96,9 +96,15 @@ class ChatHistory:
                   "opening": t["messages"][:OPENING], "replies": max(0, len(t["messages"]) - OPENING)} for t in mine[start:end]]
         return {"chats": chats, "from": start, "more": start > 0, "total": len(mine)}
 
-    def add(self, user_id: str, who: str, text: str, thread_id: str | None = None, **extra: Any) -> str | None:
+    def newest_at(self, user_id: str, thread_id: str) -> str | None:
+        """When a thread's newest message was written, which is also what `add` finds it by."""
+        thread = self._thread(user_id, thread_id)
+        return thread["messages"][-1].get("at") if thread and thread["messages"] else None
+
+    def add(self, user_id: str, who: str, text: str, thread_id: str | None = None, after: str | None = None, **extra: Any) -> str | None:
         """Add one message to a thread (a new thread when it names none, or one that isn't there).
-        Returns the thread's id."""
+        `after`: right under the message written then, so a reply sits under its question even when something
+        else was asked meanwhile. Returns the thread's id."""
         if not user_id or not text:
             return thread_id
         now = datetime.now(UTC).isoformat()
@@ -112,7 +118,9 @@ class ChatHistory:
                 del mine[:-THREADS]
         if not thread["title"] and who == "you":
             thread["title"] = _title(text)
-        thread["messages"].append({"at": now, "who": who, "text": text[:TEXT_MAX]} | {k: v for k, v in extra.items() if v})
+        message = {"at": now, "who": who, "text": text[:TEXT_MAX]} | {k: v for k, v in extra.items() if v}
+        under = next((n for n, m in enumerate(thread["messages"], 1) if after and m.get("at") == after), len(thread["messages"]))
+        thread["messages"].insert(under, message)
         del thread["messages"][:-KEEP]
         thread["at"] = now
         self._save()

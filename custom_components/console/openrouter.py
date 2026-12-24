@@ -180,7 +180,9 @@ async def _stream(
                             call = calls.setdefault(int(part.get("index") or 0), {"id": "", "name": "", "arguments": ""})
                             call["id"] = part.get("id") or call["id"]
                             function = part.get("function") or {}
-                            call["name"] += function.get("name") or ""
+                            if function.get("name"):
+                                call["name"] += function["name"]
+                                on_delta("tool", call["name"])  # known before what it's called with is written
                             call["arguments"] += function.get("arguments") or ""
     except (aiohttp.ClientError, TimeoutError) as error:
         raise ModelError(type(error).__name__) from error

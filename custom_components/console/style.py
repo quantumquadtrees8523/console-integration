@@ -22,6 +22,7 @@ from homeassistant.core import Context, HomeAssistant, callback
 from homeassistant.helpers.event import async_track_time_change
 
 from .const import PATH_STYLE
+from .stop import Stop
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -97,23 +98,30 @@ class Style:
         from homeassistant.components import conversation  # noqa: PLC0415
 
         self.running = True
-        done = 0
+        done, stop = 0, Stop()
+        task = self.data.tasks.begin(PATH_STYLE, None, stop)
         try:
             for user_id in who:
+                if stop.pressed:
+                    break
                 context = Context(user_id=user_id)
-                self.data.via[context.id] = PATH_STYLE
+                self.data.via[context.id], self.data.stops[context.id] = PATH_STYLE, stop
                 try:
                     await conversation.async_converse(
                         self.hass, RUN_PROMPT, None, context, self.hass.config.language, agent_id="conversation.console"
                     )
-                    done += 1
+                    done += not stop.worked
                 except Exception:  # noqa: BLE001 (one person's run mustn't stop the next person's)
                     _LOGGER.exception("Console: a reply-style run failed")
                 finally:
                     self.data.via.pop(context.id, None)
+                    self.data.stops.pop(context.id, None)
+            if stop.pressed and done < len(who):
+                return self._ran(False, "stopped", people=done)
             return self._ran(True, None, people=done)
         finally:
             self.running = False
+            self.data.tasks.end(task)
 
     def _ran(self, ran: bool, why: str | None, people: int = 0) -> dict[str, Any]:
         self.state["last_run"] = {"at": self.data.now().isoformat(), "ran": ran, "why": why, "people": people}
