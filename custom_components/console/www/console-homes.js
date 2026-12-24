@@ -78,6 +78,7 @@ class ConsoleHomes extends HTMLElement {
       .now { display: flex; align-items: center; gap: 6px; max-width: 100%; min-height: 44px; padding: 0 10px; border: 0; border-radius: 12px; background: none; font-weight: 500; }
       .now:hover, .now[aria-expanded="true"] { background: var(--h-secondary); }
       .now span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      @media (max-width: 480px) { :host([small]) .now span { display: none; } }
       ha-icon { --mdc-icon-size: 18px; display: inline-flex; flex: none; color: var(--h-muted-fg); }
       .now ha-icon:first-child { color: var(--h-ember); }
       .list { position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; width: max-content; min-width: 240px; max-width: min(320px, calc(100vw - 32px)); padding: 6px; border: 1px solid var(--h-border); border-radius: var(--h-radius); background: var(--h-card); box-shadow: var(--h-lift); }

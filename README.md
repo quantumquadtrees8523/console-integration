@@ -54,6 +54,37 @@ a minute of silence. The microphone is on only during a call, and it needs an ht
 Each thing you say goes to the model provider to be turned into words, and each reply to be turned into sound,
 on the house's own key and allowance. The house keeps no recording. The AI and cloud access switches stop calls too.
 
+### Only listening to you
+
+Teach Console your voice and it listens only to you when you talk to it on your account: **Console settings →
+General → Your voice**, **Only listen to me** on a call, or ask for it in the chat. You read four short lines, about
+half a minute. Anyone in the house can do it for their own account; nobody can do it for somebody else.
+
+- Every recording from your account is then checked on the box before anything else happens to it. Somebody else's
+  voice, or the television, is dropped there and never goes to the model provider. When two people took turns, your
+  part goes on and most of theirs doesn't.
+- Someone talking over a reply makes it quieter for a moment and it carries on. When it's you, it stops.
+- Left alone twice in a row, a call offers **Hear everyone on this call**, which lasts until you hang up.
+- What's kept is 512 numbers that describe the voice, in a file of its own on the box (`.storage/console_voices`),
+  never the sound. They aren't shown or sent to anyone. A Home Assistant backup has them, like the rest of
+  `.storage`. **Forget my voice** deletes them, and so do removing the account and erasing Console's data.
+
+It's a filter, not a lock. Measured on recordings of about 100 people across a room, with television and other talk
+going on, it knew the right person 98 times in 100 from two seconds of speech and 82 from one, and took somebody else
+for them 1 to 3 times in 100. A good recording of you would pass. So your sign-in still decides what you can do, and
+anything that asks for a yes still asks. A speaker that nobody is signed in to can't tell who is talking.
+
+The network that tells voices apart is [WeSpeaker](https://github.com/wenet-e2e/wespeaker)'s CAM++, learned from
+[VoxCeleb](https://www.robots.ox.ac.uk/~vgg/data/voxceleb/), under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Its weights were made smaller here (8 bits), and it runs on
+the box in [numpy](https://numpy.org), which Home Assistant's own image has.
+
+## What only an administrator may do
+
+An administrator says it in the chat ("only I change the heating") and Sunrise keeps it as a house rule: everyone
+else's agent refuses, in the administrator's words. Console holds the same rules on its own quicker ways of doing
+things (`kept.py`): commands understood at home, sentences it learned, music, and suggestions to tap.
+
 ## One feed of chats, each its own thread
 
 The card is one history, drawn like a comment thread on a social feed (owner, 2026-11-28: "like a

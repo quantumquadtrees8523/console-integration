@@ -152,7 +152,7 @@ const STYLE = `
   ha-card[data-view] .bar { display: flex; min-height: 44px; padding: 4px 12px 0; }
   .bar span { flex: 1; } .bar button { flex: none; } .bar console-homes { z-index: 5; }
   .bar button { border: 0; background: none; font: inherit; font-size: 14px; font-weight: 500; min-height: 44px; padding: 0 10px; color: var(--secondary-text-color); cursor: pointer; border-radius: 12px; }
-  .bar .pick { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .bar .pick::after { content: " \\25BE"; font-size: 11px; }
+  .bar .pick { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .bar .pick::after { content: " \\25BE"; font-size: 11px; }
   .picker { position: absolute; z-index: 5; top: 50px; left: 50%; transform: translateX(-50%); padding: 8px; border: 1px solid var(--divider-color); border-radius: 18px;
             background: var(--card-background-color, #fff); box-shadow: 0 8px 28px rgba(0, 0, 0, .18); max-height: calc(100% - 70px); overflow-y: auto; }
   ha-card[data-view] > .picker { width: min(340px, calc(100% - 24px)); margin: 0; }
@@ -438,6 +438,7 @@ class ConsoleChatCard extends HTMLElement {
     card.dataset.view = view;
     for (const node of this._log.querySelectorAll(".post")) node.classList.toggle("now", Boolean(post) && node === post.node);
     card.querySelector(".bar .fresh").hidden = view === "start";
+    card.querySelector("console-homes").toggleAttribute("small", view !== "start");   // four things share a phone's width then
     card.querySelector(".bar .all").hidden = view === "feed" || !this._any;
     this._keep();
   }
