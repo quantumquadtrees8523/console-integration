@@ -60,6 +60,27 @@ const out = { events };
 { const { call, log, open, say } = pretend(["Tell me a story", "And the weather"]);   // speaking over a reply ends that one only
   call.long = true; await say(); open[0].resolve("Once upon a time."); await wait(30); await say(); call.long = false;
   open[1].resolve("Sunny."); await wait(30); out.over = log; }
+
+{ const { call, log, open, say } = pretend(["Why is it cold"]);   // an answer that takes a while: a few words first, then the answer
+  await say(); open[0].first("Let me check."); await wait(30); log.push(call.state); open[0].resolve("A window is open."); await wait(30);
+  out.first = log; out.waited = Object.keys(call.timing).sort(); }
+
+{ const { log, open, say } = pretend(["Why is it cold", "And upstairs"]);   // not once it's known how it went, and not when the answer is here
+  await say(); open[0].outcome("asks"); open[0].first("Let me check."); await wait(5); open[0].resolve("Which room?"); await wait(30);
+  await say(); open[1].first("Let me check."); open[1].resolve("Warm."); await wait(30); out.late = log; }
+
+{ const { call, log, open, say } = pretend(["Why is it cold"]);   // how it went is known while they're being said: they end first, then its sound
+  call.long = true; await say(); open[0].first("Let me check."); await wait(5); open[0].outcome("failed"); open[0].resolve("I couldn't tell."); await wait(5);
+  log.push("|"); call.long = false; call.finish(); await wait(30); out.ends = log; }
+
+{ const { call, log, open, say } = pretend(["Why is it cold", "And upstairs"]);   // talking over them ends them and not the request
+  call.long = true; await say(); open[0].first("Let me check."); await wait(5); await say(); call.long = false;
+  open[1].resolve("Warm."); open[0].resolve("A window is open."); await wait(30); out.through = log; }
+
+{ const { call, log, open, say } = pretend(["Why is it cold", "And upstairs"]);   // never over another reply, and nothing waits for a sound that isn't here
+  const load = call._load; let come; await say(); open[0].resolve("A window is open."); await wait(30); await say();
+  call._load = (text) => text === "Let me check." ? new Promise((r) => { come = () => r({ say: text }); }) : load(text);
+  open[1].first("Let me check."); await wait(5); open[1].resolve("Warm."); await wait(30); come(); await wait(10); out.unheard = log; out.end = call.state; }
 console.log(JSON.stringify(out));
 process.exit(0);
 """
@@ -99,6 +120,17 @@ def test_stop_is_for_everything_and_isnt_asked(out) -> None:
 
 def test_speaking_over_a_reply_ends_it(out) -> None:
     assert out["over"] == ["heard", "ask Tell me a story", "say Once upon a time.", "timing", "hush", "heard", "ask And the weather", "say Sunny.", "timing"]
+
+
+def test_a_few_words_come_first_when_the_answer_takes_a_while(out) -> None:
+    asked = ["heard", "ask Why is it cold"]
+    assert out["first"] == [*asked, "say Let me check.", "thinking", "say A window is open.", "timing"]
+    assert "first_words_ms" in out["waited"] and "first_words_ms" not in out["timing"]
+    assert out["late"] == [*asked, "sound asks", "say Which room?", "timing", "heard", "ask And upstairs", "say Warm.", "timing"]
+    assert out["ends"] == [*asked, "say Let me check.", "|", "sound failed", "say I couldn't tell.", "timing"]
+    assert out["through"][:5] == [*asked, "say Let me check.", "hush", "heard"]
+    assert {"say Warm.", "say A window is open."} < set(out["through"][5:])  # both are still answered
+    assert out["unheard"] == [*asked, "say A window is open.", "timing", "heard", "ask And upstairs", "say Warm.", "timing"] and out["end"] == "listening"
 
 
 def test_the_sounds_are_there_and_short() -> None:

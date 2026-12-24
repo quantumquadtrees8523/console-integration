@@ -44,6 +44,35 @@ def needs_thought(text: str) -> bool:
     return len(text.split()) > 25 or bool(_THOUGHT.search(text))
 
 
+# What to say first when the answer will take a while (wording.FIRST_WORDS). The first kind that fits: a smoke alarm is
+# never a "good question", and only what was put as a question is.
+_ASKED = tuple((kind, re.compile(words, re.IGNORECASE)) for kind, words in (
+    ("urgent", r"\b(?:smoke|smell\w*|(?:fire|house|burglar) alarm|alarms? (?:is|are|was|went|keeps?|going|sounding)|on fire|a fire(?! ?(?:place|pit|stick|tv))|"
+               r"carbon monoxide|leak\w*|flood\w*|burglars?|intruders?|break-?ins?|broke in|emergency|hurt|fell(?! asleep)|fallen)\b"),
+    ("trouble", r"\b(?:fix|broken?|diagnos\w*|offline|wrong|not working|stopped working|unavailable|(?:doesn|isn|won|didn|aren)'?t|keeps)\b"),
+    ("question", r"\b(?:why|how come|how (?:do|can|should|would|could|does)|should (?:i|we)|(?:is|would) it (?:be )?(?:better|worth)|"
+                 r"what(?:'s| is| are) the (?:best|difference))\b"),
+    ("make", r"\b(?:automat\w*|routines?|schedul\w*|every|whenever|when (?:i|we|it|the|someone|somebody|anyone|everyone)|dashboards?|plan|design|"
+             r"set ?up|install|create|add|build|suggest\w*|recommend\w*|ideas?)\b"),
+    ("look", r"^(?:(?:hey|ok|okay|so|and|console)[, ]+)*(?:(?:can you |could you )?(?:tell me|check|look|find|see) ?)?"
+             r"(?:what|which|who|where|when|how|if|whether|is|are|was|were|did|does|has|any|do (?:i|we|you))\b|^(?:can you |could you )?(?:check|look)\b"),
+))  # fmt: skip
+# Words an English sentence has and its neighbours don't. The first words are English, so nobody else gets them.
+_ENGLISH = re.compile(
+    r"\b(?:the|my|what|which|why|how|when|where|who|are|does|did|can|could|would|should|you|your|this|that|there|it|please|turn|make|"
+    r"show|tell|give|find|check|look|have|has|any|every|everything|lights?|and|with|from|for|off|up|some|create|add|build|dim|play|leave|smell|smoke|hurt|fell)\b",
+    re.IGNORECASE,
+)
+
+
+def first_words(text: str) -> str | None:
+    """Which first words fit what somebody asked, or None: it doesn't read as English."""
+    text = text.replace("’", "'")
+    if not _ENGLISH.search(text) or sum(c.isalpha() and not c.isascii() for c in text) * 5 > len(text):
+        return None
+    return next((kind for kind, words in _ASKED if words.search(text)), "do")
+
+
 def first_route(text: str) -> tuple[str, str]:
     """The route and thinking effort for a turn the local agent didn't take."""
     return (ROUTE_FAST, EFFORT_FAST) if plain_command(text) else (ROUTE_FULL, EFFORT_FULL)

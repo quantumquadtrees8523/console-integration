@@ -1,7 +1,8 @@
 """What the agent is doing, told to the chat card while it does it.
 
 A turn's trail is a list of small events: a step (where the request went and why, a tool being used and
-what came back, a hand-up to the stronger model), a piece of the model's thinking, a piece of its reply.
+what came back, a hand-up to the stronger model), a piece of the model's thinking, a piece of its reply. When
+the reply is going to take a while, it starts with a few words of Console's own ("Let me check.").
 They go to the cards showing that chat, and the steps are kept with the reply in that person's chat
 history on the box (history.py), so the work is still in the thread when it is opened again. Nothing
 here is logged, and none of it is in Console's store or anything the relay reads.
@@ -9,8 +10,10 @@ here is logged, and none of it is in Console's store or anything the relay reads
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 import json
+import time
 from typing import Any
 import uuid
 
@@ -26,6 +29,10 @@ class Trail:
         self._send = send
         self._n = 0
         self.came: str | None = None  # how it turned out, once that's known
+        self.first_at: float | None = None  # when the first words were said, if they were
+        self._first: tuple[str, Stop] | None = None  # what to say when it takes a while, until it's said or not needed
+        self._timer: asyncio.TimerHandle | None = None
+        self._writing = False  # some of the reply is there to read
 
     @property
     def live(self) -> bool:
@@ -38,6 +45,36 @@ class Trail:
                 self._send(event)
             except Exception:  # noqa: BLE001 (a card that went away mustn't break the turn)
                 self._send = None
+
+    def first(self, words: str, after: float, stop: Stop) -> None:
+        """Say `words` if there is nothing to read yet `after` seconds from now, so nobody wonders whether they were
+        heard. Once at most, and never after the reply has begun or how it went is known."""
+        if self.live:
+            self._first = (words, stop)
+            self._timer = asyncio.get_running_loop().call_later(max(0, after), self._late)
+
+    def _late(self) -> None:
+        self._timer = None
+        if self._first is None or self._writing:
+            return
+        (words, stop), self._first = self._first, None
+        if not stop.pressed:
+            self.first_at = time.monotonic()
+            self._emit({"kind": "first", "text": words})
+
+    def _gone(self) -> None:
+        """What was written is no longer the reply. If the first words were due meanwhile, now is the time, unless the
+        turn is ending this moment."""
+        self._writing = False
+        if self._first is not None and self._timer is None:
+            self._timer = asyncio.get_running_loop().call_later(0, self._late)
+
+    def settled(self) -> None:
+        """The reply is here, or about to be: the first words aren't needed any more."""
+        self._first = None
+        if self._timer is not None:
+            self._timer.cancel()
+            self._timer = None
 
     def step(self, title: str, detail: str = "", ok: bool = True) -> None:
         """Something that happened, already finished."""
@@ -57,20 +94,24 @@ class Trail:
         self._emit({"kind": "thinking", "text": piece})
 
     def text(self, piece: str) -> None:
+        self._writing = self._writing or bool(piece.strip())
         self._emit({"kind": "text", "text": piece})
 
     def said(self, words: str) -> None:
         """Words the model said before going on to use a tool: they move from the reply into the steps."""
         self._n += 1
         self._emit({"kind": "said", "key": self._n, "text": words[:DETAIL_MAX]})
+        self._gone()
 
     def reset(self) -> None:
         """The reply so far is void (another model is starting the request again)."""
         self._emit({"kind": "reset"})
+        self._gone()
 
     def outcome(self, how: str) -> None:
         """How it turned out, the moment it's known and before there are words for it: "done", "failed" or "asks" (it
         needs something from the person). A call plays a sound for each (www/console-call.js)."""
+        self.settled()
         if how != self.came:
             self.came = how
             self._emit({"kind": "outcome", "outcome": how})
@@ -171,6 +212,7 @@ class Kept:
     def __init__(self) -> None:
         self.steps: list[dict[str, Any]] = []
         self.meta: dict[str, Any] = {}
+        self.first = ""  # what was said before the answer was there
         self._by_key: dict[Any, dict[str, Any]] = {}
         self._thinking: dict[str, Any] | None = None
 
@@ -196,6 +238,8 @@ class Kept:
                 step["result"] = str(event["result"])[:DETAIL_MAX]
             if event.get("state") == "failed":
                 step["failed"] = True
+        elif kind == "first":
+            self.first = str(event.get("text") or "")
         elif kind == "said":
             self._add({"title": "Said", "detail": str(event.get("text") or "")[:DETAIL_MAX]})
         elif kind == "meta":
