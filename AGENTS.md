@@ -75,6 +75,9 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
 - **A chat can have several requests at once** (`overlap.py`, up to `MOST`): a new one never waits for the words of the last,
   it gets what they are written from. Home Assistant keeps only the last log to finish, so each chat's requests are put
   together there. What belongs to one running request is keyed by its context id, never by its chat.
+- **An administrator can pick the model and how much it thinks**, at the top of the chat (`preferences.PICKS`; owner,
+  2026-12-24), for their own chats and calls; the last pick stays. Open models only. A picked model never hands up for a
+  request being hard, only when it can't be reached. Everybody else, and everything outside the chat, uses the house's own.
 - **One yes, then it's done** (`extras.py`): what Home Assistant doesn't come with, Console can fetch from its
   Marketplace and set up, for its own agent and for any other (`console__connect` in `llm.py`). Nobody is sent to
   another page to do it. Four things hold: only add-ons many people use and somebody still looks after are offered,

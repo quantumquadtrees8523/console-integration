@@ -94,6 +94,7 @@ def _fresh() -> dict[str, Any]:
         "extras": {},  # extras.py: add-ons fetched since the last start, the Marketplace's id -> domain
         "features": {},  # features.py: the AI features switched away from their defaults
         "preferences": {},  # preferences.py: how hard Console thinks, when someone here changed it
+        "picks": {},  # preferences.py: the model and thinking each administrator last picked in the chat
         "metrics": metrics.fresh(),  # metrics.py: counts by day of what was used, from fixed lists only
     }
 

@@ -208,6 +208,19 @@ SETTINGS = {
     "reply_style": {"name": "Matching how you talk", "choices": "on or off", "about": "Console learns how you like to be answered."},
     "chat_suggestions": {"name": "Suggestions in the chat", "choices": "on or off", "about": "The three things to tap above the box."},
 }
+# --- picking a model in the chat (preferences.py) ------------------------------------------------------
+PICK_MODELS = {  # by the model's own name: what it is called where there's little room, and what to expect of it
+    "DeepSeek V4.1 Flash": ("DeepSeek", "Steady, and right most often."),
+    "gpt-oss-120b": ("gpt-oss", "Quick. Always thinks a little."),
+    "Nemotron 3.5 Super": ("Nemotron", "The quickest."),
+    "GLM 5.3 Flash": ("GLM", "Always thinks a little."),
+}
+PICK_THINKING = {"auto": "Auto", "none": "Off", "low": "Low", "medium": "Medium", "high": "High"}
+PICK_NOTE = "What Console does by itself, like most lights, uses no model, whatever you pick."
+PICK_UNKNOWN = "That isn't one of the models or thinking levels to pick from."
+PICKED = {"none": "thinking off", "low": "a little thinking", "medium": "some thinking", "high": "thinking hard"}
+
+
 TIMINGS_ADMIN = "Only a Home Assistant administrator can read how long things take."
 SETTINGS_ADMIN = "Only an administrator of this house can change that. Ask whoever set the house up."
 SETTINGS_LEVELS = "Thinking can be usual, more or most."
