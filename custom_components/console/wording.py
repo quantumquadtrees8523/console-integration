@@ -125,15 +125,18 @@ def support_on(until: datetime) -> str:
     )
 
 
-def updated(by: str, updated: list[dict], failed: list[dict], restarting: bool) -> str:
+def updated(by: str, updated: list[dict], failed: list[dict], restarting: bool, unchecked: list[str] | None = None) -> str:
     """The log line for an update run (updates.py)."""
+    missed = f" Couldn't check for a newer release of: {', '.join(unchecked)}." if unchecked else ""
     if not updated and not failed:
+        if missed:
+            return f"{by} checked for updates: nothing was installed.{missed}"
         return f"{by} checked for updates: everything was up to date."
     parts = [f"{u['name']} {u['from']} → {u['to']}" for u in updated]
     said = f"{by} updated {', '.join(parts)}." if parts else f"{by} tried to update."
     if failed:
         said += " Not updated: " + ", ".join(f"{f['name']} ({f['why']})" for f in failed) + "."
-    return said + (" Home Assistant restarted to load them." if restarting else "")
+    return said + missed + (" Home Assistant restarted to load them." if restarting else "")
 
 
 UPDATES_OFF = "Updates from Console's site are turned off for this house."
