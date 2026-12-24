@@ -82,7 +82,7 @@ should be the main interface", "extremely basic"). So:
 | Moment | The bar |
 | --- | --- |
 | A plain command | Done at home, no internet, before you've turned your head: under half a second typed, under a second after you stop speaking |
-| Anything slower | Something visibly happens within half a second, and says what it is doing. The answer starts within two seconds |
+| Anything slower | Something visibly happens within half a second, and says what it is doing. The answer starts within two seconds, or Console says it's on it |
 | Talking | The spoken reply starts within a second and a half. Never slower than Alexa, Siri or Google (owner: "latency latency latency") |
 | Any reply | One or two sentences, in everyday words. No entity ids, tool names or jargon |
 | "Done" | Only after the device itself confirmed it |

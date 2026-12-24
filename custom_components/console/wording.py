@@ -100,6 +100,18 @@ MODEL_FAILED_REPLY = (
 
 LEARNED = "I've learned that one: from now on it runs at home, without the cloud."
 
+# Said when an answer is going to take a while, before any of it is there, by what was asked (router.first_words); taken in
+# turn, so it isn't the same one every time. Read aloud on a call, so each is a second or two long. None says it will work
+# out, or that anything was done: nobody knows yet.
+FIRST_WORDS = {
+    "urgent": ("Checking now.",),
+    "trouble": ("Let me find out what's going on.", "Let me look into that."),
+    "question": ("Good question. Let me figure that out.", "Let me think about that one.", "Let me work that out."),
+    "make": ("Let me work on that.", "Give me a moment to put that together."),
+    "look": ("Let me check.", "Let me take a look."),
+    "do": ("One moment.", "Working on it."),
+}
+
 
 SUPPORT_TITLE = "Support mode is on"
 SUPPORT_EXPIRED = "Turned itself off after 7 days."

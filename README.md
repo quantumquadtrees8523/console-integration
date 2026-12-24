@@ -51,6 +51,10 @@ The microphone beside the chat box starts a voice call with Console's agent. Tal
 over it and it stops. What was said stays in one chat, like typed messages. **End call** hangs up, and so does
 a minute of silence. The microphone is on only during a call, and it needs an https address (Console's site has one).
 
+When an answer is going to take a while, typed or spoken, Console says so first in a few words that fit the request
+("Good question. Let me figure that out."), then gives the answer when it has it. A quick answer comes on its own. The
+words are Console's own, picked on the box, so they cost nothing but the sound on a call. English only so far.
+
 Each thing you say goes to the model provider to be turned into words, and each reply to be turned into sound,
 on the house's own key and allowance. The house keeps no recording. The AI and cloud access switches stop calls too.
 

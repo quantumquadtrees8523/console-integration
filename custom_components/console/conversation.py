@@ -107,6 +107,9 @@ ACTIONABLE = (
     "input_boolean", "lock",
 )  # fmt: skip
 
+# Console says it's on it when there are no words of an answer this long after somebody asked: soon when the request needs
+# thinking about, which takes seconds; otherwise only once the answer is later than it should be (PRINCIPLES.md: two seconds).
+FIRST_S, FIRST_LATE_S = 0.7, 2.0
 STILL_GOING = 3  # model calls after which a request that looked simple gets a little thinking
 ESCALATE = "console_escalate"
 ESCALATE_TOOL = {
@@ -440,6 +443,7 @@ class ConsoleAgent(conversation.ConversationEntity):
         self.data: ConsoleData = hass.data[DOMAIN]
         self._attr_unique_id = entry.entry_id
         self.entity_id = "conversation.console"
+        self._first_said: Counter = Counter()  # how often Console has said its first words, by kind: they are taken in turn
 
     @property
     def supported_languages(self) -> list[str] | Literal["*"]:
@@ -573,6 +577,7 @@ class ConsoleAgent(conversation.ConversationEntity):
         eased = False
         if not (chosen and chosen[1] != preferences.AUTO) and effort == EFFORT_FULL and not earlier and "notes_and_skills" not in groups and not router.needs_thought(user_input.text):
             effort, eased = EFFORT_FAST, True  # "what's on?" needs an answer, not a think; following a skill does
+        thinks = route != ROUTE_FAST and effort != EFFORT_FAST  # this will take a while, and it's known already
         if model in MUST_THINK and effort == EFFORT_FAST:
             effort = EFFORT_FULL
         turn = Turn(route=route, text=user_input.text, eased=eased, stop=stop, groups=set(toolbox.ALL) if unattended or route == ROUTE_PRO else groups)
@@ -599,6 +604,12 @@ class ConsoleAgent(conversation.ConversationEntity):
         began = time.time()
         stronger = (self.data.feature(features.PRO) or strong == quick) and not unattended
         turn.model = MODEL_NAMES[model] if chosen else ""
+        kind = router.first_words(user_input.text)
+        if kind:
+            # On a call a reply is heard when all of it is written, and a silence is longer than a wait on a screen.
+            wait = FIRST_LATE_S if not thinks else 0 if user_input.extra_system_prompt else FIRST_S
+            words = wording.FIRST_WORDS[kind]
+            trail.first(words[self._first_said[kind] % len(words)], wait - (time.monotonic() - started), stop)
         try:
             try:
                 await self._run(chat_log, inference, model, effort, turn, trail, escalate=stronger and route == ROUTE_FULL and not chosen)
@@ -663,6 +674,10 @@ class ConsoleAgent(conversation.ConversationEntity):
             )
             return self._say(user_input, chat_log, wording.MODEL_FAILED_PARTWAY if partway else wording.MODEL_FAILED_REPLY, turn.route, "other", False)
         finally:
+            trail.settled()
+            if trail.first_at is not None:
+                self._first_said[kind] += 1
+                clock.note(first_words_ms=round((trail.first_at - started) * 1000))
             self.data.others.mark_own(began, time.time())
 
         category = turn.label or router.category_for_tools(turn.calls)

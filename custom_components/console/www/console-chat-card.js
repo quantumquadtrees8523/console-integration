@@ -79,6 +79,7 @@ const STYLE = `
   .who { display: block; font-size: 13px; font-weight: 700; line-height: 18px; }
   .msg { font-size: 15px; line-height: 20px; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; cursor: text; }
   .me .msg { white-space: pre-wrap; }
+  .first-words { font-size: 15px; line-height: 20px; color: var(--secondary-text-color); } .first-words + .msg { margin-top: 8px; }
   .msg.error { color: var(--error-color, #db4437); }
   .msg > :first-child { margin-top: 0; } .msg > :last-child { margin-bottom: 0; }
   .msg p { margin: 0 0 8px; } .msg ul, .msg ol { margin: 0 0 8px; padding-left: 22px; } .msg li { margin: 2px 0; }
@@ -193,10 +194,13 @@ const STYLE = `
   [data-view=chat] .turn.it .bubble { background: none; padding: 0; } [data-view=chat] .turn.it .foot, [data-view=chat] details.steps { padding-left: 0; margin-left: 0; }
   [data-view=chat] details.steps { font-size: 13px; } [data-view=chat] details.steps summary { min-height: 32px; }
   [data-view=chat] .turn.it .foot { display: none; } [data-view=chat] .turn.it:hover .foot, [data-view=chat] .turn.it:focus-within .foot { display: flex; }
-  [data-view=chat] .msg { font-size: 16px; line-height: 24px; } [data-view=chat] .bubble { padding: 10px 16px; border-radius: 20px; }
+  [data-view=chat] .msg, [data-view=chat] .first-words { font-size: 16px; line-height: 24px; } [data-view=chat] .bubble { padding: 10px 16px; border-radius: 20px; }
   @media (prefers-reduced-motion: reduce) { .orb { transition: none; } }
   @media (max-height: 620px) { .orb { width: 92px; height: 92px; margin: 16px 0 8px; } }
 `;
+
+// What Console said while the answer was still to come, above the answer.
+function first(turn, words) { if (words) turn.bubble.before(el("div", "first-words", words)); }
 
 // The model's thinking, as one line: its first sentence (or what it has so far), at most GIST characters.
 // The whole of it stays one tap away ("Show all"). Owner, 2026-11-27: the full stream was too noisy.
@@ -1013,6 +1017,7 @@ class ConsoleChatCard extends HTMLElement {
   _stored(message, post) {
     if (message.who === "you") return this._turn("me", message.text, { at: message.at, post });
     const turn = this._turn("it", message.text, { error: message.failed, at: message.at, post, choices: (message.meta || {}).choices });
+    first(turn, (message.meta || {}).first);
     const work = this._work(turn);
     for (const step of message.steps || []) {
       if (step.kind === "think") { work.thinking = null; work.think(step.detail || ""); continue; }
@@ -1074,6 +1079,7 @@ class ConsoleChatCard extends HTMLElement {
 
     const onEvent = (event) => {
       if (call && event.kind === "outcome") call.outcome(event.outcome);
+      if (call && event.kind === "first") call.first(event.text);
       if (call && event.kind === "done") { if (event.error) call.outcome("failed"); call.done(event.reply || "Done."); }   // even if the feed was drawn again
       if (seq !== this._seq || done) return;
       const was = this._atBottom();
@@ -1089,6 +1095,7 @@ class ConsoleChatCard extends HTMLElement {
         work.thinking = null;
       } else if (event.kind === "thinking") { if (!work.thinking) work.label.textContent = "Thinking…"; work.think(event.text); }
       else if (event.kind === "said") { const said = work.add("", "Said"); said.d.textContent = event.text; streamed = ""; repaint(); work.thinking = null; }
+      else if (event.kind === "first") { first(turn, event.text); }
       else if (event.kind === "text") { streamed += event.text; work.label.textContent = "Writing…"; repaint(); work.thinking = null; }
       else if (event.kind === "reset") { streamed = ""; repaint(); }
       else if (event.kind === "meta") { meta = event; }
@@ -1146,7 +1153,7 @@ class ConsoleChatCard extends HTMLElement {
       };
       return new Promise((resolve, reject) => {
         const late = setTimeout(() => reject(new Error("That took too long. Look in the chat for the answer.")), 120000);
-        const call = { progress: on.progress, outcome: on.outcome, set halt(stop) { on.halt = stop; }, done: (reply) => { clearTimeout(late); resolve(reply); } };
+        const call = { progress: on.progress, outcome: on.outcome, first: on.first, set halt(stop) { on.halt = stop; }, done: (reply) => { clearTimeout(late); resolve(reply); } };
         line = line.then(() => send(call)).catch((error) => { clearTimeout(late); reject(error); });
       });
     };
