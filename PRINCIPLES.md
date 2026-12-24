@@ -21,6 +21,32 @@ assistant. It should still feel "like Claude for running a house": that is the b
 
 A request starts at the lowest level that can do it well. Never spend a stronger model to hide a weaker design.
 
+## The box is small
+
+The house runs on a board with a few gigabytes of memory and storage that is soldered on and wears out by being
+written to (owner, 2026-12-24: "circular buffers should be the move here and additional stuff pushed to the cloud
+... this should actually be our on device memory management strategy in general ... we have such limited space
+available to us"). So, for anything the house does by itself, in any of the repos:
+
+1. **Everything has a cap, set when it's written.** In memory and on disk, counted in records or bytes. "It won't
+   get big" is not a cap. Neither is "the last 30 days": a busy house fits any number of records in a day.
+2. **What never stops arriving goes in a circular buffer.** A fixed number of records of a fixed size, in a file that
+   is as big on the first day as in the tenth year. The newest pushes out the oldest. `ring.py` in Sunrise is ours;
+   in memory only, a `deque(maxlen=…)` is enough.
+3. **Keep what was learned, not what was heard.** Raw readings are used as they come and let go. What stays is a
+   small sum of them. When the raw record behind a sum leaves the circle, it leaves the sum too, so what the house
+   knows is always about now.
+4. **Write seldom, and only what is new.** Gather changes and save them every few minutes. A file that says the same
+   as before isn't written again. A power cut may cost those minutes and never the file.
+5. **What doesn't fit goes to the cloud, if the household said yes.** Whatever falls out of a circle is offered to
+   the cloud on its way out (`cloud.forward` in Sunrise). Without that yes, or without a cloud, it is simply gone,
+   and the house works as well as before. Nothing that shows how people live leaves the box on our say-so (9).
+   Where people walk never does, yes or not (owner, 2026-12-24: "keep trips on the box").
+6. **A test fills it up.** It puts in years of a busy house and weighs the result (`tests/test_small_box.py` in Sunrise).
+
+*Today: 1 to 4 and 6 hold for what Sunrise gathers by itself. The cloud end of 5 isn't built: the relay keeps no
+house data, so what falls out is gone.*
+
 ## Two teachers
 
 **Four Seasons, for how we treat people.** Its founder built the company on the Golden Rule: treat others as
@@ -110,4 +136,5 @@ Answer all of these in the pull request. "No" means it isn't finished.
 8. Is each claim it makes ("done", "connected", "locked") checked against the real thing?
 9. Does a test prove the behaviour, and did I look at it myself on a phone-sized and a laptop-sized screen?
 10. Did I measure how long it takes, on the box and not on my computer?
-11. Would I be proud to hand this to a guest?
+11. What does it keep, what is the cap, and which test fills it up?
+12. Would I be proud to hand this to a guest?
