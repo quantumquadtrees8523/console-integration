@@ -4,8 +4,12 @@
 The site names a person by an id that means nothing here. The login is an ordinary Home Assistant user with a
 random password nobody is told: they get in through the site, or with a password an admin sets for them in
 Settings → People. The site sends the list of who's still in the household after every change and each time
-the house connects, and `keep` ends the logins of everyone who isn't on it. It only ever touches logins this
-file made.
+the house connects, and `keep` ends the logins of everyone who isn't on it. It only ever ends, or changes the
+role of, logins this file made.
+
+Someone who already had a Home Assistant login here keeps it. The site asks once; they log in with it, once, and
+that proves whose it is (never a matching name). From then on their Google sign-in opens that same user, with its
+chats, settings and rights, and its password still works. `keep` only forgets the link when they leave.
 """
 
 from __future__ import annotations
@@ -14,7 +18,9 @@ import asyncio
 import logging
 import re
 import secrets
+import time
 import unicodedata
+from typing import Any
 
 from homeassistant.auth.const import GROUP_ID_ADMIN, GROUP_ID_USER
 from homeassistant.auth.models import Credentials, User
@@ -25,10 +31,15 @@ from homeassistant.helpers.storage import Store
 
 _LOGGER = logging.getLogger(__name__)
 PERSON_ID = re.compile(r"[A-Za-z0-9_-]{16,64}")
+TICKET_S = 600
 
 
 class SwitchedOff(Exception):
     """An admin deactivated this login in Home Assistant. The site can't bring it back."""
+
+
+class NotTheirs(Exception):
+    """This login can't be linked: the owner's own, someone else's already, one made here, or no password."""
 
 
 class Logins:
@@ -38,6 +49,11 @@ class Logins:
         # site must still be able to end them.
         self._store: Store[dict[str, str]] = Store(hass, 1, "console_people", private=True)
         self._users: dict[str, str] | None = None  # the site's id: Home Assistant's user id
+        # Apart from the logins made here, on purpose: a Console from before this ends every user in that
+        # store when its person leaves, and a login someone already had must never be in it.
+        self._own_store: Store[dict[str, Any]] = Store(hass, 1, "console_people_own", private=True)
+        self._own: dict[str, Any] | None = None  # links: the site's id: user id. asked: who said they have none
+        self._tickets: dict[str, tuple[str, float]] = {}
         self._lock = asyncio.Lock()
 
     async def _known(self) -> dict[str, str]:
@@ -45,10 +61,69 @@ class Logins:
             self._users = await self._store.async_load() or {}
         return self._users
 
+    async def _kept(self) -> dict[str, Any]:
+        if self._own is None:
+            self._own = {"links": {}, "asked": []} | (await self._own_store.async_load() or {})
+        return self._own
+
+    async def _linked(self, person_id: str) -> User | None:
+        """The login they already had. A user deleted in Home Assistant is a link to forget."""
+        own = await self._kept()
+        if (user_id := own["links"].get(person_id)) is None:
+            return None
+        if (user := await self.hass.auth.async_get_user(user_id)) is None:
+            del own["links"][person_id]
+            await self._own_store.async_save(own)
+        return user
+
+    async def should_ask(self, person_id: str) -> bool:
+        """Whether to ask this person if they already have a login: once, and only where someone might."""
+        async with self._lock:
+            own = await self._kept()
+            if person_id in own["asked"] or await self._linked(person_id):
+                return False
+            taken = {*own["links"].values(), *(await self._known()).values()}
+            return any(user.id not in taken and _could_be_theirs(user) for user in await self.hass.auth.async_get_users())
+
+    async def has_none(self, person_id: str) -> None:
+        """They said they don't have one: don't ask again."""
+        async with self._lock:
+            own = await self._kept()
+            if person_id not in own["asked"]:
+                own["asked"].append(person_id)
+                await self._own_store.async_save(own)
+
+    def ticket(self, person_id: str) -> str:
+        """One use, for ten minutes: whoever brings it, logged in here, is this person."""
+        now = time.monotonic()
+        self._tickets = {t: kept for t, kept in self._tickets.items() if kept[1] > now}
+        ticket = secrets.token_urlsafe(24)
+        self._tickets[ticket] = (person_id, now + TICKET_S)
+        return ticket
+
+    async def link(self, ticket: str, user: User) -> tuple[str | None, str] | None:
+        """This user is the person the ticket was made for. Returns the login made here for them before, if
+        any, and the one they have now; None when the ticket is used, old or unknown."""
+        person_id, until = self._tickets.pop(ticket, ("", 0.0))
+        if until < time.monotonic():
+            return None
+        async with self._lock:
+            own, known = await self._kept(), await self._known()
+            others = {one for person, one in own["links"].items() if person != person_id}
+            if user.id in others or user.id in known.values() or not _could_be_theirs(user):
+                raise NotTheirs
+            own["links"][person_id] = user.id
+            await self._own_store.async_save(own)
+            return known.get(person_id), user.id
+
     async def login(self, person_id: str, name: str, admin: bool) -> Credentials:
         """This person's login, made the first time. Each step is kept before the next, so a cut in the
         middle is picked up here the next time."""
         async with self._lock:
+            if (theirs := await self._linked(person_id)) and (credentials := _password_login(theirs)):
+                if not theirs.is_active:
+                    raise SwitchedOff
+                return credentials  # their own login: its rights are the house's to change, not the site's
             known = await self._known()
             user = await self.hass.auth.async_get_user(known[person_id]) if person_id in known else None
             if user is None:
@@ -65,6 +140,12 @@ class Logins:
     async def keep(self, people: dict[str, bool]) -> int:
         """The household now: each person's id, and whether they're an admin. Returns how many logins ended."""
         async with self._lock:
+            own = await self._kept()
+            gone = [one for one in {*own["links"], *own["asked"]} if one not in people]
+            if gone:  # the login they already had stays: it was never this file's to end
+                own["links"] = {one: user_id for one, user_id in own["links"].items() if one in people}
+                own["asked"] = [one for one in own["asked"] if one in people]
+                await self._own_store.async_save(own)
             known, ended = await self._known(), 0
             for person_id, user_id in list(known.items()):
                 user = await self.hass.auth.async_get_user(user_id)
@@ -123,6 +204,11 @@ def _group(admin: bool) -> str:
 
 def _password_login(user: User) -> Credentials | None:
     return next((c for c in user.credentials if c.auth_provider_type == "homeassistant"), None)
+
+
+def _could_be_theirs(user: User) -> bool:
+    """A person's own login. Never the owner's: whoever owns the house gets in as themselves already."""
+    return user.is_active and not user.is_owner and not user.system_generated and _password_login(user) is not None
 
 
 def _people(hass: HomeAssistant):

@@ -89,6 +89,10 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
 - **People who were invited just use the house** (owner, 2026-12-23: "the user should not be asked to download
   anything"). Nothing in the house asks anyone to connect Claude, get an app or finish a setup, and a screen
   someone can't use isn't shown to them (`dashboard.py`: Add is for admins).
+- **Google is the only sign-in** (owner, 2026-12-24: "i dont want two layers of login", "if i already have a home
+  assistant account then it should be merged"). Someone who already had a user here proves it's theirs once, with
+  Home Assistant's own login, and Google opens that same user from then on (`people.py`, `LinkView`). Never match by
+  name, and never delete, or change the rights of, a user Console didn't make.
 - **Open models only** (owner, 2026-12-23: "we also should not be using claude. we should be building entirely around
   open models"). That goes for the voice too: Whisper hears, Kokoro speaks, and a language it can't speak is left to
   the phone's own voice. No household text sends anyone to another company's assistant; a test checks it.

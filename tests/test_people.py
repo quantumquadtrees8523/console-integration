@@ -35,7 +35,7 @@ async def test_an_invited_person_gets_one_login_of_their_own(hass, console, hass
     assert await async_setup_component(hass, "person", {})
     owner, token = await _owner(hass, local_auth)
     client = await hass_client(token)
-    assert await (await client.get(PATH)).json() == {"ok": True, "people": True}
+    assert await (await client.get(PATH)).json() == {"ok": True, "people": True, "phone_apps": True}
     first = await _allowed(hass, client, MOM)
     assert first.user.id != owner.id and first.user.name == "Rosa Maple" and first.client_id == CLIENT
     assert first.user.is_admin and not first.user.is_owner

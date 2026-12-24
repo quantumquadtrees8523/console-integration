@@ -166,6 +166,15 @@ class ChatHistory:
         self._save()
         return len(thread["messages"])
 
+    def move(self, before: str, now: str) -> None:
+        """One person had two logins and now uses one: their chats come along."""
+        if before == now or not (threads := self.people.pop(before, None)):
+            return
+        both = [*self.people.get(now, []), *threads]
+        both.sort(key=lambda t: t.get("at") or "")
+        self.people[now] = both[-THREADS:]
+        self._save()
+
     def clear(self, user_id: str) -> int:
         gone = self.count(user_id)
         self.people.pop(user_id, None)
