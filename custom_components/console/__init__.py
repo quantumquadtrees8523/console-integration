@@ -14,7 +14,7 @@ from homeassistant.auth import EVENT_USER_ADDED, EVENT_USER_REMOVED, EVENT_USER_
 from homeassistant.components import frontend, panel_custom
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, Platform
+from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, EVENT_HOMEASSISTANT_STOP, Platform
 from homeassistant.core import CoreState, HomeAssistant, ServiceCall
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers import llm as ha_llm  # this folder has an llm.py of its own
@@ -23,6 +23,7 @@ from . import dashboard, music_app, relay_api, setup_api, theme, tools, voice, w
 from .const import DOMAIN, PANEL_URL, STATIC_URL
 from .alerts import UsageAlerts
 from .box import Box
+from .browse import Browsers
 from .nudges import Nudges
 from .extras import Extras
 from .guard import AiGuard
@@ -88,6 +89,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             _LOGGER.debug("Console: couldn't warm up", exc_info=True)
 
     entry.async_on_unload(async_at_started(hass, warm_up))
+    data.browsers = Browsers(hass, data)
     data.logins = Logins(hass)
     await data.logins.async_load()
     entry.async_on_unload(data.logins.listen())
@@ -191,8 +193,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     async def person_gone(event) -> None:
         await data.voices.forget(event.data["user_id"])
+        await data.browsers.forget(event.data["user_id"])  # and the websites it was signed in to
 
     entry.async_on_unload(hass.bus.async_listen(EVENT_USER_REMOVED, person_gone))
+
+    async def shutting_down(_event) -> None:
+        await data.browsers.close_all()
+
+    hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, shutting_down)
     for event in (EVENT_USER_ADDED, EVENT_USER_UPDATED, EVENT_USER_REMOVED):
         entry.async_on_unload(hass.bus.async_listen(event, people_changed))
 
@@ -222,6 +230,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         data.alerts.stop()
         data.nudges.stop()
         data.box.stop()
+        await data.browsers.close_all()
         hass.services.async_remove(DOMAIN, "rebuild_dashboard")
         frontend.async_remove_panel(hass, PANEL_URL)
         if music_app.PANEL_URL in hass.data.get(frontend.DATA_PANELS, {}):

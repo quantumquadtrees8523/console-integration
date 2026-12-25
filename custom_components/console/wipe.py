@@ -47,6 +47,9 @@ async def erase_data(hass: HomeAssistant, confirm: str) -> dict:
     data.overlaps.forget()
     await data.timings.async_erase()
     voices = await data.voices.async_erase()
+    await data.browsers.close_all()
+    for user_id in list(data.data.get("browser_people") or {}):
+        await data.browsers.forget(user_id)  # what can't be reached now, the site erases when it hears of this
     await data.async_erase()
     data.data["unlinked"] = True
     data.changed()

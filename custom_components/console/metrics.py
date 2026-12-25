@@ -82,7 +82,7 @@ _SUNRISE_TOOLS = (
     "house_rules",
 )  # fmt: skip
 _CONSOLE_TOOLS = ("music", "dashboard", "about", "chat_history", "console_handoff", "console_escalate",
-                  "settings", "connect", "timings", "more_tools")  # fmt: skip
+                  "settings", "connect", "timings", "more_tools", "browse")  # fmt: skip
 # Console's own tools that go by another name in the contract: the relay refuses a report with a name it doesn't know.
 COUNTED_AS = {"console_cannot": "console_handoff"}
 _SKILLS = (
@@ -284,6 +284,14 @@ def tap(data, kind: str, outcome: str, was_quick: bool = False, ms: float | None
     if ms is not None:
         bands = day.setdefault("latency", {}).setdefault(ROUTE_LOCAL, {})
         bands[band(ms)] = min(int(bands.get(band(ms)) or 0) + 1, MOST)
+
+
+def browser(data, ok: bool) -> None:
+    """A website was used for someone (browse.py): whether it worked. Never which one."""
+    data.browser_spend(0.0, turn=True)
+    if on(data):
+        _cell(_day(data), "features", ai_features.BROWSER, "ok" if ok else "failed")
+    data.changed()
 
 
 def event(data, what: str, by: int = 1) -> None:

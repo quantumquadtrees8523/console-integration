@@ -28,7 +28,7 @@ class Feature:
     paths: tuple[str, ...] = ()  # where its requests are counted (the Plan tab's "Where it went")
 
 
-AGENT, PRO, WEEKLY, STYLE, SETUP, CHIPS = "agent", "pro", "suggestions", "style", "setup", "chips"
+AGENT, PRO, WEEKLY, STYLE, SETUP, CHIPS, BROWSER = "agent", "pro", "suggestions", "style", "setup", "chips", "browser"
 FEATURES = (
     Feature(AGENT, True, "low", (PATH_CHAT, PATH_VOICE, PATH_ASSIST, PATH_AUTOMATIONS)),
     Feature(PRO, True, "high"),
@@ -36,6 +36,7 @@ FEATURES = (
     Feature(STYLE, True, "medium", (PATH_STYLE,)),
     Feature(SETUP, True, "low", (PATH_SETUP,)),
     Feature(CHIPS, True, "none", (PATH_TAPS,)),
+    Feature(BROWSER, True, "medium"),
 )
 BY_KEY = {feature.key: feature for feature in FEATURES}
 # Requests that are a feature of their own: the cloud-agent switch doesn't stop them, their own does.
@@ -59,6 +60,8 @@ def set_on(data, key: str, on: bool) -> bool:
     else:
         data.data.setdefault("features", {})[key] = bool(on)
         data.changed()
+        if key == BROWSER:
+            data.browsers.switched()
     return is_on(data, key)
 
 
@@ -68,6 +71,9 @@ def _spent(data, feature: Feature) -> dict[str, Any]:
     if feature.key == PRO:
         requests = int(month["by_route"].get(ROUTE_PRO) or 0)
         usd = sum(float(((month.get("by_model") or {}).get(model) or {}).get("spend_usd") or 0.0) for model in (MODEL_PRO, GLM_PRO))
+    elif feature.key == BROWSER:
+        row = month.get("browser") or {}
+        requests, usd = int(row.get("turns") or 0), float(row.get("spend_usd") or 0.0)
     else:
         rows = [data.paths().get(path) or {} for path in feature.paths]
         requests = sum(int(row.get("turns") or 0) for row in rows)

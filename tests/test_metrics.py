@@ -248,11 +248,11 @@ async def test_counts_are_by_utc_day_and_old_days_are_dropped(hass, console, fre
 async def test_what_was_never_used_is_what_exists_here_less_what_was_counted(hass, console, model, lights_off, hass_client):
     link(console)
     exists = metrics.available(hass)
-    assert exists["features"] == ["agent", "pro", "suggestions", "style", "setup", "chips"]
+    assert exists["features"] == ["agent", "pro", "suggestions", "style", "setup", "chips", "browser"]
     assert "act" not in exists["tools"] and exists["skills"] == [], "no Sunrise on this box: its tools don't exist here"
     assert "music" not in exists["tools"] and "music_panel" not in exists["screens"], "nor Music Assistant"
     assert exists["tools"] == ["dashboard", "about", "chat_history", "console_handoff", "console_escalate", "settings", "connect", "timings",
-                               "more_tools"]  # fmt: skip
+                               "more_tools", "browse"]  # fmt: skip
 
     model.call_tool("console__about", {})
     model.say("You're on the Free plan. [[status]]")
@@ -260,7 +260,7 @@ async def test_what_was_never_used_is_what_exists_here_less_what_was_counted(has
     await ask(hass, "turn off the kitchen light")
     made = json.loads(await sent(hass, hass_client))
     assert made["registry"] == exists
-    assert made["unused"]["features"] == ["pro", "suggestions", "style", "setup", "chips"]
+    assert made["unused"]["features"] == ["pro", "suggestions", "style", "setup", "chips", "browser"]
     assert made["unused"]["tools"] == [name for name in exists["tools"] if name != "about"]
     assert made["unused"]["agents"] == ["connector", "support", "taps"]
     assert "automations" not in made["unused"]["surfaces"] and "chat" in made["unused"]["surfaces"]

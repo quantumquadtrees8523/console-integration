@@ -38,6 +38,7 @@ PATH: ContextVar[str | None] = ContextVar("console_path", default=None)
 STARTED: ContextVar[float | None] = ContextVar("console_started", default=None)
 # The Home Assistant account that asked, when there is one: only to count how many people ask (metrics.py).
 ASKER: ContextVar[str | None] = ContextVar("console_asker", default=None)
+CHAT: ContextVar[str | None] = ContextVar("console_chat_id", default=None)  # the chat a request is in, for a tool that asks something back
 
 
 def period_of(now: datetime) -> str:
@@ -95,6 +96,9 @@ def _fresh() -> dict[str, Any]:
         "features": {},  # features.py: the AI features switched away from their defaults
         "preferences": {},  # preferences.py: how hard Console thinks, when someone here changed it
         "picks": {},  # preferences.py: the model and thinking each administrator last picked in the chat
+        "browser": None,  # browse.py: what opens a web browser at Console's site, handed over like the key
+        "browser_people": {},  # user id -> True: whose website sign-ins may be saved, until they're erased
+        "browser_owed": [],  # user ids whose saved sign-ins are still to be erased
         "metrics": metrics.fresh(),  # metrics.py: counts by day of what was used, from fixed lists only
     }
 
@@ -222,6 +226,8 @@ class ConsoleData:
     def set_switch(self, key: str, on: bool) -> None:
         self.data.setdefault("switches", {"cloud": True, "ai": True, "updates": True, "metrics": True})[key] = bool(on)
         self.changed()
+        if (browsers := getattr(self, "browsers", None)) is not None:
+            browsers.switched()
 
     def feature(self, key: str) -> bool:
         """Whether one of the AI features is on (features.py)."""
@@ -257,6 +263,13 @@ class ConsoleData:
             row = self._path_row(path)
             row["spend_usd"] = round(float(row["spend_usd"]) + max(usd, 0.0), 6)
         self.changed()
+
+    @callback
+    def browser_spend(self, usd: float, turn: bool = False) -> None:
+        """What using websites cost this month, for the AI features tab. It's part of what's counted above."""
+        row = self.month().setdefault("browser", {"turns": 0, "spend_usd": 0.0})
+        row["turns"] += int(turn)
+        row["spend_usd"] = round(float(row["spend_usd"]) + max(usd, 0.0), 6)
 
     def _path_row(self, path: str) -> dict[str, Any]:
         return self.month().setdefault("by_path", {}).setdefault(path, {"turns": 0, "spend_usd": 0.0})
@@ -362,6 +375,7 @@ class ConsoleData:
     def apply_relay_config(self, config: dict[str, Any]) -> None:
         if "inference" in config:
             self.data["inference"] = config["inference"]
+        self.data["browser"] = config.get("browser") if isinstance(config.get("browser"), dict) else None
         if config.get("plan"):
             self.data["plan"] = DEFAULT_PLAN | config["plan"]
         if config.get("spend"):

@@ -143,6 +143,7 @@ class LabelGate:
 
 
 _TITLES = {
+    "browse": "Using a website",
     "house_map": "Looked at the house",
     "audit": "Checked the house for problems",
     "changes": "Looked at recent changes",

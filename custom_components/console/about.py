@@ -14,8 +14,9 @@ from .credits import credits
 from .state import next_reset
 
 
-async def facts(hass: HomeAssistant) -> dict[str, Any]:
+async def facts(hass: HomeAssistant, user_id: str | None = None) -> dict[str, Any]:
     data = hass.data[DOMAIN]
+    no_browser = await data.browsers.why_not(user_id)
     sunrise = hass.data.get("integrations", {}).get("sunrise")
     plan = data.plan
     quick, strong, spare = (MODEL_NAMES[model] for model in (*preferences.models(data), preferences.spare(data)))
@@ -83,10 +84,12 @@ async def facts(hass: HomeAssistant) -> dict[str, Any]:
             "change itself when an administrator asks: how hard it thinks, quiet hours, its optional AI features (settings)",
             "keep house rules: what an administrator says only administrators may do here is refused to everyone else (house_rules)",
             "make routines for anyone signed in, from the things they can switch by asking; only an administrator can make any other",
+            *(["use a website for an administrator, in this chat: look things up, fill in forms. It asks before it sends or buys anything (browse)"] if not no_browser else []),
             "start connecting a service or a phone: it gives a sign-in button and sends it to the person's own phone (connect)",
         ],
         "this_chat_cannot": [
-            "use a web browser, open the router's pages, or sign in for anyone: the person signs in on the maker's page",
+            "open the router's pages, or sign in for anyone: the person signs in themselves",
+            *([f"use a website: {no_browser}"] if no_browser else []),
             "run commands on the box or install software",
             "see or handle passwords, keys or tokens",
             "turn the off switches, its own switch or support mode on or off",
@@ -101,6 +104,9 @@ async def facts(hass: HomeAssistant) -> dict[str, Any]:
             "and does not keep for this house; no message, device name or room does. Usage details (how often each "
             "feature, tool, skill and screen is used each day, whether it worked and how many people asked, never who, from fixed lists, with a short "
             "summary in words) also go to the relay, which keeps those for this house; Console settings > What the "
-            "house knows about you shows exactly what is sent and has the switch to stop it."
+            "house knows about you shows exactly what is sent and has the switch to stop it. When Console uses a website for "
+            "someone, the browser is rented from Browser Use (https://browser-use.com), which handles the pages it opens and "
+            "keeps that person's website sign-ins until they erase them there in Console settings or by asking; Console's relay is told only that "
+            "a browser was opened and for how long."
         ),
     }

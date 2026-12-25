@@ -85,6 +85,22 @@ The network that tells voices apart is [WeSpeaker](https://github.com/wenet-e2e/
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Its weights were made smaller here (8 bits), and it runs on
 the box in [numpy](https://numpy.org), which Home Assistant's own image has.
 
+## Using a website for you
+
+Ask an ordinary question that only a website can answer ("what time does Luigi's close?", "book a table for two on Friday")
+in Console's chat and Console opens a web browser and does it there. It's for administrators, and for this chat only.
+
+- **It asks before anything is sent, booked, bought or changed**: which button, on which website, and what it filled in.
+  Nothing is pressed until you say yes, and a yes is good for that one button.
+- **Passwords, codes, cards and files are yours.** The browser appears under Console's reply, you do that part yourself,
+  and Console doesn't look until you say you're done.
+- The browser is rented from [Browser Use](https://browser-use.com), which handles the pages it opens. It closes when the
+  answer is there, and after ten minutes at the latest. A house has ten hours a month.
+- A website you signed in to stays signed in for next time, apart from everyone else's. **Erase my website sign-ins**, in
+  Console settings under "What the house knows about you", ends that. So does asking for it.
+- The agent that uses the website knows only what you asked for. It can't see or touch the house.
+- It has a switch of its own under AI features.
+
 ## What only an administrator may do
 
 An administrator says it in the chat ("only I change the heating") and Sunrise keeps it as a house rule: everyone
