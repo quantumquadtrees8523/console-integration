@@ -1,14 +1,15 @@
 // Console settings, in Home Assistant's sidebar.
-// Tabs: "Plan and usage", "What the house knows about you", "AI features", "This box" (administrators) and "General".
+// Tabs: "Your profile" (console-profile.js), "Plan and usage", "What the house knows about you", "AI features", "This box" (administrators) and "General".
 const CATEGORY_NAMES = { control: "Controlling things", status: "Questions about the house", customization: "Customizing", setup: "Setting up", troubleshooting: "Fixing problems", other: "Other" };
 const ROUTE_NAMES = { local: "Answered at home (no cloud)", flash_fast: "Cloud agent, quick", flash: "Cloud agent", pro: "Cloud agent, stronger model", fallback: "Cloud agent unavailable", other_agent: "Another agent" };
 const AGENT_NAMES = { console: "Console", other_agents: "Other agents" };
 const STATE_NAMES = { ok: "Working", near_limit: "Working, allowance running low", over_limit: "Paused until next month", not_linked: "Not connected", cloud_off: "Off: cloud access is turned off (General → Cloud access)", ai_off: "Off: AI is turned off (General → AI in this house)" };
-const TABS = [["plan", "Plan and usage"], ["knows", "What the house knows about you"], ["features", "AI features"], ["box", "This box"], ["settings", "General"]];
+const TABS = [["profile", "Your profile"], ["plan", "Plan and usage"], ["knows", "What the house knows about you"], ["features", "AI features"], ["box", "This box"], ["settings", "General"]];
 const TITLE = "Console settings";
 
 import { PAGE, PAGE_AFTER, follow } from "./console-hearth.js";
 import "./console-box.js";
+import "./console-profile.js";
 
 const STYLE = PAGE + `
   :host { display: block; background: var(--primary-background-color); min-height: 100vh; color: var(--primary-text-color); font-family: var(--paper-font-body1_-_font-family, Roboto, sans-serif); }
@@ -69,7 +70,7 @@ class ConsolePanel extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
-    this._status = null; this._knows = null; this._tab = location.hash === "#voice" ? "settings" : "plan"; this._editing = null; this._said = "";
+    this._status = null; this._knows = null; this._tab = "profile"; this._editing = null; this._said = "";
   }
   set hass(hass) {
     const first = !this._hass;
@@ -77,6 +78,7 @@ class ConsolePanel extends HTMLElement {
     follow(this, hass);
     const box = this.shadowRoot.querySelector("console-box");
     if (box) box.hass = hass;
+    if (this._profile) this._profile.hass = hass;
     const sensor = hass.states["sensor.console_cloud_agent"];
     const key = sensor ? sensor.state + sensor.attributes.percent_used + (sensor.attributes.support || "") + sensor.attributes.banner_kind : "";
     if (first || key !== this._key) { this._key = key; this._load(); }
@@ -98,7 +100,6 @@ class ConsolePanel extends HTMLElement {
       if (this._seenTab !== this._tab) { this._seenTab = this._tab; this._ws({ type: "console/metrics/seen", screen: "settings_" + (this._tab === "settings" ? "general" : this._tab) }).catch(() => {}); }
       if (this._tab === "settings") {
         this._backup = await this._ws({ type: "console/backup/status" });
-        try { this._voice = await (await this._hass.fetchWithAuth("/api/console/voice/mine")).json(); } catch (e) { this._voice = null; }
       }
       if (this._tab === "features") {
         try { this._features = await this._ws({ type: "console/features" }); } catch (e) { this._features = null; }
@@ -214,14 +215,11 @@ class ConsolePanel extends HTMLElement {
       <section><h2>Who's home</h2>
         <p class="soft">What Home Assistant thinks right now. To change who is tracked, or how: Settings → People.</p>${presence}
         <div class="row"><a href="/config/person">Open People</a></div></section>
-      <section><h2>What you've asked</h2>
-        <p class="soft">What you and Console say in the chat card is kept on this box as chats, each with the work behind Console's replies (where a request went, its thinking, the tools it used), so a chat is still there when you open it again. It never leaves the box, and each person signed in to Home Assistant has their own. Yours hold <b>${k.my_chat_messages}</b> message${k.my_chat_messages === 1 ? "" : "s"} (your newest 200 chats are kept). To delete one chat, use Delete under its first comment in the chat card.</p>
-        <div class="row"><button class="act danger" data-do="chat-clear" ${k.my_chat_messages ? "" : "disabled"}>Delete my chat history</button></div>
-        <p class="soft" style="margin-top:12px">Home Assistant itself also holds the last few voice requests in memory for its own debug view, until it restarts. Right now it holds <b>${k.assist_runs}</b>.</p>
+      <section><h2>Your own things</h2>
+        <p class="soft">Your chats, your voice, your website sign-ins and your devices are on <a href="#profile" data-do="profile">your profile</a>.</p></section>
+      <section><h2>The last voice requests</h2>
+        <p class="soft">Home Assistant itself holds the last few voice requests in memory for its own debug view, until it restarts. Right now it holds <b>${k.assist_runs}</b>.</p>
         ${admin ? `<div class="row"><button class="act" data-do="assist-clear" ${k.assist_runs ? "" : "disabled"}>Clear them now</button></div>` : ""}</section>
-      ${k.my_website_sign_ins ? `<section><h2>Your website sign-ins</h2>
-        <p class="soft">When Console uses a website for you and you sign in, the browser stays signed in for next time. That is kept by <a href="https://browser-use.com" target="_blank" rel="noopener">Browser Use</a>, whose browsers Console rents, apart from everyone else's, and not on this box. Your passwords are never seen by Console.</p>
-        <div class="row"><button class="act danger" data-do="browser-forget">Erase my website sign-ins</button></div></section>` : ""}
       <section><h2>Learned sentences</h2>
         <p class="soft">Phrasings this household says often, taught to Home Assistant's own agent so they run at home without the cloud.</p>${learned}</section>
       <section><h2>What is sent out</h2>
@@ -255,15 +253,7 @@ class ConsolePanel extends HTMLElement {
 
   _settings(s) {
     const admin = s.is_admin;
-    const v = this._voice || {};
     return `
-      <section id="voice"><h2>Your voice</h2>
-        ${v.made ? `<p><b>Only you are listened to</b></p>
-        <p class="soft">When you talk to Console on your account it checks, on this box, that it's you. Other people and the television are left alone, and what they say doesn't leave the house. Learned ${day(v.made)}. It's a filter, not a lock: a good recording of you could pass, so anything that asks for your yes still asks.</p>
-        <div class="row"><button class="act" data-do="voice-learn">Teach it again</button><button class="act danger" data-do="voice-forget">Forget my voice</button></div>`
-        : `<p class="soft">Teach Console your voice and it listens only to you when you talk to it on your account, however many people are in the room. It takes about half a minute. What your voice is like stays on this box as numbers; the recording isn't kept.</p>
-        ${v.available === false ? `<p class="soft">This Home Assistant can't compare voices: a part it needs isn't installed.</p>` : `<div class="row"><button class="act" data-do="voice-learn">Teach Console my voice</button></div>`}`}
-        <p class="soft" role="status">${esc(this._voiceSaid || "")}</p></section>
       <section><h2>Your house's name</h2>
         ${admin ? `<p class="soft"><label for="house-name">What this house is called here, in Home Assistant and on Console's site. If it runs on an Arduino board, the board takes the name too, within a minute: “Lake House” is <code>lake-house</code> on your network.</label></p>
         <form class="row" id="house-form"><input type="text" id="house-name" maxlength="60" autocomplete="off" value="${esc(this._houseName ?? this._hass.config.location_name)}" style="flex:1;min-width:180px;width:auto"><button class="act" type="submit">Save</button></form>` : `<p><b>${esc(this._hass.config.location_name)}</b></p><p class="soft">Someone who looks after this house can change it.</p>`}
@@ -398,7 +388,7 @@ class ConsolePanel extends HTMLElement {
     if (!s) return;
     const root = this.shadowRoot;
     if (s.error) { root.innerHTML = `<style>${STYLE}</style><header>${TITLE}</header><main><section><h2>Console didn't answer</h2><p class="soft">${esc(s.error)}</p></section></main>`; return; }
-    const body = this._tab === "plan" ? this._plan(s) : this._tab === "knows" ? this._knowsTab(s) : this._tab === "features" ? this._featuresTab(s) : this._tab === "box" ? "<console-box></console-box>" : this._settings(s);
+    const body = this._tab === "plan" ? this._plan(s) : this._tab === "knows" ? this._knowsTab(s) : this._tab === "features" ? this._featuresTab(s) : this._tab === "box" ? "<console-box></console-box>" : this._tab === "profile" ? `<div id="profile"></div>` : this._settings(s);
     root.innerHTML = `<style>${STYLE}</style>
       <header><span id="menu"></span><span>${TITLE}</span></header>
       <nav>${TABS.filter(([key]) => key !== "box" || s.is_admin).map(([key, name]) => `<button data-tab="${key}" class="${key === this._tab ? "on" : ""}">${name}</button>`).join("")}</nav>
@@ -409,6 +399,11 @@ class ConsolePanel extends HTMLElement {
     menu.hass = this._hass; menu.narrow = this._narrow;
     root.getElementById("menu").appendChild(menu);
     const box = root.querySelector("console-box"); if (box) box.hass = this._hass;
+    if (this._tab === "profile") {   // one element, kept: what's half typed on it outlives a redraw of the page around it
+      this._profile = this._profile || document.createElement("console-profile");
+      this._profile.hass = this._hass;
+      root.getElementById("profile").appendChild(this._profile);
+    } else this._profile = null;
     const nav = root.querySelector("nav"), on = nav.querySelector(".on"); // on a phone the tabs are wider than the screen
     if (on) nav.scrollLeft = on.offsetLeft - (nav.clientWidth - on.offsetWidth) / 2;
     root.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => { this._tab = b.dataset.tab; this._said = ""; this._houseName = null; this._houseSaid = ""; this._editing = null; this._code = null; this._load(); }));
@@ -423,17 +418,7 @@ class ConsolePanel extends HTMLElement {
 
   async _do(what, at) {
     try {
-      if (what === "voice-learn") {
-        const { Lesson } = await import("./console-voice.js");
-        this._voiceSaid = "";
-        new Lesson({ host: document.body, fetch: (path, options) => this._hass.fetchWithAuth(path, options), ended: () => this._load() });
-        return;
-      }
-      else if (what === "voice-forget") {
-        if (!confirm("Forget your voice? Console goes back to listening to anyone who talks on your account.")) return;
-        const done = await this._hass.fetchWithAuth("/api/console/voice/mine", { method: "DELETE" });
-        this._voiceSaid = done.ok ? "Forgotten. Console listens to anyone who talks on your account." : "That didn't work. Try again.";
-      }
+      if (what === "profile") { this._tab = "profile"; this._said = ""; }
       else if (what === "house-name") {
         const name = (this._houseName ?? this._hass.config.location_name).trim().replace(/\s+/g, " ");
         if (!name) { this._houseSaid = "Give the house a name."; return this._draw(); }
@@ -445,8 +430,6 @@ class ConsolePanel extends HTMLElement {
       else if (what === "mem-save") { await this._ws({ type: "console/memory/write", name: this._editing.name, text: this.shadowRoot.getElementById("memtext").value }); this._editing = null; this._said = "Saved."; }
       else if (what === "mem-delete") { if (!confirm(`Delete the note “${this._editing.name}”? It can be brought back from Sunrise's history.`)) return; await this._ws({ type: "console/memory/delete", name: this._editing.name }); this._editing = null; this._said = "Deleted."; }
       else if (what === "forget") { await this._ws({ type: "console/learned/forget", sentence_id: at.id }); this._said = "Forgotten. That sentence goes to the cloud agent again."; }
-      else if (what === "browser-forget") { if (!confirm("Erase your saved website sign-ins? You'll sign in again the next time Console uses those websites.")) return; const r = await this._ws({ type: "console/browser/forget" }); this._said = r.says; }
-      else if (what === "chat-clear") { if (!confirm("Delete your chat history from this box? It can't be brought back.")) return; const r = await this._ws({ type: "console/chat/clear" }); this._said = `Deleted ${r.deleted} messages.`; }
       else if (what === "assist-clear") { const r = await this._ws({ type: "console/assist/clear" }); this._said = `Cleared ${r.cleared}.`; }
       else if (what === "rebuild") { const r = await this._ws({ type: "console/dashboard/rebuild" }); this._said = r.ok ? `Home dashboard: ${r.did}.` : r.why; }
       else if (what === "switch") {

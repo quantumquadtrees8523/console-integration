@@ -537,6 +537,9 @@
             },
             "music_panel": {
               "$ref": "#/$defs/count"
+            },
+            "settings_profile": {
+              "$ref": "#/$defs/count"
             }
           }
         },
@@ -792,7 +795,8 @@
               "settings_knows",
               "settings_features",
               "settings_general",
-              "music_panel"
+              "music_panel",
+              "settings_profile"
             ]
           }
         }
@@ -1006,6 +1010,7 @@
                 "own",
                 "page",
                 "plan",
+                "profile",
                 "quick",
                 "read",
                 "reading",

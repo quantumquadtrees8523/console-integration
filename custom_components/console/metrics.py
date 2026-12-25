@@ -91,7 +91,8 @@ _SKILLS = (
     "wifi-diagnosis",
 )  # fmt: skip
 _AGENTS = ("cloud_agent", "assist_local", "connector", "support", "taps")
-_SCREENS = ("chat_card", "settings_plan", "settings_knows", "settings_features", "settings_general", "music_panel")
+_SCREENS = ("chat_card", "settings_plan", "settings_knows", "settings_features", "settings_general", "music_panel",
+            "settings_profile")
 
 # The single registration point. Kinds: features, tools, skills, agents, surfaces, screens.
 REGISTRY: tuple[Entry, ...] = (

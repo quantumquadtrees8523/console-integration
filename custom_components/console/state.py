@@ -84,6 +84,7 @@ def _fresh() -> dict[str, Any]:
         # household turns one off
         "switches": {"cloud": True, "ai": True, "updates": True, "metrics": True},
         "site": None,  # the relay's address for this household, as the relay last gave it
+        "site_sign_in": None,  # the id of the Home Assistant sign-in the relay's hub uses: never the key itself (devices.py)
         "unlinked": False,  # the household erased its data here: the relay is refused until they reconnect
         # What kind of thing each request was (topics.py), by month, not yet sent; and the batch being
         # sent, kept unchanged until the relay says it was counted.

@@ -98,6 +98,7 @@ class ConfigView(HomeAssistantView):
         if not data.switch("cloud"):
             return self.json_message("Cloud access is turned off for this house.", 423)
         data.apply_relay_config(body)
+        data.data["site_sign_in"] = request.get(KEY_HASS_REFRESH_TOKEN_ID)
         await data.nudges.point_home_at_the_site()
         await data.async_save_now()
         hass.async_create_task(data.browsers.settle_owed(), "console: saved website sign-ins still to erase")

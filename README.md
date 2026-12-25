@@ -61,7 +61,7 @@ on the house's own key and allowance. The house keeps no recording. The AI and c
 ### Only listening to you
 
 Teach Console your voice and it listens only to you when you talk to it on your account: **Console settings →
-General → Your voice**, **Only listen to me** on a call, or ask for it in the chat. You read four short lines, about
+Your profile → Your voice**, **Only listen to me** on a call, or ask for it in the chat. You read four short lines, about
 half a minute. Anyone in the house can do it for their own account; nobody can do it for somebody else.
 
 - Every recording from your account is then checked on the box before anything else happens to it. Somebody else's
@@ -101,7 +101,7 @@ in Console's chat and Console opens a web browser and does it there. It's for ad
 - The browser is rented from [Browser Use](https://browser-use.com), which handles the pages it opens. It closes when the
   answer is there, and after ten minutes at the latest. A house has ten hours a month.
 - A website you signed in to stays signed in for next time, apart from everyone else's. **Erase my website sign-ins**, in
-  Console settings under "What the house knows about you", ends that. So does asking for it.
+  Console settings under "Your profile", ends that. So does asking for it.
 - The agent that uses the website knows only what you asked for. It can't see or touch the house.
 - It has a switch of its own under AI features.
 

@@ -13,7 +13,7 @@ import probatio as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 
-from . import backups, dashboard, features, knows, metrics, overlap, preferences, suggestions, voice, wipe, wording
+from . import backups, dashboard, devices, features, knows, metrics, overlap, preferences, suggestions, voice, wipe, wording
 from .const import DOMAIN, PATH_CHAT, ROUTE_LOCAL
 from .history import new_id
 from .status import status
@@ -31,6 +31,8 @@ def async_setup(hass: HomeAssistant) -> None:
         ws_status,
         ws_onboarding_offered,
         ws_knows,
+        ws_profile,
+        ws_profile_end,
         ws_memory_read,
         ws_memory_write,
         ws_memory_delete,
@@ -111,9 +113,39 @@ async def ws_knows(hass: HomeAssistant, connection: websocket_api.ActiveConnecti
     answer = await knows.everything(hass, hass.data[DOMAIN])
     if hass.data[DOMAIN].logins.is_guest(connection.user.id):
         answer["memory"] = []  # the household's notes aren't a guest's to read, here or by asking
-    answer["my_website_sign_ins"] = hass.data[DOMAIN].browsers.remembers(connection.user.id)
-    answer["my_chat_messages"] = hass.data[DOMAIN].history.count(connection.user.id)
     connection.send_result(msg["id"], answer)
+
+
+@websocket_api.websocket_command({vol.Required("type"): "console/profile"})
+@websocket_api.async_response
+async def ws_profile(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """The signed-in person's own page: who they are here, what they're signed in on, and what is kept of theirs."""
+    data, user = hass.data[DOMAIN], connection.user
+    role = "owner" if user.is_owner else "admin" if user.is_admin else "guest" if data.logins.is_guest(user.id) else "member"
+    made = await data.logins.made_here(user.id)
+    has_password = any(one.auth_provider_type == "homeassistant" for one in user.credentials)
+    connection.send_result(msg["id"], {
+        "name": user.name or "",
+        "role": role,
+        "words": wording.PROFILE_ROLES[role],
+        "password": "none" if made else "yes" if has_password else "elsewhere",
+        "site": data.data.get("site"),
+        "devices": devices.mine(hass, user, connection.refresh_token_id, data.data.get("site"), data.data.get("site_sign_in")),
+        "voice": {"made": data.voices.made(user.id), "available": await data.voices.available()},
+        "chat_messages": data.history.count(user.id),
+        "website_sign_ins": data.browsers.remembers(user.id),
+    })
+
+
+@websocket_api.websocket_command({vol.Required("type"): "console/profile/end", vol.Required("device"): str})
+@websocket_api.async_response
+async def ws_profile_end(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Sign out one of the person's own devices."""
+    data = hass.data[DOMAIN]
+    if await devices.end_mine(hass, connection.user, msg["device"], connection.refresh_token_id, data.data.get("site"), data.data.get("site_sign_in")):
+        connection.send_result(msg["id"], {"ok": True})
+    else:
+        connection.send_error(msg["id"], "not_found", wording.PROFILE_NO_DEVICE)
 
 
 @websocket_api.websocket_command({vol.Required("type"): "console/memory/read", vol.Required("name"): str})

@@ -213,6 +213,11 @@ class Logins:
             pairs = {**await self._known(), **(await self._kept())["links"]}
             return {user_id: person_id for person_id, user_id in pairs.items()}
 
+    async def made_here(self, user_id: str) -> bool:
+        """Whether Console made this login: it opens with Google, and nobody was ever told its password."""
+        async with self._lock:
+            return user_id in (await self._known()).values()
+
     async def user_of(self, person_id: str) -> User | None:
         """The login this person uses here now."""
         async with self._lock:
