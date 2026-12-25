@@ -7,6 +7,11 @@ sign-in, and a webhook that needs none and can call services as the person. Endi
 doesn't say which sign-in is which phone's, so a person's other phones with the same app are signed out with it, and
 `also` names them; they sign in again.
 
+Each person sees and ends their own on their profile page (`mine`, `end_mine`; owner, 2026-12-25: "a singular profile
+page"). Some can't be ended there, and say why (`kept`): the one they're holding, a phone that would take that one with
+it, a browser that came through Console's site (which would let it straight back in: the site ends those), and the
+site's own way into the house.
+
 Nothing here says where a device was: no address leaves the house.
 """
 
@@ -22,6 +27,7 @@ from homeassistant.core import HomeAssistant
 from .people import Logins
 
 PHONE = "phone_"  # before a phone's id, which is its config entry's; any other id is a sign-in's
+HUB = "Console hub "  # what the hub calls the key it makes for itself (console-relay, hub/console/app/owner.py)
 APPS = {"https://home-assistant.io/android": "android", "https://home-assistant.io/iOS": "apple"}
 
 
@@ -105,3 +111,30 @@ async def end(hass: HomeAssistant, user: User, device: str, spare: str | None) -
         return False
     hass.auth.async_remove_refresh_token(found)
     return True
+
+
+def mine(hass: HomeAssistant, user: User, here: str | None, site: str | None, relay: str | None) -> list[dict[str, Any]]:
+    """This person's own devices. `here`: the sign-in they're asking with; `site`: Console's site's address; `relay`: the
+    sign-in the site itself uses. `kept` says why one can't be ended here: "here", "together", "site", "relay", or None."""
+    holding = user.refresh_tokens.get(here or "")
+    app = APPS.get((holding.client_id or "").rstrip("/")) if holding else None
+    apps = {PHONE + phone.entry_id: _app(phone) for phone in _phones(hass, user)}
+    host = urlsplit(site or "").hostname
+
+    def kept(one: dict[str, Any]) -> str | None:
+        if one["id"] == relay or (one["kind"] == "key" and one["name"].startswith(HUB)):
+            return "relay"
+        if one["id"] == here:
+            return "here"
+        if app and apps.get(one["id"]) == app:
+            return "together" if one["also"] else "here"
+        return "site" if host and one["kind"] == "browser" and one["name"] == host else None
+
+    return [one | {"kept": kept(one)} for one in _devices(hass, user, None)]
+
+
+async def end_mine(hass: HomeAssistant, user: User, device: str, here: str | None, site: str | None, relay: str | None) -> bool:
+    """End one of their own. False when they have no such device, or it isn't one that ends here."""
+    if not any(one["id"] == device and one["kept"] is None for one in mine(hass, user, here, site, relay)):
+        return False
+    return await end(hass, user, device, None)

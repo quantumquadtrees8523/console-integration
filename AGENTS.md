@@ -44,6 +44,11 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
 - **An admin can clear access** (owner, 2026-12-24: "either clear the entire user or else clear individual devices").
   `devices.py` lists what is signed in and ends one device or a whole login; the site's People list asks for it. A new
   way in for someone (a token, a webhook, an app's own login) has to end there too, or clearing isn't clearing.
+- **One profile page** (owner, 2026-12-25: "a singular profile page", "in console settings"; `www/console-profile.js`,
+  `console/profile`). Whatever is a person's own (their role here, devices, voice, chats, sign-ins, password, how it looks
+  to them) goes there and in no other tab, and only ever about the person signed in. Browsers signed in through Console's
+  site are ended by the site, never here alone: the site would let them straight back in. The site's own sign-in is shown
+  and can't be ended there, or the house loses its site.
 - **House rules hold on every way Console switches things** (`kept.py`). Sunrise keeps them, and its tools hold them;
   anything here that switches something without Sunrise's tools asks `kept.holds` first, or it's a way round them.
 - Console can be changed by asking (`preferences.py`, the `settings` tool): how hard it thinks, quiet hours, its

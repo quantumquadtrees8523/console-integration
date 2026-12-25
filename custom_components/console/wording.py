@@ -1247,6 +1247,7 @@ METRIC_NAMES = {
         "settings_features": "the AI features tab",
         "settings_general": "the General tab",
         "music_panel": "the Music Assistant page",
+        "settings_profile": "the profile tab",
     },
 }
 
@@ -1295,3 +1296,12 @@ METRICS_PAGE = {
     "held": "The check on this report failed, so nothing is being sent. That is a fault in Console, not in your house.",
     "erase": "Erasing Console's data (General) erases these counts here and at the relay.",
 }
+
+# Your profile, the first tab of Console settings (www/console-profile.js): what each role is here, to the person who has it.
+PROFILE_ROLES = {
+    "owner": "You own this home. You can use and change everything in it, and decide who else can.",
+    "admin": "You look after this home. You can use and change everything in it, and invite people.",
+    "member": "You live with this home. You can use everything that's shared here, and make routines of your own.",
+    "guest": "You're here for a stay. You can use what's shared here, and routines you make go when you do.",
+}
+PROFILE_NO_DEVICE = "That device isn't signed in any more, or can't be signed out from here."

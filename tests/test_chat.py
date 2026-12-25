@@ -159,8 +159,8 @@ async def test_a_chat_is_a_thread_kept_on_the_box_and_comes_back_ten_at_a_time(h
 
     await client.send_json({"id": 902, "type": "console/chat/clear"})
     assert (await client.receive_json())["result"] == {"deleted": 24}
-    await client.send_json({"id": 903, "type": "console/knows"})
-    assert (await client.receive_json())["result"]["my_chat_messages"] == 0
+    await client.send_json({"id": 903, "type": "console/profile"})
+    assert (await client.receive_json())["result"]["chat_messages"] == 0
 
 
 async def test_the_work_behind_a_reply_is_kept_in_its_thread(hass, console, model, lights_off, hass_ws_client):
