@@ -2,7 +2,7 @@
 
 DOMAIN = "console"
 NAME = "Console"
-VERSION = "0.37.0"
+VERSION = "0.38.0"
 
 AGENT_NAME = "Console"
 
@@ -38,6 +38,7 @@ WRAP_UP_S = 25
 # Using a website for someone (browse.py): how long one stretch may take, its steps, what it may cost, and how much of
 # the browser's own ten minutes has to be left to begin another.
 BROWSE_S = 240
+BROWSE_WHOLE_S = 720  # and all of it, when the person takes the browser over: its own ten minutes, and opening it
 BROWSE_STEPS = 30
 BROWSE_USD = 0.05
 BROWSE_MARGIN_S = 20

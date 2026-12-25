@@ -36,7 +36,7 @@ from homeassistant.util import slugify
 from . import browse, connect, features, kept, metrics, openrouter, preferences, router, timings, toolbox, tools, topics, wording
 from .const import (
     AGENT_NAME,
-    BROWSE_S,
+    BROWSE_WHOLE_S,
     DOMAIN,
     EFFORT_FAST,
     EFFORT_FULL,
@@ -1013,7 +1013,7 @@ class ConsoleAgent(conversation.ConversationEntity):
 
             turn.words = ""
             try:
-                async with asyncio.timeout(max(TOOL_S, turn.until - running) if calls != browsing[:1] else BROWSE_S + TOOL_S * 2):
+                async with asyncio.timeout(max(TOOL_S, turn.until - running) if calls != browsing[:1] else BROWSE_WHOLE_S):
                     await turn.stop.race(use(), grace=GRACE_S, leave=True)
             except TimeoutError as error:
                 raise GaveUp("a tool didn't come back") from error

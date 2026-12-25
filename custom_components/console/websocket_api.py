@@ -71,6 +71,7 @@ def async_setup(hass: HomeAssistant) -> None:
         ws_update_now,
         ws_chat_feed,
         ws_browser_view,
+        ws_browser_drive,
         ws_browser_forget,
     ):
         websocket_api.async_register_command(hass, command)
@@ -657,9 +658,16 @@ async def ws_update_now(hass: HomeAssistant, connection: websocket_api.ActiveCon
 @websocket_api.websocket_command({vol.Required("type"): "console/browser/view", vol.Required("browser"): str})
 @callback
 def ws_browser_view(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
-    """The web browser that waits for this person (browse.py), to show under the question. Its address is control of
-    it, so only they get it, only while it waits, and nothing here keeps it."""
+    """The web browser Console is using for this person (browse.py), to watch or use in the chat. Its address is control
+    of it, so only they get it, only while it's open, and nothing here keeps it."""
     connection.send_result(msg["id"], hass.data[DOMAIN].browsers.view(connection.user.id, msg["browser"]))
+
+
+@websocket_api.websocket_command({vol.Required("type"): "console/browser/drive", vol.Required("browser"): str, vol.Required("mine"): bool, vol.Optional("note", default=""): str})
+@callback
+def ws_browser_drive(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Take that browser over from the agent (`mine`), or give it back, with a few words for it if there are any."""
+    connection.send_result(msg["id"], hass.data[DOMAIN].browsers.drive(connection.user.id, msg["browser"], msg["mine"], msg["note"]))
 
 
 @websocket_api.websocket_command({vol.Required("type"): "console/browser/forget"})

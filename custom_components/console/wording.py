@@ -98,18 +98,20 @@ BROWSER_GONE = "That browser has closed. Ask me again and I'll open a new one."
 BROWSER_CLOSED = "I closed the browser."
 BROWSER_NOT_PRESSED = "OK, I didn't press it, and I closed the browser."
 BROWSER_OPENING = "Opening a web browser"
+BROWSER_YOURS = "You have the browser"
+BROWSER_BACK = "Thanks. I'm going on from there."
 BROWSER_YOU_SAID_YES = "You said yes to this."
 BROWSER_FORGOTTEN = "Done. Your saved website sign-ins are erased."
 BROWSER_NOT_FORGOTTEN = "I couldn't erase them just now. I'll keep trying by myself until they're gone."
 BROWSER_NOTHING_SAVED = "I have no saved website sign-ins for you."
 _BROWSER_LOOKS_AWAY = "I'm not looking while you do. Tap “I'm done” when you've finished."
 BROWSER_TURN = {  # why the browser is handed over -> what the person is told, about {site}
-    "sign_in": "{site} wants you to sign in. Do it here, in the browser below. " + _BROWSER_LOOKS_AWAY,
-    "code": "{site} wants a code from you. Type it here, in the browser below. " + _BROWSER_LOOKS_AWAY,
-    "robot_check": "{site} wants to know there's a person here. Answer it in the browser below. " + _BROWSER_LOOKS_AWAY,
-    "payment": "{site} wants payment details, and those are yours to type, in the browser below. Check the total first. " + _BROWSER_LOOKS_AWAY,
-    "upload": "{site} wants a file, and only you can add one. Do it in the browser below. " + _BROWSER_LOOKS_AWAY,
-    "stuck": "I'm stuck on {site}. Have a look in the browser below and do the next bit if you can. " + _BROWSER_LOOKS_AWAY,
+    "sign_in": "{site} wants you to sign in. Do it in the browser on your screen. " + _BROWSER_LOOKS_AWAY,
+    "code": "{site} wants a code from you. Type it in the browser on your screen. " + _BROWSER_LOOKS_AWAY,
+    "robot_check": "{site} wants to know there's a person here. Answer it in the browser on your screen. " + _BROWSER_LOOKS_AWAY,
+    "payment": "{site} wants payment details, and those are yours to type, in the browser on your screen. Check the total first. " + _BROWSER_LOOKS_AWAY,
+    "upload": "{site} wants a file, and only you can add one. Do it in the browser on your screen. " + _BROWSER_LOOKS_AWAY,
+    "stuck": "I'm stuck on {site}. Have a look in the browser on your screen and do the next bit if you can. " + _BROWSER_LOOKS_AWAY,
 }
 
 
@@ -121,7 +123,7 @@ def browser_ask(button: str, site: str, filled: list[list[str]]) -> str:
     """Before something is sent: which button, where, and what Console put in. All of it is shown as text, whatever it says."""
     plain = str.maketrans({c: " " for c in "[]()*`\n"})
     rows = "".join(f"\n- {name.translate(plain).strip()}: {value.translate(plain).strip()}" for name, value in filled)
-    return f"Shall I press “{button.translate(plain).strip()}” on {site.removeprefix('www.')}?" + (f" I filled in:\n{rows}" if rows else "") + "\n\nYou can check the page below."
+    return f"Shall I press “{button.translate(plain).strip()}” on {site.removeprefix('www.')}?" + (f" I filled in:\n{rows}" if rows else "") + "\n\nYou can check the page in the browser on your screen."
 
 
 def browser_pressing(button: str, site: str) -> str:

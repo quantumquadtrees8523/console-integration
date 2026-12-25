@@ -116,6 +116,10 @@ class Trail:
             self.came = how
             self._emit({"kind": "outcome", "outcome": how})
 
+    def browser(self, id: str, state: str) -> None:
+        """The web browser that's open for this person (browse.py), and who has it now. Never its address."""
+        self._emit({"kind": "browser", "id": id, "state": state})
+
     def meta(self, **facts: Any) -> None:
         self._emit({"kind": "meta", **facts})
 
