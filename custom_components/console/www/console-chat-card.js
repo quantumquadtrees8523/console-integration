@@ -31,6 +31,7 @@
 import { firstName, halts, hello, houseLine } from "./console-hearth.js";
 import "./console-homes.js"; // the home you're in and the way to your others, at the top of the main screen
 import { draw } from "./console-steps.js";
+import { Screen, SCREEN_STYLE } from "./console-browser.js";   // the web browser Console uses for them: to watch, and take over
 
 const TASK_MS = 1000;       // something an agent does outside this chat is shown once it takes this long
 const SENSOR = "sensor.console_cloud_agent";
@@ -142,10 +143,6 @@ const STYLE = `
   .msg .say { min-height: 44px; padding: 0 20px; border-radius: 22px; border: 0; background: var(--primary-color); color: var(--text-primary-color, #fff); font: inherit; font-weight: 600; cursor: pointer; }
   .msg .says { display: flex; flex-wrap: wrap; gap: 8px; }
   .msg .say + .say { background: none; border: 1px solid var(--divider-color); color: var(--primary-text-color); }
-  .browser { display: grid; gap: 6px; margin-top: 10px; }
-  .browser iframe { width: 100%; height: clamp(260px, 46vh, 620px); border: 1px solid var(--divider-color); border-radius: 14px; background: #fff; box-sizing: border-box; }
-  .cb:has(.browser) { flex: 1; } .cb:has(.browser) > .bubble { align-self: stretch; }
-  .browser p { margin: 0; font-size: 13px; color: var(--secondary-text-color); }
   .msg .say:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
   .bar, .welcome { display: none; }
 
@@ -351,6 +348,7 @@ class ConsoleChatCard extends HTMLElement {
   }
 
   disconnectedCallback() {
+    if (this._web) this._web.close();
     if (this._call && this._call.end) this._call.end();
     if (this._dictation) this._dictation.stop();
     clearInterval(this._timer); this._timer = null;
@@ -378,7 +376,7 @@ class ConsoleChatCard extends HTMLElement {
 
   _build() {
     const root = this.shadowRoot;
-    root.innerHTML = `<style>${STYLE}</style>
+    root.innerHTML = `<style>${STYLE}${SCREEN_STYLE}</style>
       <ha-card>
         <div class="banner" hidden></div>
         <div class="bar">${this._front ? "<console-homes></console-homes>" : ""}<span></span><button class="fresh" type="button">New chat</button><button class="pick" type="button" aria-haspopup="dialog" aria-expanded="false" hidden></button><button class="all" type="button">Earlier chats</button></div>
@@ -398,6 +396,7 @@ class ConsoleChatCard extends HTMLElement {
       </ha-card>`;
     if (this._config.title) root.querySelector("ha-card").setAttribute("header", this._config.title);
     this._log = root.querySelector(".log");
+    this._web = new Screen({ host: root.querySelector("ha-card"), ws: (message) => this._ws(message), failed: (text) => this._note(text) });
     this._top = root.querySelector(".top");
     this._hello = root.querySelector(".hello");
     this._suggestedRow = root.querySelector(".strip.suggested");
@@ -488,7 +487,7 @@ class ConsoleChatCard extends HTMLElement {
   // With several turns at once each has its own Stop; with one, the Stop by the box is enough.
   _ones() { for (const live of this._lives) if (live.button) live.button.hidden = this._lives.size < 2; }
 
-  _unwatch(live) { this._lives.delete(live); if (live.button) live.button.remove(); this._ones(); if (live.stop) { try { live.stop(); } catch (e) { /* already closed */ } live.stop = null; } }
+  _unwatch(live) { this._lives.delete(live); if (live.button) live.button.remove(); if (live.watch) this._web.forget(live.watch); this._ones(); if (live.stop) { try { live.stop(); } catch (e) { /* already closed */ } live.stop = null; } }
 
   // A turn ended: the card is free when it was the last one.
   _ended(live) {
@@ -875,6 +874,7 @@ class ConsoleChatCard extends HTMLElement {
     this._busy = false;
     this._runs(null);
     this._log.querySelectorAll(".post").forEach((node) => node.remove());
+    this._web.buttons.clear(); this._web.close();
     this._posts.clear();
     this._from = 0; this._more = false;
   }
@@ -948,26 +948,24 @@ class ConsoleChatCard extends HTMLElement {
   _me() { return (this._hass && this._hass.user && this._hass.user.name) || "You"; }
 
   // A question with buttons is only for the next thing said: after that, or a while later, its buttons go.
-  _unsay(under) { for (const b of under.querySelectorAll(".browser")) b.remove(); for (const b of under.querySelectorAll(".say")) { const line = b.parentNode; b.remove(); if (!line.textContent.trim()) line.remove(); } }
+  _unsay(under) {
+    for (const b of under.querySelectorAll(".watch.asked")) this._web.forget(b);
+    for (const b of under.querySelectorAll(".say")) { const line = b.parentNode; b.remove(); if (!line.textContent.trim()) line.remove(); }
+    if (under === this._log && this._web.state === "waiting") { this._web.left = true; this._web.set("giving"); }   // answered: Console goes on in it, or it's closed
+  }
 
-  // The web browser Console is using for this person, while it waits for them (browse.py). Its address is asked for each
-  // time and kept nowhere, and the box gives it only to them.
+  // The browser waits for this person (browse.py): it comes up by itself, with a button to put it away and bring it back.
   async _browser(bubble, id) {
-    let view = null;
-    try { view = await this._ws({ type: "console/browser/view", browser: id }); } catch (e) { return; }
-    if (!view || !view.open || !bubble.querySelector(".say")) return;
-    const box = el("div", "browser"), frame = document.createElement("iframe"), url = new URL(view.live_url);
-    if (url.protocol !== "https:") return;
-    url.searchParams.set("fit", "1");
-    frame.title = view.site ? `The web browser, on ${view.site}` : "The web browser";
-    frame.allow = "autoplay; clipboard-read; clipboard-write"; frame.referrerPolicy = "no-referrer";
-    frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms");
-    frame.src = url.href;
-    const line = el("p", "", `${view.site || "The web browser"} · closes by itself in about ${Math.max(1, Math.round(view.seconds / 60))} min · `), alone = el("a", "", "Open it on its own");
-    alone.href = url.href; alone.target = "_blank"; alone.rel = "noopener noreferrer";
-    line.appendChild(alone); box.append(line, frame);
-    bubble.appendChild(box);
-    bubble.closest(".turn").scrollIntoView({ block: "start" });   // what is asked, and its buttons, stay in view above the page
+    const view = await this._web.look(id);
+    if (!view || !bubble.querySelector(".say")) return;
+    const watch = this._web.button(id); watch.classList.add("asked");
+    bubble.appendChild(watch);
+    this._web.left = false;
+    await this._web.open(id);
+    const says = bubble.querySelector(".says");
+    if (!says) return;
+    bubble.closest(".turn").scrollIntoView({ block: "start" });   // what is asked stays in view, and above all its buttons
+    says.scrollIntoView({ block: "nearest" });
   }
 
   // One comment: avatar, then the name and the words in a bubble, and under it when, Reply and Copy.
@@ -1073,6 +1071,11 @@ class ConsoleChatCard extends HTMLElement {
     live.button = el("button", "one", "Stop this"); live.button.type = "button"; live.button.hidden = true;
     live.button.addEventListener("click", () => this._halt(live));
     turn.body.appendChild(live.button);
+    const web = (event) => {   // the browser this request is using: a button to watch it, and whose it is now
+      if (live.web !== event.id) { live.web = event.id; if (live.watch) this._web.forget(live.watch); live.watch = this._web.button(event.id); turn.body.insertBefore(live.watch, live.button); }
+      if (this._web.id === event.id) { this._web.left = false; this._web.set(event.state); }
+      else if (event.state === "yours") this._web.open(event.id);   // they had taken it over, and came back
+    };
     this._append(post, turn);
     this._ones();
     turn.node.scrollIntoView({ block: "nearest" });
@@ -1089,7 +1092,9 @@ class ConsoleChatCard extends HTMLElement {
       if (seq !== this._seq) return;   // the feed was drawn again meanwhile: this reply is in its chat
       const was = this._atBottom();
       turn.text = event.reply || streamed || "Done.";
-      markdown(turn.bubble, turn.text); says(turn.bubble, meta.choices); if (meta.browser) this._browser(turn.bubble, meta.browser);
+      markdown(turn.bubble, turn.text); says(turn.bubble, meta.choices);
+      if (meta.browser) this._browser(turn.bubble, meta.browser);
+      else if (this._web.left || (live.web && this._web.id === live.web)) { this._web.left = false; this._web.close(); }
       turn.bubble.hidden = false; turn.foot.hidden = false;
       if (event.error) turn.bubble.classList.add("error");
       this._name(post, event.thread_id);
@@ -1122,6 +1127,7 @@ class ConsoleChatCard extends HTMLElement {
       else if (event.kind === "first") { first(turn, event.text); }
       else if (event.kind === "text") { streamed += event.text; work.label.textContent = "Writing…"; repaint(); work.thinking = null; }
       else if (event.kind === "reset") { streamed = ""; repaint(); }
+      else if (event.kind === "browser") { web(event); }
       else if (event.kind === "meta") { meta = event; }
       else if (event.kind === "done") { finish(event); }
       else if (event.kind === "stopping") { work.label.textContent = "Stopping…"; if (call) call.progress("Stopping"); }

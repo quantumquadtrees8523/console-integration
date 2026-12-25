@@ -117,7 +117,9 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   (passwords, codes, cards) and which buttons ask first: everything not known to be harmless. Add to its lists only
   what can't send, book, buy or change anything. A yes is read by `extras.said` from the person's own words, for one
   button on one unchanged page. The browser's address is control of it: memory only, never in a log, an event, the
-  chat or the store. Administrators, in Console's own chat, ten minutes. `tests/test_browse.py` runs a real Chromium
+  chat or the store. The person can watch it from the chat and take it over (owner, 2026-12-24: "i should also be able to
+  take over from the agent"; `Browsers.drive`): while it's theirs no page is read and no model is asked, and the card
+  holds back their clicks until the box says it's theirs. Administrators, in Console's own chat, ten minutes. `tests/test_browse.py` runs a real Chromium
   against pages served from the test (`tests/web.py`); it never rents one.
 - **The box is small** (`PRINCIPLES.md`): whatever this keeps has a cap in records or bytes, what never stops arriving
   goes in a circle (`deque(maxlen=…)` in memory, as `box.py` and `timings.py` do; `ring.py` in Sunrise on disk), and

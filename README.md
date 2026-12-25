@@ -92,8 +92,12 @@ in Console's chat and Console opens a web browser and does it there. It's for ad
 
 - **It asks before anything is sent, booked, bought or changed**: which button, on which website, and what it filled in.
   Nothing is pressed until you say yes, and a yes is good for that one button.
-- **Passwords, codes, cards and files are yours.** The browser appears under Console's reply, you do that part yourself,
-  and Console doesn't look until you say you're done.
+- **You can watch, and take over.** **Watch the browser**, under the reply being written, shows it at work: beside the chat
+  on a wide screen, above the box you type in on a phone. **Take over** stops Console where it is and gives you the mouse and
+  keyboard. Console doesn't look until you give it back, with a few words if you like ("I picked the 7 pm one"), and goes
+  on from there. Your time counts toward the browser's ten minutes.
+- **Passwords, codes, cards and files are yours.** The browser appears by itself, you do that part, and Console doesn't
+  look until you say you're done.
 - The browser is rented from [Browser Use](https://browser-use.com), which handles the pages it opens. It closes when the
   answer is there, and after ten minutes at the latest. A house has ten hours a month.
 - A website you signed in to stays signed in for next time, apart from everyone else's. **Erase my website sign-ins**, in

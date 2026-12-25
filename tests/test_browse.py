@@ -413,6 +413,208 @@ async def test_the_card_gets_the_browser_and_only_its_person_does(hass, house, s
     assert house.asked[-1][0] == "forget" and not house.browsers._open
 
 
+# --- watching it, and taking it over ------------------------------------------------------------------
+
+
+async def until(true) -> None:
+    async with asyncio.timeout(20):
+        while not true():
+            await asyncio.sleep(0.01)
+
+
+def the_one(house) -> browse.Browser:
+    return house.browsers._open[house.admin.id]
+
+
+async def taken_over(hass, house, script, monkeypatch) -> tuple[asyncio.Task, browse.Browser]:
+    """A request whose agent is thinking about its next step on Luigi's page when the person takes the browser over."""
+    from custom_components.console import openrouter
+
+    thinking, whole = asyncio.Event(), openrouter.complete
+
+    async def complete(session, inference, name, messages, *args, **kwargs):
+        if script.steps and script.steps[0] == "thinks":
+            script.steps.pop(0)
+            thinking.set()
+            await asyncio.sleep(60)
+        return await whole(session, inference, name, messages, *args, **kwargs)
+
+    monkeypatch.setattr(openrouter, "complete", complete)
+    script(browse_for("Find a table"), ("go", {"address": f"{house.web.address}/book"}), "thinks")
+    asking = asyncio.create_task(chat(hass, house.admin, "find a table on Luigi's website"))
+    await asyncio.wait_for(thinking.wait(), 20)
+    browser = the_one(house)
+    assert house.browsers.view(house.admin.id, browser.id)["state"] == "working"
+    house.browsers.drive(house.admin.id, browser.id, mine=True)
+    await until(lambda: browser.driving)
+    assert house.browsers.view(house.admin.id, browser.id)["state"] == "yours"
+    return asking, browser
+
+
+async def test_the_person_takes_over_and_nothing_looks_until_its_given_back(hass, house, model, script, monkeypatch):
+    asking, browser = await taken_over(hass, house, script, monkeypatch)
+    calls, messages = len(model.calls), len(browser.messages)
+    page, looked = browser.page, []
+    with monkeypatch.context() as watched:
+        watched.setattr(page, "_ask", lambda *args, **kwargs: looked.append(args))
+        await asyncio.sleep(0.5)
+    assert not looked and len(model.calls) == calls and len(browser.messages) == messages, "while it's theirs nothing is read or asked"
+    text = (await page.read())["text"]
+    await page.write(number(text, "Name"), "Ada")  # what they did themselves
+    script((None, "It's filled in."))
+    house.browsers.drive(house.admin.id, browser.id, mine=False, note="  I put my name in  ")
+    assert await asyncio.wait_for(asking, 20) == "It's filled in."
+    last = model.calls[-1]["messages"][-1]
+    assert last["role"] == "user" and "The person says: I put my name in\n<page>" in last["content"] and "“Name”: “Ada”" in last["content"]
+    assert sum("<page>" in str(m["content"]) for m in model.calls[-1]["messages"][1:]) == 1, "only the newest page is kept"
+    assert not house.browsers._open
+
+
+async def test_its_a_size_a_person_can_watch(page):
+    size = await page._ask("Runtime.evaluate", {"expression": "outerWidth", "returnByValue": True})
+    assert size["result"]["value"] == cdp.SIZE["width"]
+
+
+async def test_a_press_waits_for_a_page_thats_still_moving(page, site, monkeypatch):
+    await page.go(f"{site.address}/book")
+    places, pressed, whole = [{"x": 10, "y": 10}, {"x": 60, "y": 90}, {"x": 60, "y": 90}], [], page._ask
+
+    async def on(what, *args):
+        return places.pop(0)
+
+    async def asks(method, params=None, **kwargs):
+        if method != "Input.dispatchMouseEvent":
+            return await whole(method, params, **kwargs)
+        pressed.append((params["x"], params["y"]))
+        return {}
+
+    monkeypatch.setattr(page, "_on", on)
+    monkeypatch.setattr(page, "_ask", asks)
+    await page.press(1)
+    assert set(pressed) == {(60, 90)}
+
+
+async def test_a_step_under_way_is_finished_first_and_the_next_one_is_off(hass, house, model, script, monkeypatch):
+    whole, begun, finished = cdp.Page.go, asyncio.Event(), []
+
+    async def go(self, address):
+        begun.set()
+        await asyncio.sleep(0.3)
+        await whole(self, address)
+        finished.append(address)
+
+    monkeypatch.setattr(cdp.Page, "go", go)
+    script(browse_for("Read"), ("go", {"address": f"{house.web.address}/"}), (None, "Open until 10."))
+    asking = asyncio.create_task(chat(hass, house.admin, "when does Luigi's website say they close"))
+    await asyncio.wait_for(begun.wait(), 20)
+    browser = the_one(house)
+    house.browsers.drive(house.admin.id, browser.id, mine=True)
+    assert not browser.driving, "not theirs before it has finished"
+    calls = len(model.calls)
+    await until(lambda: browser.driving)
+    assert len(finished) == 1 and len(model.calls) == calls
+    house.browsers.drive(house.admin.id, browser.id, mine=False)
+    assert await asyncio.wait_for(asking, 20) == "Open until 10."
+
+
+async def test_an_answer_that_comes_as_they_take_over_waits(hass, house, model, script):
+    def answers(_page):
+        house.browsers.drive(house.admin.id, the_one(house).id, mine=True)
+        return None, "Too early."
+
+    script(browse_for("Read"), ("go", {"address": f"{house.web.address}/"}), answers, (None, "Now it's done."))
+    asking = asyncio.create_task(chat(hass, house.admin, "look at Luigi's website"))
+    await until(lambda: house.browsers._open and the_one(house).driving)
+    house.browsers.drive(house.admin.id, the_one(house).id, mine=False)
+    assert await asyncio.wait_for(asking, 20) == "Now it's done."
+
+
+async def test_saying_done_gives_it_back(hass, house, model, script, monkeypatch):
+    asking, browser = await taken_over(hass, house, script, monkeypatch)
+    assert house.browsers.answered(house.admin.id, "chat-1", "what's the weather?") is None
+    assert house.browsers.answered(house.admin.id, "another-chat", "I'm done") != "back"
+    script((None, "There's one at seven."))
+    assert await chat(hass, house.admin, "ok, I'm done") == wording.BROWSER_BACK
+    assert await asyncio.wait_for(asking, 20) == "There's one at seven."
+
+
+async def test_stop_works_while_its_theirs(hass, house, script, monkeypatch):
+    asking, browser = await taken_over(hass, house, script, monkeypatch)
+    for stop in list(house.stops.values()):
+        stop.press()
+    await asyncio.wait_for(asking, 20)
+    await hass.async_block_till_done()
+    assert browser.closed and house.asked[-1][0] == "stop" and not house.browsers._open
+
+
+@pytest.mark.parametrize(("how", "words"), [("time", wording.BROWSER_RAN_OUT), ("off", wording.BROWSER_SWITCHED_OFF)])
+async def test_its_theirs_no_longer_than_it_lives(hass, house, script, monkeypatch, how, words):
+    asking, browser = await taken_over(hass, house, script, monkeypatch)
+    if how == "off":
+        features.set_on(house, features.BROWSER, False)
+    else:
+        await house.browsers.close(browser)  # what its own clock does
+    assert await asyncio.wait_for(asking, 20) == words
+
+
+async def test_their_time_isnt_the_agents(hass, house, model, script, monkeypatch):
+    monkeypatch.setattr(browse, "BROWSE_S", 2)
+    asking, browser = await taken_over(hass, house, script, monkeypatch)
+    await asyncio.sleep(2.2)
+    script((None, "There's one at seven."))
+    house.browsers.drive(house.admin.id, browser.id, mine=False)
+    assert await asyncio.wait_for(asking, 20) == "There's one at seven."
+    assert model.calls[-1]["tools"], "it had time left to go on"
+
+
+async def test_a_request_may_last_as_long_as_its_browser():
+    from custom_components.console.const import BROWSE_S, BROWSE_WHOLE_S, WRAP_UP_S
+
+    assert BROWSE_WHOLE_S >= 600 + 40 + WRAP_UP_S * 2 > BROWSE_S
+
+
+async def test_the_card_hears_whose_it_is_and_nobody_else_can_drive(hass, house, script, monkeypatch, hass_ws_client, hass_admin_user, hass_read_only_access_token):
+    from custom_components.console import openrouter
+
+    thinking, whole = asyncio.Event(), openrouter.complete
+
+    async def complete(*args, **kwargs):
+        if len(script.steps) == 1 and not thinking.is_set():
+            thinking.set()
+            await asyncio.sleep(60)
+        return await whole(*args, **kwargs)
+
+    monkeypatch.setattr(openrouter, "complete", complete)
+    script(browse_for("Read"), ("go", {"address": f"{house.web.address}/"}), (None, "Open until 10."))
+    ws, desk, other = await hass_ws_client(hass), await hass_ws_client(hass), await hass_ws_client(hass, hass_read_only_access_token)
+    await ws.send_json({"id": 1, "type": "console/chat", "text": "when does Luigi's website say they close"})
+    events: list[dict[str, Any]] = []
+
+    async def hears(kind: str, **facts) -> dict[str, Any]:
+        while True:
+            event = (await asyncio.wait_for(ws.receive_json(), 20)).get("event") or {}
+            events.append(event)
+            if event.get("kind") == kind and all(event.get(k) == v for k, v in facts.items()):
+                return event
+
+    async def asks(client, n: int, what: str, **more) -> dict[str, Any]:
+        await client.send_json({"id": n, "type": f"console/browser/{what}", **more})
+        return (await asyncio.wait_for(client.receive_json(), 20))["result"]
+
+    id = (await hears("browser", state="working"))["id"]
+    await asyncio.wait_for(thinking.wait(), 20)
+    assert (await asks(desk, 1, "view", browser=id)) | {"seconds": 0} == {"open": True, "live_url": "https://live.example/?a=1#x", "site": "127.0.0.1", "state": "working", "seconds": 0}
+    assert await asks(other, 1, "drive", browser=id, mine=True) == {"open": False}
+    assert not house.browsers._open[hass_admin_user.id].taken.is_set()
+    await asks(desk, 2, "drive", browser=id, mine=True)
+    await hears("browser", state="yours")
+    await asks(desk, 3, "drive", browser=id, mine=False, note="go on")
+    await hears("browser", state="working")
+    assert (await hears("done"))["reply"] == "Open until 10."
+    assert "live.example" not in str(events) and "live.example" not in str(house.data)
+    assert await asks(desk, 4, "drive", browser=id, mine=True) == {"open": False}
+
+
 async def test_the_longest_job_on_the_biggest_page_stays_small(hass, house, model, script, monkeypatch):
     """PRINCIPLES.md, "The box is small": what a browser may take of the box's memory, filled up."""
     monkeypatch.setattr(browse, "BROWSE_STEPS", 1000)

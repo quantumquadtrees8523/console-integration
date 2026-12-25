@@ -84,7 +84,7 @@ async def facts(hass: HomeAssistant, user_id: str | None = None) -> dict[str, An
             "change itself when an administrator asks: how hard it thinks, quiet hours, its optional AI features (settings)",
             "keep house rules: what an administrator says only administrators may do here is refused to everyone else (house_rules)",
             "make routines for anyone signed in, from the things they can switch by asking; only an administrator can make any other",
-            *(["use a website for an administrator, in this chat: look things up, fill in forms. It asks before it sends or buys anything (browse)"] if not no_browser else []),
+            *(["use a website for an administrator, in this chat: look things up, fill in forms. It asks before it sends or buys anything, and they can watch the browser under the reply and take it over (browse)"] if not no_browser else []),
             "start connecting a service or a phone: it gives a sign-in button and sends it to the person's own phone (connect)",
         ],
         "this_chat_cannot": [

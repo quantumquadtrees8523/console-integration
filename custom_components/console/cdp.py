@@ -21,6 +21,7 @@ ANSWER_S = 15  # for one thing asked of the browser
 LOAD_S = 12  # the longest a page gets to settle
 STILL_S = 0.6  # nothing moved for this long: it has settled
 WORLD = "console"
+SIZE = {"width": 1280, "height": 860}  # a laptop's window. A rented one opens far wider, too small to read in the chat
 MOST_BYTES = 1024 * 1024  # of one answer from the browser: a part of a page is far less (page.js)
 
 
@@ -66,6 +67,7 @@ class Page:
         page = cls(socket)
         try:
             await page._newest()
+            await page._sized()
         except BaseException:
             await page.close()
             raise
@@ -139,6 +141,15 @@ class Page:
             await self._ask("Page.enable")
             await self._ask("Target.activateTarget", {"targetId": wanted}, whole=True)
 
+    async def _sized(self) -> None:
+        """The window at a size a person can watch. A browser that won't change is used as it is."""
+        try:
+            window = (await self._ask("Browser.getWindowForTarget", {"targetId": self._target}, whole=True))["windowId"]
+            for bounds in ({"windowState": "normal"}, SIZE):  # a full-screen one takes no size
+                await self._ask("Browser.setWindowBounds", {"windowId": window, "bounds": bounds}, whole=True)
+        except PageError:
+            pass
+
     async def _run(self, call: str) -> Any:
         """One of page.js's own functions, in a world the page's scripts can't reach."""
         for last in (False, True):
@@ -201,6 +212,11 @@ class Page:
 
     async def press(self, ref: int) -> None:
         at = await self._on("point", ref)
+        for _ in range(10):  # a page may still be moving, as when the person gives the browser back and it changes size: wait for it
+            await asyncio.sleep(0.05)
+            was, at = at, await self._on("point", ref)
+            if (was["x"], was["y"]) == (at["x"], at["y"]):
+                break
         where = {"x": at["x"], "y": at["y"], "button": "left", "clickCount": 1}
         for kind in ("mouseMoved", "mousePressed", "mouseReleased"):
             await self._ask("Input.dispatchMouseEvent", {"type": kind, **where, "button": "none" if kind == "mouseMoved" else "left"})

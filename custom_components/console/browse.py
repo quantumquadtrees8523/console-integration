@@ -10,6 +10,9 @@ Who sees what (owner, 2026-12-24):
   its turn ends with this one's answer, which it reads later only as a quote (`quoted`).
 - **The person types what's theirs.** Passwords, codes, cards and files: page.js neither reads nor fills those in. They
   do it in the browser itself, shown in their chat, and nothing reads the page until they say they're done.
+- **The person can watch, and take over.** The card has a button that shows the browser at work, and one to take it over
+  (`drive`): the agent stops where it is, reads nothing and does nothing until they give it back, and then goes on from
+  the page as they left it. Watching is all their card does until then, so nobody bumps the agent by accident.
 - **A yes comes before anything is sent.** page.js calls every button that isn't known to be harmless "ask". The question
   is in wording.py's words with what was filled in, the yes is read from the person's own next message or tap by
   `extras.said` and never by a model, and it's good for that one button on that one page.
@@ -22,7 +25,8 @@ by them, with Console's data, or when their login in this house ends.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import asyncio
+from collections.abc import Callable, Coroutine
 from dataclasses import dataclass, field
 from datetime import datetime
 import hashlib
@@ -52,9 +56,11 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 MOST_PEOPLE = 40  # whose sign-ins one house may have saved
+MOST_NOTE = 500  # characters someone can say as they give the browser back
 MOST_MESSAGES = 160  # between the model and one browser, before it has to give its answer
 YES, PERSON, QUESTION = "yes", "person", "question"  # what a browser that is waiting waits for
 DONE, FAILED, ASKS = "done", "failed", "asks"
+WORKING, YOURS, WAITING = "working", "yours", "waiting"  # who has the browser: the agent, or the person who took it over or was asked
 READY = frozenset("done finished ready continue signed logged in ok okay yes".split())
 WITH_READY = READY | frozenset("i'm im i i've ive am that's it's all set right and now go ahead on carry thanks thank you console yep it".split())
 CLOSE = re.compile(r"(please )?(stop|cancel|close|never ?mind|forget it|quit)( it| that| this)?( the)?( browser| website| page)?( please)?", re.IGNORECASE)
@@ -131,6 +137,14 @@ class Browser:
     cost_usd: float = 0.0
     closed: bool = False
     over: Callable[[], None] | None = field(default=None, repr=False)  # calls off the clock that closes it
+    taken: asyncio.Event = field(default_factory=asyncio.Event, repr=False)  # the person wants it
+    back: asyncio.Event = field(default_factory=asyncio.Event, repr=False)  # they gave it back, or it closed
+    driving: bool = False  # it's theirs now: the agent has stopped
+    note: str = field(default="", repr=False)  # what they said as they gave it back
+
+    @property
+    def state(self) -> str:
+        return WAITING if self.waiting else YOURS if self.driving else WORKING
 
 
 def allowed(address: str) -> str:
@@ -156,6 +170,12 @@ def plain(text: str) -> str:
     text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)
     text = re.sub(r"https?://(?:www\.)?([^/\s)\]]+)[^\s)\]]*", r"\1", text)
     return re.sub(r"\[\[[^\]]*\]\]", "", text).strip()[:1500]
+
+
+def _ready(text: str) -> bool:
+    """Whether these words say no more than that the person is done."""
+    words = re.sub(r"[^a-z' ]", " ", text.lower().replace("’", "'")).split()
+    return any(w in READY for w in words) and all(w in WITH_READY for w in words)
 
 
 def quoted(text: str) -> str:
@@ -265,6 +285,7 @@ class Browsers:
         if browser.closed:
             return
         browser.closed, browser.waiting, browser.asked = True, None, None
+        browser.back.set()
         browser.messages.clear()
         if browser.over is not None:
             browser.over()
@@ -286,11 +307,26 @@ class Browsers:
 
     @callback
     def view(self, user_id: str, id: str) -> dict[str, Any]:
-        """The browser itself, for the screen of the person whose it is, and only while it waits for them."""
+        """The browser itself, for the screen of the person whose it is, for as long as it's open."""
         browser = self._open.get(user_id)
-        if browser is None or browser.id != id or not browser.waiting:
+        if browser is None or browser.id != id:
             return {"open": False}
-        return {"open": True, "live_url": browser.live_url, "site": browser.host, "seconds": max(0, round(browser.ends - time.monotonic()))}
+        return {"open": True, "live_url": browser.live_url, "site": browser.host, "state": browser.state, "seconds": max(0, round(browser.ends - time.monotonic()))}
+
+    @callback
+    def drive(self, user_id: str, id: str, mine: bool, note: str = "") -> dict[str, Any]:
+        """The person takes the browser over from the agent, or gives it back. The agent stops where it is: what it's
+        pressing or writing that moment is finished first, and the card hears when it's theirs (`_theirs`)."""
+        browser = self._open.get(user_id)
+        if browser is not None and browser.id == id and not browser.waiting:  # one that waits is theirs already
+            if mine:
+                browser.back.clear()
+                browser.taken.set()
+            else:
+                browser.note = note.strip()[:MOST_NOTE] if browser.driving else ""
+                browser.taken.clear()
+                browser.back.set()
+        return self.view(user_id, id)
 
     @callback
     def remembers(self, user_id: str) -> bool:
@@ -356,8 +392,11 @@ class Browsers:
     @callback
     def answered(self, user_id: str | None, chat: str, text: str) -> str | None:
         """What a person's message means to the browser waiting in this chat: "go", "no", "close", "say" (words for it),
-        "gone" (a button from a browser that has closed), or None when it's about something else."""
+        "back" (they took it over and are done), "gone" (a button from a browser that has closed), or None when it's about
+        something else."""
         browser = self._open.get(user_id or "")
+        if browser is not None and browser.chat == chat and browser.driving:
+            return "back" if _ready(text) else None
         if browser is None or browser.chat != chat or not browser.waiting:
             return "gone" if text in (wording.BROWSER_DONE, wording.BROWSER_CLOSE, wording.BROWSER_YES, wording.BROWSER_NO) else None
         said = text.strip().rstrip(".!")
@@ -367,8 +406,7 @@ class Browsers:
             yes = {wording.BROWSER_YES: True, wording.BROWSER_NO: False}.get(text, extras.said(text))
             return None if yes is None else "go" if yes else "no"
         if browser.waiting == PERSON:
-            words = re.sub(r"[^a-z' ]", " ", said.lower().replace("’", "'")).split()
-            return "go" if any(w in READY for w in words) and all(w in WITH_READY for w in words) else None
+            return "go" if _ready(text) else None
         return "say"
 
     async def answer(self, user_id: str, what: str, text: str, stop: Stop, trail: Trail) -> Outcome:
@@ -376,6 +414,9 @@ class Browsers:
         browser = self._open.get(user_id)
         if browser is None or what == "gone":
             return Outcome(DONE, wording.BROWSER_GONE)
+        if what == "back":
+            self.drive(user_id, browser.id, mine=False)
+            return Outcome(DONE, wording.BROWSER_BACK)
         if what in ("no", "close"):
             await self.close(browser)
             return Outcome(DONE, wording.BROWSER_NOT_PRESSED if what == "no" else wording.BROWSER_CLOSED)
@@ -390,6 +431,7 @@ class Browsers:
         """Browse until there's an answer, or something only the person can do. The browser stays open only for that."""
         before, asked = browser.cost_usd, browser.asked
         browser.waiting, browser.asked = None, None
+        trail.browser(browser.id, browser.state)
         try:
             if browser.call:
                 pressed = await self._press_agreed(browser, asked, trail) if yes and asked else None
@@ -450,7 +492,10 @@ class Browsers:
         http = async_get_clientsession(self.hass)
         if browser.ends - time.monotonic() < BROWSE_MARGIN_S:
             return Outcome(FAILED, wording.BROWSER_RAN_OUT)
-        for step in range(BROWSE_STEPS):
+        step = 0
+        while step < BROWSE_STEPS:
+            if browser.taken.is_set():
+                until = min(until + await self._theirs(browser, stop, trail), browser.ends - BROWSE_MARGIN_S)
             enough = step == BROWSE_STEPS - 1 or time.monotonic() > until or browser.cost_usd >= most or len(browser.messages) >= MOST_MESSAGES
             messages = list(browser.messages)
             if enough:
@@ -459,14 +504,19 @@ class Browsers:
             if key is None:
                 return Outcome(FAILED, wording.NOT_LINKED_REPLY)
             try:
-                done = await stop.race(openrouter.complete(http, key, model, messages, [] if enough else TOOLS, EFFORT_FULL, timeout_s=WRAP_UP_S, chat=browser.id))
+                done = await self._think(browser, stop, openrouter.complete(http, key, model, messages, [] if enough else TOOLS, EFFORT_FULL, timeout_s=WRAP_UP_S, chat=browser.id))
             except openrouter.ModelError:
                 if step and enough:
                     raise
-                done = await stop.race(openrouter.complete(http, key, preferences.spare(self.data), messages, [] if enough else TOOLS, EFFORT_FULL, timeout_s=WRAP_UP_S, chat=browser.id))
+                done = await self._think(browser, stop, openrouter.complete(http, key, preferences.spare(self.data), messages, [] if enough else TOOLS, EFFORT_FULL, timeout_s=WRAP_UP_S, chat=browser.id))
+            if done is None:
+                continue
             browser.cost_usd += done.cost_usd
             self.data.add_spend(done.cost_usd, model=model)
             self.data.browser_spend(done.cost_usd)
+            if browser.taken.is_set():  # taken over in the same moment: what it was about to do is off
+                continue
+            step += 1
             calls = [] if enough else done.message.get("tool_calls") or []
             if not calls:
                 words = plain(done.message.get("content") or "")
@@ -487,6 +537,36 @@ class Browsers:
             if outcome is not None:
                 return outcome
         raise openrouter.ModelError("too many steps")
+
+    async def _think(self, browser: Browser, stop: Stop, answer: Coroutine[Any, Any, Any]) -> Any:
+        """The model's next step, or None when the person takes the browser over before it's there."""
+        thinking, taken = asyncio.ensure_future(stop.race(answer)), asyncio.ensure_future(browser.taken.wait())
+        try:
+            await asyncio.wait({thinking, taken}, return_when=asyncio.FIRST_COMPLETED)
+            return await thinking if thinking.done() else None
+        finally:
+            taken.cancel()
+            thinking.cancel()
+
+    async def _theirs(self, browser: Browser, stop: Stop, trail: Trail) -> float:
+        """The person has the browser: nothing is read or done until they give it back. How many seconds they had it."""
+        began = time.monotonic()
+        browser.driving = True
+        key = trail.begin(wording.BROWSER_YOURS)
+        trail.browser(browser.id, browser.state)
+        try:
+            await stop.race(browser.back.wait())
+        finally:
+            browser.driving = False
+            trail.end(key, None, False)
+        if browser.closed:
+            raise cdp.Gone("closed")
+        trail.browser(browser.id, browser.state)
+        said, browser.note = browser.note, ""
+        words = "The person took the browser over for a while and has given it back. Go on from the page as it is now, and don't undo or repeat what they did."
+        words = await self._with_page(browser, f"{words} The person says: {said}" if said else words, 0)
+        browser.messages.append({"role": "user", "content": words})
+        return time.monotonic() - began
 
     async def _step(self, browser: Browser, call: str, name: str, args: dict[str, Any], trail: Trail) -> Outcome | None:
         """One thing the agent wants to do. An Outcome when the person comes next."""
@@ -548,18 +628,24 @@ class Browsers:
 
     def _wait(self, browser: Browser, what: str, words: str, choices: list[str]) -> Outcome:
         browser.waiting = what
+        browser.taken.clear()  # it's theirs now anyway
         return Outcome(ASKS, words, choices, browser.id)
 
     async def _tell(self, browser: Browser, call: str, words: str, read: bool = False, start: int = 0) -> None:
-        """Answer the model's tool call, with the page as it is now. Only the newest page stays: they're long."""
+        """Answer the model's tool call, with the page as it is now."""
         browser.call = None
         if read:
-            if browser.shown is not None:
-                was = browser.messages[browser.shown]
-                was["content"] = was["content"].split("\n<page>", 1)[0] + "\n(an earlier page was here)"
-            words += "\n" + await self._page(browser, start)
-            browser.shown = len(browser.messages)
+            words = await self._with_page(browser, words, start)
         browser.messages.append({"role": "tool", "tool_call_id": call, "content": words})
+
+    async def _with_page(self, browser: Browser, words: str, start: int) -> str:
+        """The next message to the model, with the page in it. Only the newest page stays: they're long."""
+        page = await self._page(browser, start)
+        if browser.shown is not None:
+            was = browser.messages[browser.shown]
+            was["content"] = was["content"].split("\n<page>", 1)[0] + "\n(an earlier page was here)"
+        browser.shown = len(browser.messages)
+        return f"{words}\n{page}"
 
     async def _page(self, browser: Browser, start: int) -> str:
         try:
