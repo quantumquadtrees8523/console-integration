@@ -119,6 +119,9 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   button on one unchanged page. The browser's address is control of it: memory only, never in a log, an event, the
   chat or the store. Administrators, in Console's own chat, ten minutes. `tests/test_browse.py` runs a real Chromium
   against pages served from the test (`tests/web.py`); it never rents one.
+- **The box is small** (`PRINCIPLES.md`): whatever this keeps has a cap in records or bytes, what never stops arriving
+  goes in a circle (`deque(maxlen=…)` in memory, as `box.py` and `timings.py` do; `ring.py` in Sunrise on disk), and
+  it's written seldom.
 - **This box** (`box.py`, `www/console-box.js`): memory, disk, processor and temperature, for administrators to
   look at and never to change. Read when someone looks; the last day's readings stay in memory, never on the
   disk and never sent anywhere. The chat can answer the same through `about`.

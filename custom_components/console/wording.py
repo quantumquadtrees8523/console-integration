@@ -88,6 +88,7 @@ BROWSER_BUSY = "I'm already using a website for you. Let that finish, or stop it
 BROWSER_REFUSED = {
     "used_up": "This house has used its web browser time for this month. It starts again on the 1st.",
     "busy": "Every browser this house can have is in use right now. Try again in a few minutes.",
+    "full": "As many people as one house can have are already using websites here. Somebody has to erase theirs first, in Console settings.",
     "unreachable": "I couldn't reach Console's site to open a web browser. Try again in a minute.",
     "provider": "I couldn't get a web browser open. Nothing was done. Try again in a minute.",
 }
@@ -182,15 +183,18 @@ def support_on(until: datetime) -> str:
     )
 
 
-def updated(by: str, updated: list[dict], failed: list[dict], restarting: bool) -> str:
+def updated(by: str, updated: list[dict], failed: list[dict], restarting: bool, unchecked: list[str] | None = None) -> str:
     """The log line for an update run (updates.py)."""
+    missed = f" Couldn't check for a newer release of: {', '.join(unchecked)}." if unchecked else ""
     if not updated and not failed:
+        if missed:
+            return f"{by} checked for updates: nothing was installed.{missed}"
         return f"{by} checked for updates: everything was up to date."
     parts = [f"{u['name']} {u['from']} → {u['to']}" for u in updated]
     said = f"{by} updated {', '.join(parts)}." if parts else f"{by} tried to update."
     if failed:
         said += " Not updated: " + ", ".join(f"{f['name']} ({f['why']})" for f in failed) + "."
-    return said + (" Home Assistant restarted to load them." if restarting else "")
+    return said + missed + (" Home Assistant restarted to load them." if restarting else "")
 
 
 UPDATES_OFF = "Updates from Console's site are turned off for this house."

@@ -286,7 +286,8 @@ at 100% the cloud agent pauses until the 1st, as before, and the house keeps wor
 
 ## Updates
 
-Console settings has **Update now**: it installs the latest release of each integration HACS manages
+Console settings has **Update now**: it asks GitHub for new releases there and then (by itself the store looks
+every 48 hours, and an integration it couldn't check is named), installs the latest release of each integration HACS manages
 (Console, Sunrise, any other) that has an update waiting, reads each version back, then restarts Home
 Assistant once. Home Assistant itself updates separately. Console's site has the same button for each
 house, and one for every house, which the household allows with **Updates from Console's site**

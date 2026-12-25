@@ -51,6 +51,8 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
+MOST_PEOPLE = 40  # whose sign-ins one house may have saved
+MOST_MESSAGES = 160  # between the model and one browser, before it has to give its answer
 YES, PERSON, QUESTION = "yes", "person", "question"  # what a browser that is waiting waits for
 DONE, FAILED, ASKS = "done", "failed", "asks"
 READY = frozenset("done finished ready continue signed logged in ok okay yes".split())
@@ -230,6 +232,9 @@ class Browsers:
     # --- opening and closing ---------------------------------------------------------------------------
 
     async def _rent(self, user_id: str, chat: str) -> Browser:
+        people = self.data.data.setdefault("browser_people", {})
+        if user_id not in people and len(people) >= MOST_PEOPLE:
+            raise Refused("full")
         got = await self._site("open", {"person": self.person(user_id)})
         began = time.monotonic()
         try:
@@ -239,7 +244,7 @@ class Browsers:
         except (KeyError, TypeError, ValueError):
             raise Refused("provider") from None
         self._open[user_id] = browser
-        self.data.data.setdefault("browser_people", {})[user_id] = True  # so they can be offered to erase it
+        people[user_id] = True  # so they can be offered to erase it
         self.data.changed()
 
         async def out_of_time(_now) -> None:
@@ -378,7 +383,7 @@ class Browsers:
             await self.close(browser)
             return Outcome(FAILED, wording.BROWSER_CLOSED)
         if what == "say":
-            return await self._go_on(browser, stop, trail, f"The person says: {text}")
+            return await self._go_on(browser, stop, trail, f"The person says: {text[:2000]}")
         return await self._go_on(browser, stop, trail, yes=browser.waiting == YES)
 
     async def _go_on(self, browser: Browser, stop: Stop, trail: Trail, words: str | None = None, yes: bool = False) -> Outcome:
@@ -446,7 +451,7 @@ class Browsers:
         if browser.ends - time.monotonic() < BROWSE_MARGIN_S:
             return Outcome(FAILED, wording.BROWSER_RAN_OUT)
         for step in range(BROWSE_STEPS):
-            enough = step == BROWSE_STEPS - 1 or time.monotonic() > until or browser.cost_usd >= most
+            enough = step == BROWSE_STEPS - 1 or time.monotonic() > until or browser.cost_usd >= most or len(browser.messages) >= MOST_MESSAGES
             messages = list(browser.messages)
             if enough:
                 messages.append({"role": "user", "content": "That's all the time there is. Say in one or two sentences what you found and what isn't done."})
@@ -468,10 +473,8 @@ class Browsers:
                 if not words:
                     raise openrouter.ModelError("empty answer")
                 return Outcome(FAILED if enough else DONE, words)
-            browser.messages.append({"role": "assistant", "content": None, "tool_calls": calls})
-            for extra in calls[1:]:
-                browser.messages.append({"role": "tool", "tool_call_id": extra["id"], "content": "Not done: one step at a time."})
-            call = calls[0]
+            call = calls[0]  # one step at a time
+            browser.messages.append({"role": "assistant", "content": None, "tool_calls": [call]})
             try:
                 args = json.loads(call["function"].get("arguments") or "{}")
             except ValueError:

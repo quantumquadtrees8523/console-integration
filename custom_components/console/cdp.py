@@ -21,6 +21,7 @@ ANSWER_S = 15  # for one thing asked of the browser
 LOAD_S = 12  # the longest a page gets to settle
 STILL_S = 0.6  # nothing moved for this long: it has settled
 WORLD = "console"
+MOST_BYTES = 1024 * 1024  # of one answer from the browser: a part of a page is far less (page.js)
 
 
 class Gone(Exception):
@@ -59,7 +60,7 @@ class Page:
             async with asyncio.timeout(ANSWER_S):
                 async with http.get(where._replace(path="/json/version").geturl()) as answer:
                     socket_url = (await answer.json(content_type=None))["webSocketDebuggerUrl"]
-                socket = await http.ws_connect(socket_url, max_msg_size=0, heartbeat=20)
+                socket = await http.ws_connect(socket_url, max_msg_size=MOST_BYTES, heartbeat=20)
         except (aiohttp.ClientError, TimeoutError, KeyError, TypeError, ValueError):
             raise Gone("no connection") from None  # its own words would carry the address
         page = cls(socket)

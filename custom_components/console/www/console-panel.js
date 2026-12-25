@@ -469,7 +469,7 @@ class ConsolePanel extends HTMLElement {
         this._updateSaid = "Updating…"; this._draw();
         const r = await this._ws({ type: "console/update/now" });
         const did = r.updated.map((u) => `${u.name} ${u.from} → ${u.to}`).join(", ");
-        this._updateSaid = (did ? `Updated ${did}.` : "Everything was up to date.") + (r.failed.length ? ` Not updated: ${r.failed.map((f) => `${f.name} (${f.why})`).join(", ")}.` : "") + (r.restarting ? " Home Assistant is restarting." : "");
+        this._updateSaid = (did ? `Updated ${did}.` : r.unchecked.length ? "Nothing was installed." : "Everything was up to date.") + (r.unchecked.length ? ` Couldn't check for a newer release of: ${r.unchecked.join(", ")}.` : "") + (r.failed.length ? ` Not updated: ${r.failed.map((f) => `${f.name} (${f.why})`).join(", ")}.` : "") + (r.restarting ? " Home Assistant is restarting." : "");
       }
       else if (what === "support") { await this._ws({ type: "console/support/set", on: at.on === "1" }); this._said = ""; }
       else if (what === "feat") {

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 from datetime import UTC, datetime, timedelta
+import json
 import re
 from typing import Any
 
@@ -410,6 +411,32 @@ async def test_the_card_gets_the_browser_and_only_its_person_does(hass, house, s
     await ws.send_json({"id": 3, "type": "console/browser/forget"})
     assert (await ws.receive_json())["result"] == {"ok": True, "says": wording.BROWSER_FORGOTTEN}
     assert house.asked[-1][0] == "forget" and not house.browsers._open
+
+
+async def test_the_longest_job_on_the_biggest_page_stays_small(hass, house, model, script, monkeypatch):
+    """PRINCIPLES.md, "The box is small": what a browser may take of the box's memory, filled up."""
+    monkeypatch.setattr(browse, "BROWSE_STEPS", 1000)
+    monkeypatch.setattr(browse, "BROWSE_USD", 100)
+    monkeypatch.setattr(browse, "MOST_MESSAGES", 40)
+    sizes = []
+    whole = browse.Browsers._step
+
+    async def step(self, browser, *args):
+        came = await whole(self, browser, *args)
+        sizes.append(len(json.dumps(browser.messages)))
+        return came
+
+    monkeypatch.setattr(browse.Browsers, "_step", step)
+    script(browse_for("Read it all"), ("go", {"address": f"{house.web.address}/huge"}), *[("read_on", {})] * 18, (None, "That's a lot of it."))
+    assert await chat(hass, house.admin, "read that website") == "That's a lot of it."
+    assert len(model.calls[-1]["messages"]) <= browse.MOST_MESSAGES + 2 and max(sizes) < 40_000
+
+
+async def test_only_so_many_people_have_sign_ins_saved(hass, house):
+    house.data["browser_people"] = {str(n): True for n in range(browse.MOST_PEOPLE)}
+    with pytest.raises(browse.Refused, match="full"):
+        await house.browsers._rent(house.admin.id, "chat-1")
+    assert house.asked == [] and len(house.data["browser_people"]) == browse.MOST_PEOPLE
 
 
 async def test_who_has_it(hass, house, model):
