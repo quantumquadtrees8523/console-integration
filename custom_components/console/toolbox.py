@@ -17,6 +17,7 @@ GROUPS: dict[str, tuple[str, ...]] = {
     "console": ("settings", "about", "chat_history", "usage", "update", "timings", "connect"),
     "notes_and_skills": ("get_skill", "list_skills", "skill_update", "memory_list", "memory_write", "memory_delete", "behavior_log", "behavior_revert", "log_run"),
     "rules": ("house_rules",),
+    "websites": ("browse",),
 }
 ALL = frozenset(GROUPS)
 _GROUPED = {name for names in GROUPS.values() for name in names}
@@ -27,6 +28,7 @@ _WORDS = {
     "console": r"console|yourself|you|your|settings?|think\w*|quiet|credits?|plan|spen[dt]\w*|cost\w*|usage|used?|updat\w+|version|connect\w*|sign ?in|phone|earlier|said|told|slow|fast\w*|latency|long",
     "notes_and_skills": r"remember|forget|notes?|memor\w+|prefer\w*|always|never|skills?|learn\w*|welcome|show me around|tour|get(?:ting)? started|set ?up|setting up|walk me|onboard\w*|like|love|hate|help",
     "rules": r"rules?|only (?:i|me|my\w*|we|us|admins?|administrators?|adults?|grown)|nobody|no ?one|any(?:one|body)|every(?:one|body)|kids?|child\w*|guests?|allow\w*|permission|permit\w*|let|may|limits|mine",
+    "websites": r"web\s?sites?|web|pages?|sites?|online|internet|browsers?|brows\w+|google|look(?:ing)? (?:it |this |that |them )?up|search\w*|find out|order\w*|deliver\w*|book\w*|reserv\w*|appointments?|tickets?|flights?|hotels?|restaurants?|tables?|buy|price[sd]?|cheap\w*|shop\w*|stores?|open(?:ing)? (?:hours|times?)|forms?|fill (?:in|out)|log ?in|sign(?:ed)?.?(?:in|ins)|news|scores?|reviews?|recipes?|\w+\.(?:com|org|net|gov|edu|io|co|uk)",
 }
 _FIND = {group: re.compile(rf"\b(?:{words})\b", re.IGNORECASE) for group, words in _WORDS.items()}
 

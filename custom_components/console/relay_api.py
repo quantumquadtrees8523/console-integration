@@ -100,6 +100,7 @@ class ConfigView(HomeAssistantView):
         data.apply_relay_config(body)
         await data.nudges.point_home_at_the_site()
         await data.async_save_now()
+        hass.async_create_task(data.browsers.settle_owed(), "console: saved website sign-ins still to erase")
         return self.json(_report(hass, data))
 
 

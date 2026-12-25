@@ -219,6 +219,9 @@ class ConsolePanel extends HTMLElement {
         <div class="row"><button class="act danger" data-do="chat-clear" ${k.my_chat_messages ? "" : "disabled"}>Delete my chat history</button></div>
         <p class="soft" style="margin-top:12px">Home Assistant itself also holds the last few voice requests in memory for its own debug view, until it restarts. Right now it holds <b>${k.assist_runs}</b>.</p>
         ${admin ? `<div class="row"><button class="act" data-do="assist-clear" ${k.assist_runs ? "" : "disabled"}>Clear them now</button></div>` : ""}</section>
+      ${k.my_website_sign_ins ? `<section><h2>Your website sign-ins</h2>
+        <p class="soft">When Console uses a website for you and you sign in, the browser stays signed in for next time. That is kept by <a href="https://browser-use.com" target="_blank" rel="noopener">Browser Use</a>, whose browsers Console rents, apart from everyone else's, and not on this box. Your passwords are never seen by Console.</p>
+        <div class="row"><button class="act danger" data-do="browser-forget">Erase my website sign-ins</button></div></section>` : ""}
       <section><h2>Learned sentences</h2>
         <p class="soft">Phrasings this household says often, taught to Home Assistant's own agent so they run at home without the cloud.</p>${learned}</section>
       <section><h2>What is sent out</h2>
@@ -442,6 +445,7 @@ class ConsolePanel extends HTMLElement {
       else if (what === "mem-save") { await this._ws({ type: "console/memory/write", name: this._editing.name, text: this.shadowRoot.getElementById("memtext").value }); this._editing = null; this._said = "Saved."; }
       else if (what === "mem-delete") { if (!confirm(`Delete the note “${this._editing.name}”? It can be brought back from Sunrise's history.`)) return; await this._ws({ type: "console/memory/delete", name: this._editing.name }); this._editing = null; this._said = "Deleted."; }
       else if (what === "forget") { await this._ws({ type: "console/learned/forget", sentence_id: at.id }); this._said = "Forgotten. That sentence goes to the cloud agent again."; }
+      else if (what === "browser-forget") { if (!confirm("Erase your saved website sign-ins? You'll sign in again the next time Console uses those websites.")) return; const r = await this._ws({ type: "console/browser/forget" }); this._said = r.says; }
       else if (what === "chat-clear") { if (!confirm("Delete your chat history from this box? It can't be brought back.")) return; const r = await this._ws({ type: "console/chat/clear" }); this._said = `Deleted ${r.deleted} messages.`; }
       else if (what === "assist-clear") { const r = await this._ws({ type: "console/assist/clear" }); this._said = `Cleared ${r.cleared}.`; }
       else if (what === "rebuild") { const r = await this._ws({ type: "console/dashboard/rebuild" }); this._said = r.ok ? `Home dashboard: ${r.did}.` : r.why; }

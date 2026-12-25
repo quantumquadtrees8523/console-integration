@@ -2,7 +2,7 @@
 
 DOMAIN = "console"
 NAME = "Console"
-VERSION = "0.36.1"
+VERSION = "0.37.0"
 
 AGENT_NAME = "Console"
 
@@ -35,6 +35,12 @@ TURN_S_UNATTENDED = 900
 TURN_USD = 0.10  # a tenth of the free month
 SAME_AGAIN = 3  # the same call with the same answer, this many times: it's going in circles
 WRAP_UP_S = 25
+# Using a website for someone (browse.py): how long one stretch may take, its steps, what it may cost, and how much of
+# the browser's own ten minutes has to be left to begin another.
+BROWSE_S = 240
+BROWSE_STEPS = 30
+BROWSE_USD = 0.05
+BROWSE_MARGIN_S = 20
 TOOL_S = 60  # the least a tool gets: a backup takes most of a minute
 # The most a provider may charge, in dollars per million tokens, when the fastest is chosen.
 MAX_PRICE = {MODEL_FLASH: {"prompt": 0.35, "completion": 1.5}, MODEL_PRO: {"prompt": 1.5, "completion": 5.0},

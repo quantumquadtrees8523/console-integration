@@ -142,6 +142,10 @@ const STYLE = `
   .msg .say { min-height: 44px; padding: 0 20px; border-radius: 22px; border: 0; background: var(--primary-color); color: var(--text-primary-color, #fff); font: inherit; font-weight: 600; cursor: pointer; }
   .msg .says { display: flex; flex-wrap: wrap; gap: 8px; }
   .msg .say + .say { background: none; border: 1px solid var(--divider-color); color: var(--primary-text-color); }
+  .browser { display: grid; gap: 6px; margin-top: 10px; }
+  .browser iframe { width: 100%; height: clamp(260px, 46vh, 620px); border: 1px solid var(--divider-color); border-radius: 14px; background: #fff; box-sizing: border-box; }
+  .cb:has(.browser) { flex: 1; } .cb:has(.browser) > .bubble { align-self: stretch; }
+  .browser p { margin: 0; font-size: 13px; color: var(--secondary-text-color); }
   .msg .say:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
   .bar, .welcome { display: none; }
 
@@ -944,14 +948,34 @@ class ConsoleChatCard extends HTMLElement {
   _me() { return (this._hass && this._hass.user && this._hass.user.name) || "You"; }
 
   // A question with buttons is only for the next thing said: after that, or a while later, its buttons go.
-  _unsay(under) { for (const b of under.querySelectorAll(".say")) { const line = b.parentNode; b.remove(); if (!line.textContent.trim()) line.remove(); } }
+  _unsay(under) { for (const b of under.querySelectorAll(".browser")) b.remove(); for (const b of under.querySelectorAll(".say")) { const line = b.parentNode; b.remove(); if (!line.textContent.trim()) line.remove(); } }
+
+  // The web browser Console is using for this person, while it waits for them (browse.py). Its address is asked for each
+  // time and kept nowhere, and the box gives it only to them.
+  async _browser(bubble, id) {
+    let view = null;
+    try { view = await this._ws({ type: "console/browser/view", browser: id }); } catch (e) { return; }
+    if (!view || !view.open || !bubble.querySelector(".say")) return;
+    const box = el("div", "browser"), frame = document.createElement("iframe"), url = new URL(view.live_url);
+    if (url.protocol !== "https:") return;
+    url.searchParams.set("fit", "1");
+    frame.title = view.site ? `The web browser, on ${view.site}` : "The web browser";
+    frame.allow = "autoplay; clipboard-read; clipboard-write"; frame.referrerPolicy = "no-referrer";
+    frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms");
+    frame.src = url.href;
+    const line = el("p", "", `${view.site || "The web browser"} · closes by itself in about ${Math.max(1, Math.round(view.seconds / 60))} min · `), alone = el("a", "", "Open it on its own");
+    alone.href = url.href; alone.target = "_blank"; alone.rel = "noopener noreferrer";
+    line.appendChild(alone); box.append(line, frame);
+    bubble.appendChild(box);
+    bubble.closest(".turn").scrollIntoView({ block: "start" });   // what is asked, and its buttons, stay in view above the page
+  }
 
   // One comment: avatar, then the name and the words in a bubble, and under it when, Reply and Copy.
   _turn(who, text, opts = {}) {
     const node = el("div", `turn ${who}`), body = el("div", "cb"), shell = el("div", "bubble");
     const bubble = el("div", `msg${opts.error ? " error" : ""}`);
     if (who === "me") bubble.textContent = text; else markdown(bubble, text);
-    if (who === "it" && !(opts.at && Date.now() - Date.parse(opts.at) > 600000)) says(bubble, opts.choices);   // the box forgets what it asked after ten minutes
+    if (who === "it" && !(opts.at && Date.now() - Date.parse(opts.at) > 600000)) { says(bubble, opts.choices); if (opts.browser) this._browser(bubble, opts.browser); }   // the box forgets what it asked after ten minutes
     if (opts.at && Date.now() - new Date(opts.at).getTime() > SAY_MS) this._unsay(bubble);
     shell.append(el("span", "who", who === "me" ? this._me() : "Console"), bubble);
     const foot = el("div", "foot");
@@ -1016,7 +1040,7 @@ class ConsoleChatCard extends HTMLElement {
   // A message as the box keeps it. Console's replies come with their steps.
   _stored(message, post) {
     if (message.who === "you") return this._turn("me", message.text, { at: message.at, post });
-    const turn = this._turn("it", message.text, { error: message.failed, at: message.at, post, choices: (message.meta || {}).choices });
+    const turn = this._turn("it", message.text, { error: message.failed, at: message.at, post, choices: (message.meta || {}).choices, browser: (message.meta || {}).browser });
     first(turn, (message.meta || {}).first);
     const work = this._work(turn);
     for (const step of message.steps || []) {
@@ -1065,7 +1089,7 @@ class ConsoleChatCard extends HTMLElement {
       if (seq !== this._seq) return;   // the feed was drawn again meanwhile: this reply is in its chat
       const was = this._atBottom();
       turn.text = event.reply || streamed || "Done.";
-      markdown(turn.bubble, turn.text); says(turn.bubble, meta.choices);
+      markdown(turn.bubble, turn.text); says(turn.bubble, meta.choices); if (meta.browser) this._browser(turn.bubble, meta.browser);
       turn.bubble.hidden = false; turn.foot.hidden = false;
       if (event.error) turn.bubble.classList.add("error");
       this._name(post, event.thread_id);

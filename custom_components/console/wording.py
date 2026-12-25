@@ -75,6 +75,64 @@ NOT_LINKED_REPLY = (
 )
 
 SETUP_LEFT = "That setup was stopped before it finished."
+# --- using a website for someone (browse.py) ---
+
+BROWSER_DONE, BROWSER_CLOSE = "I'm done", "Close the browser"
+BROWSER_YES, BROWSER_NO = "Yes, press it", "No, don't"
+BROWSER_ADMINS = "Only someone who manages this house can have me use a website."
+BROWSER_OFF = "Using websites is switched off. It can be turned back on in Console settings, under AI features."
+BROWSER_SWITCHED_OFF = "That was switched off while I was using the website, so I stopped and closed the browser."
+BROWSER_NONE = "I can't open a web browser right now. That comes from Console's site, and this house isn't connected to it, or it doesn't have browsers."
+BROWSER_CHAT_ONLY = "I can use a website only from Console's own chat, where you can see it and answer me."
+BROWSER_BUSY = "I'm already using a website for you. Let that finish, or stop it, and I'll do this one next."
+BROWSER_REFUSED = {
+    "used_up": "This house has used its web browser time for this month. It starts again on the 1st.",
+    "busy": "Every browser this house can have is in use right now. Try again in a few minutes.",
+    "full": "As many people as one house can have are already using websites here. Somebody has to erase theirs first, in Console settings.",
+    "unreachable": "I couldn't reach Console's site to open a web browser. Try again in a minute.",
+    "provider": "I couldn't get a web browser open. Nothing was done. Try again in a minute.",
+}
+BROWSER_FAILED = "Something went wrong on my side while I was using the website, so I closed the browser. If you'd said yes to something, check there whether it went through before asking again."
+BROWSER_RAN_OUT = "The browser's ten minutes ran out before I finished. Ask again and I'll open a new one. If you'd said yes to something, check there first whether it went through."
+BROWSER_GONE = "That browser has closed. Ask me again and I'll open a new one."
+BROWSER_CLOSED = "I closed the browser."
+BROWSER_NOT_PRESSED = "OK, I didn't press it, and I closed the browser."
+BROWSER_OPENING = "Opening a web browser"
+BROWSER_YOU_SAID_YES = "You said yes to this."
+BROWSER_FORGOTTEN = "Done. Your saved website sign-ins are erased."
+BROWSER_NOT_FORGOTTEN = "I couldn't erase them just now. I'll keep trying by myself until they're gone."
+BROWSER_NOTHING_SAVED = "I have no saved website sign-ins for you."
+_BROWSER_LOOKS_AWAY = "I'm not looking while you do. Tap “I'm done” when you've finished."
+BROWSER_TURN = {  # why the browser is handed over -> what the person is told, about {site}
+    "sign_in": "{site} wants you to sign in. Do it here, in the browser below. " + _BROWSER_LOOKS_AWAY,
+    "code": "{site} wants a code from you. Type it here, in the browser below. " + _BROWSER_LOOKS_AWAY,
+    "robot_check": "{site} wants to know there's a person here. Answer it in the browser below. " + _BROWSER_LOOKS_AWAY,
+    "payment": "{site} wants payment details, and those are yours to type, in the browser below. Check the total first. " + _BROWSER_LOOKS_AWAY,
+    "upload": "{site} wants a file, and only you can add one. Do it in the browser below. " + _BROWSER_LOOKS_AWAY,
+    "stuck": "I'm stuck on {site}. Have a look in the browser below and do the next bit if you can. " + _BROWSER_LOOKS_AWAY,
+}
+
+
+def browser_turn(why: str, site: str) -> str:
+    return BROWSER_TURN[why].format(site=site or "The website")
+
+
+def browser_ask(button: str, site: str, filled: list[list[str]]) -> str:
+    """Before something is sent: which button, where, and what Console put in. All of it is shown as text, whatever it says."""
+    plain = str.maketrans({c: " " for c in "[]()*`\n"})
+    rows = "".join(f"\n- {name.translate(plain).strip()}: {value.translate(plain).strip()}" for name, value in filled)
+    return f"Shall I press “{button.translate(plain).strip()}” on {site.removeprefix('www.')}?" + (f" I filled in:\n{rows}" if rows else "") + "\n\nYou can check the page below."
+
+
+def browser_pressing(button: str, site: str) -> str:
+    return f"Pressing “{button}” on {site.removeprefix('www.')}"
+
+
+def browser_step(what: str, name: str | None = None) -> str:
+    return {"go": f"Opening {(name or '').removeprefix('www.')}", "press": f"Pressing “{name}”", "write": f"Filling in “{name}”",
+            "choose": f"Choosing from “{name}”", "back": "Going back a page"}[what]
+
+
 STOPPED_CHANGED = {  # what a tool changed, when it did before Stop
     "routine": "a routine", "registry_edit": "a name or a room", "fix_device": "a device's setup", "discovered": "something new in the house",
     "music": "the music", "settings": "one of my settings", "memory_write": "a note", "memory_delete": "a note", "dashboard": "a dashboard",
@@ -938,6 +996,17 @@ FEATURES = {
         "cost": "Free. They're made at home with no AI, and a tap runs at home.",
         "off": "Off: the chat shows no suggestions and no quick actions. Nothing is forgotten; they're back when this is on.",
     },
+    "browser": {
+        "name": "Using websites for you",
+        "what": (
+            "When you ask for something only a website can do, Console opens a web browser and does it there: looks "
+            "something up, fills a form in. It asks before it sends, books or buys anything, and you type passwords, "
+            "codes and cards yourself. For administrators. The browser is rented from Browser Use, which handles the "
+            "pages it opens and keeps your website sign-ins until you erase them."
+        ),
+        "cost": "Medium: a credit or two for a few pages. The browser itself is included, up to 10 hours a month for the house.",
+        "off": "Off: Console says it can't use a website, and tells you how to do it yourself.",
+    },
 }
 
 
@@ -1092,6 +1161,7 @@ METRIC_NAMES = {
         "style": "weekly reply style",
         "setup": "setting things up",
         "chips": "suggestions and quick actions",
+        "browser": "using websites",
     },
     "tools": {
         "house_map": "reading the house",
@@ -1129,6 +1199,7 @@ METRIC_NAMES = {
         "connect": "connecting services",
         "timings": "how long things take",
         "more_tools": "getting more tools out",
+        "browse": "the browser",
         "assist_intent": "Home Assistant's own tools",
         "other": "other tools",
         "unregistered": "unregistered tools",

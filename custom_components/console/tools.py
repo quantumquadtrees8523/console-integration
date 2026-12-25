@@ -17,8 +17,11 @@ import probatio as vol
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import llm
 
-from . import connect, dashboard, kept, music, preferences, toolbox, wording
-from .const import DOMAIN, NAME
+from . import browse, connect, dashboard, kept, music, preferences, toolbox, wording
+from .const import DOMAIN, NAME, PATH_CHAT
+from .state import CHAT, PATH
+from .stop import Stop, Stopped
+from .trail import Trail
 
 API_ID = DOMAIN
 
@@ -93,7 +96,7 @@ class AboutTool(llm.Tool):
     async def async_call(self, hass: HomeAssistant, tool_input: llm.ToolInput, llm_context: llm.LLMContext) -> llm.ToolResult:
         from . import about  # noqa: PLC0415
 
-        return llm.ToolResult(data=await about.facts(hass), error=False)
+        return llm.ToolResult(data=await about.facts(hass, llm_context.context.user_id if llm_context.context else None), error=False)
 
 
 class DashboardTool(llm.Tool):
@@ -218,6 +221,51 @@ class ConnectTool(llm.Tool):
         return llm.ToolResult(data=await connect.start(hass, str((tool_input.tool_args or {}).get("what") or ""), user_id), error=False)
 
 
+class BrowseTool(llm.Tool):
+    """Using a website, in a web browser rented for it (browse.py). Only Console's own chat has this one."""
+
+    integration = DOMAIN
+    name = "browse"
+    title = "Use a website"
+    description = (
+        "Use a website for the person in a real web browser: look something up on the web, check an order or a booking, "
+        "fill in a form. An agent of its own does it and knows nothing but `task`, so put everything it needs there in one "
+        "to four sentences: what to find out or do, on which website if they said, and the details they gave you. Leave out "
+        "anything about the house or its people that the website doesn't need, and never put a password, code or card number "
+        "in it. It asks the person itself before anything is sent or bought, and lets them sign in. Your turn ends with its "
+        "answer, so do the rest of the request first. If a browser is already waiting for them, this goes on in it. "
+        "op=erase_sign_ins forgets the websites Console is signed in to for this person. Not for the house, its devices or "
+        "the router, and not for connecting a service to the house (connect)."
+    )
+    parameters = vol.Schema(
+        {
+            vol.Required("op", description="use or erase_sign_ins"): vol.In(["use", "erase_sign_ins"]),
+            vol.Optional("task", description="for op=use: the whole job, for someone who has seen nothing of this chat"): str,
+        }
+    )
+    annotations = llm.ToolAnnotations(read_only=False, destructive=True, idempotent=False, open_world=True)
+
+    async def async_call(self, hass: HomeAssistant, tool_input: llm.ToolInput, llm_context: llm.LLMContext) -> llm.ToolResult:
+        from .conversation import TRAIL  # noqa: PLC0415 (it imports this file)
+
+        args, context = dict(tool_input.tool_args or {}), llm_context.context
+        data = hass.data[DOMAIN]
+        user_id = context.user_id if context else None
+        if args["op"] == "erase_sign_ins":
+            if not data.browsers.remembers(user_id):
+                return llm.ToolResult(data={"ok": True, "says": wording.BROWSER_NOTHING_SAVED}, error=False)
+            gone = await data.browsers.forget(user_id)
+            return llm.ToolResult(data={"ok": gone, "says": wording.BROWSER_FORGOTTEN if gone else wording.BROWSER_NOT_FORGOTTEN}, error=False)
+        task = str(args.get("task") or "").strip()[:2000]
+        if not task:
+            return llm.ToolResult(data={"error": "Say what to do in task."}, error=False)
+        try:
+            came = await data.browsers.start(user_id, CHAT.get() or "", task, data.stops.get(context.id) or Stop(), TRAIL.get() or Trail(None))
+        except Stopped:
+            return llm.ToolResult(data={"ok": False, "closed": "the person pressed Stop, and the browser is closed"}, error=False)
+        return llm.ToolResult(data={"how": came.how, "say": came.words, "choices": came.choices, "view": came.view, "cost_usd": came.cost_usd}, error=False)
+
+
 class MoreTools(llm.Tool):
     """The rest of the tools, by kind. The agent's loop (conversation.py) offers them from its next call."""
 
@@ -229,13 +277,19 @@ class MoreTools(llm.Tool):
         "(automations, schedules, what changed, undo, checkpoints), devices (diagnose, fix, network, find and add new "
         "ones, names and rooms), dashboards, console (its settings, facts, usage, speed, updates, this person's "
         "earlier chats), notes_and_skills (remember and forget things, step-by-step skills), rules (what only "
-        "administrators may do here)."
+        "administrators may do here), websites (use a website for them: look things up, fill in forms)."
     )
     parameters = vol.Schema({vol.Required("kind", description="which kind of tools"): vol.In(list(toolbox.GROUPS))})
     annotations = llm.ToolAnnotations(read_only=True, destructive=False, idempotent=True, open_world=False)
 
     async def async_call(self, hass: HomeAssistant, tool_input: llm.ToolInput, llm_context: llm.LLMContext) -> llm.ToolResult:
-        return llm.ToolResult(data={"ready": list(toolbox.GROUPS[tool_input.tool_args["kind"]])}, error=False)
+        kind = tool_input.tool_args["kind"]
+        if kind == "websites":
+            user_id = llm_context.context.user_id if llm_context.context else None
+            why = await hass.data[DOMAIN].browsers.why_not(user_id) if PATH.get() == PATH_CHAT else wording.BROWSER_CHAT_ONLY
+            if why:
+                return llm.ToolResult(data={"ready": [], "why": why}, error=False)
+        return llm.ToolResult(data={"ready": list(toolbox.GROUPS[kind])}, error=False)
 
 
 HISTORY_MAX = 200
@@ -272,7 +326,7 @@ class ChatHistoryTool(llm.Tool):
         if args.get("days"):
             since = datetime.now(UTC) - timedelta(days=max(1, int(args["days"])))
             messages = [m for m in messages if _when(m.get("at")) >= since]
-        out = [{"at": m.get("at"), "who": m.get("who"), "text": m.get("text")} for m in messages]
+        out = [{"at": m.get("at"), "who": m.get("who"), "text": browse.as_read(m)} for m in messages]
         return llm.ToolResult(
             data={"messages": out, "count": len(out), "yours": sum(1 for m in out if m["who"] == "you")}, error=False
         )
@@ -299,4 +353,9 @@ class ConsoleAPI(llm.API):
         super().__init__(hass=hass, id=API_ID, name=NAME)
 
     async def async_get_api_instance(self, llm_context: llm.LLMContext) -> llm.APIInstance:
-        return llm.APIInstance(api=self, api_prompt=PROMPT, llm_context=llm_context, tools=[MusicTool(), DashboardTool(), AboutTool(), ChatHistoryTool(), SettingsTool(), ConnectTool(), MoreTools()])
+        tools: list[llm.Tool] = [MusicTool(), DashboardTool(), AboutTool(), ChatHistoryTool(), SettingsTool(), ConnectTool(), MoreTools()]
+        # A web browser needs a person with a screen in front of them, so it's for Console's own chat, and no other agent.
+        user_id = llm_context.context.user_id if llm_context.context else None
+        if llm_context.platform == DOMAIN and PATH.get() == PATH_CHAT and await self.hass.data[DOMAIN].browsers.why_not(user_id) is None:
+            tools.append(BrowseTool())
+        return llm.APIInstance(api=self, api_prompt=PROMPT, llm_context=llm_context, tools=tools)

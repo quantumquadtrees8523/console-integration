@@ -70,6 +70,8 @@ def async_setup(hass: HomeAssistant) -> None:
         ws_metrics_seen,
         ws_update_now,
         ws_chat_feed,
+        ws_browser_view,
+        ws_browser_forget,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -108,6 +110,7 @@ async def ws_knows(hass: HomeAssistant, connection: websocket_api.ActiveConnecti
     answer = await knows.everything(hass, hass.data[DOMAIN])
     if hass.data[DOMAIN].logins.is_guest(connection.user.id):
         answer["memory"] = []  # the household's notes aren't a guest's to read, here or by asking
+    answer["my_website_sign_ins"] = hass.data[DOMAIN].browsers.remembers(connection.user.id)
     answer["my_chat_messages"] = hass.data[DOMAIN].history.count(connection.user.id)
     connection.send_result(msg["id"], answer)
 
@@ -324,7 +327,7 @@ async def ws_chat(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
     kept = live.kept
     data.history.add(
         user_id, "console", speech, thread_id, after=asked,
-        failed=failed, steps=kept.steps, meta={k: kept.meta.get(k) for k in ("route", "cost_usd", "choices", "model") if k in kept.meta} | {"ms": ms} | ({"first": kept.first} if kept.first else {}),
+        failed=failed, steps=kept.steps, meta={k: kept.meta.get(k) for k in ("route", "cost_usd", "choices", "model", "browser", "website") if k in kept.meta} | {"ms": ms} | ({"first": kept.first} if kept.first else {}),
     )  # fmt: skip
     live.emit({"kind": "done", "reply": speech, "thread_id": thread_id, "conversation_id": thread_id, "error": failed, "ms": ms, "stopped": live.stop.worked})
 
@@ -649,3 +652,19 @@ async def ws_update_now(hass: HomeAssistant, connection: websocket_api.ActiveCon
     done = await updates.update_all(hass, data, connection.user.name or "An administrator")
     await data.async_save_now()
     connection.send_result(msg["id"], done)
+
+
+@websocket_api.websocket_command({vol.Required("type"): "console/browser/view", vol.Required("browser"): str})
+@callback
+def ws_browser_view(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """The web browser that waits for this person (browse.py), to show under the question. Its address is control of
+    it, so only they get it, only while it waits, and nothing here keeps it."""
+    connection.send_result(msg["id"], hass.data[DOMAIN].browsers.view(connection.user.id, msg["browser"]))
+
+
+@websocket_api.websocket_command({vol.Required("type"): "console/browser/forget"})
+@websocket_api.async_response
+async def ws_browser_forget(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Erase this person's own saved website sign-ins."""
+    gone = await hass.data[DOMAIN].browsers.forget(connection.user.id)
+    connection.send_result(msg["id"], {"ok": gone, "says": wording.BROWSER_FORGOTTEN if gone else wording.BROWSER_NOT_FORGOTTEN})

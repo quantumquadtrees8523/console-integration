@@ -110,6 +110,15 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   that one add-on only; what its makers wrote is shown to the person and never given to a model. Claude passes its
   person's yes on, and it counts only for something Claude was told about first. A new way to fetch something goes
   through here.
+- **Using a website for someone** (owner, 2026-12-24; `browse.py`, `cdp.py`, `page.js`): a web browser rented by the
+  minute from Browser Use through Console's site (console-relay `protocol/browser.md`), driven from this box. The agent
+  that uses it is a second one with no tool but the browser and nothing of the house; the house's agent never reads a
+  page, and reads this one's answer later only as a quote (`browse.quoted`). `page.js` decides what is never read
+  (passwords, codes, cards) and which buttons ask first: everything not known to be harmless. Add to its lists only
+  what can't send, book, buy or change anything. A yes is read by `extras.said` from the person's own words, for one
+  button on one unchanged page. The browser's address is control of it: memory only, never in a log, an event, the
+  chat or the store. Administrators, in Console's own chat, ten minutes. `tests/test_browse.py` runs a real Chromium
+  against pages served from the test (`tests/web.py`); it never rents one.
 - **The box is small** (`PRINCIPLES.md`): whatever this keeps has a cap in records or bytes, what never stops arriving
   goes in a circle (`deque(maxlen=…)` in memory, as `box.py` and `timings.py` do; `ring.py` in Sunrise on disk), and
   it's written seldom.
