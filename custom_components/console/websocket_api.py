@@ -74,6 +74,7 @@ def async_setup(hass: HomeAssistant) -> None:
         ws_chat_feed,
         ws_browser_view,
         ws_browser_drive,
+        ws_browser_stop,
         ws_browser_forget,
     ):
         websocket_api.async_register_command(hass, command)
@@ -624,7 +625,7 @@ def ws_features_set(hass: HomeAssistant, connection: websocket_api.ActiveConnect
 def ws_settings_set(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """The settings a person can also change by asking the chat (preferences.py)."""
     try:
-        done = preferences.change(hass.data[DOMAIN], msg["setting"], msg["value"])
+        done = preferences.change(hass.data[DOMAIN], msg["setting"], msg["value"], tapped=True)
     except preferences.Refused as error:
         connection.send_error(msg["id"], "refused", str(error))
         return
@@ -700,6 +701,14 @@ def ws_browser_view(hass: HomeAssistant, connection: websocket_api.ActiveConnect
 def ws_browser_drive(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """Take that browser over from the agent (`mine`), or give it back, with a few words for it if there are any."""
     connection.send_result(msg["id"], hass.data[DOMAIN].browsers.drive(connection.user.id, msg["browser"], msg["mine"], msg["note"]))
+
+
+@websocket_api.websocket_command({vol.Required("type"): "console/browser/stop", vol.Required("browser"): str})
+@websocket_api.async_response
+async def ws_browser_stop(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Stop, from beside the browser itself: whatever Console is doing in it ends, and it closes."""
+    await hass.data[DOMAIN].browsers.halt(connection.user.id, msg["browser"])
+    connection.send_result(msg["id"], {"open": False})
 
 
 @websocket_api.websocket_command({vol.Required("type"): "console/browser/forget"})

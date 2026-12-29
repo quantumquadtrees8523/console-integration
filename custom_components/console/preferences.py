@@ -18,10 +18,18 @@ from typing import Any
 from . import features, wording
 from .const import EFFORT_FAST, EFFORT_FULL, EFFORT_HIGH, EFFORT_MEDIUM, FAMILIES, GLM_FLASH, MODEL_FLASH, MODEL_GPT_OSS, MODEL_NAMES, MODEL_NEMOTRON, MUST_THINK
 
-THINKING, QUIET, BRAIN = "thinking", "quiet_hours", "models"
+THINKING, QUIET, BRAIN, ACTING = "thinking", "quiet_hours", "models", "acting"
 # How hard Console thinks about anything that isn't a plain command: the model it starts on, and its effort.
 # Plain commands never think (router.py), whatever this says.
 LEVELS = {"usual": (0, EFFORT_FULL), "more": (0, EFFORT_HIGH), "most": (1, EFFORT_HIGH)}  # 0 the quick model, 1 the stronger
+# What Console does without a yes while it uses a website or an app (owner, 2026-12-29: "there should be a setting for low
+# risk, high risk, and full auto"), by the kinds in page.js. "always" is in none of them: money, locks, garage doors,
+# gates, alarms and heat wait for a yes whatever this says (PRINCIPLES.md).
+ALONE = {
+    "low": frozenset({"free", "low"}),
+    "high": frozenset({"free", "low", "usual"}),
+    "full": frozenset({"free", "low", "usual", "serious", "unsure"}),
+}
 # What an administrator can pick at the top of the chat, for their own chats and calls (owner, 2026-12-24: "a model picker on
 # the chat screen with the last model i picked being the current default ... thinking levels as well").
 PICKS = (MODEL_FLASH, MODEL_GPT_OSS, MODEL_NEMOTRON, GLM_FLASH)
@@ -51,6 +59,16 @@ class Change:
 def level(data) -> str:
     kept = (data.data.get("preferences") or {}).get(THINKING)
     return kept if kept in LEVELS else "usual"
+
+
+def acting(data) -> str:
+    kept = (data.data.get("preferences") or {}).get(ACTING)
+    return kept if kept in ALONE else "low"
+
+
+def alone(data) -> frozenset[str]:
+    """The kinds of button Console may press by itself, in a browser or an app."""
+    return ALONE[acting(data)]
 
 
 def family(data) -> str:
@@ -119,6 +137,8 @@ def _quiet(data) -> str:
 def value(data, setting: str) -> str:
     if setting == THINKING:
         return level(data)
+    if setting == ACTING:
+        return acting(data)
     if setting == QUIET:
         return _quiet(data)
     if setting == BRAIN:
@@ -137,8 +157,9 @@ def _clock(hour: str, minute: str | None) -> str:
     return f"{int(hour):02d}:{int(minute or 0):02d}"
 
 
-def change(data, setting: str, wanted: str) -> Change:
-    """Change one setting. Raises Refused, in words, for one that can't be changed here."""
+def change(data, setting: str, wanted: str, tapped: bool = False) -> Change:
+    """Change one setting. Raises Refused, in words, for one that can't be changed here. `tapped`: a person tapped it in
+    Console settings, where a model only passes on what it understood."""
     if setting not in wording.SETTINGS:
         raise Refused(wording.settings_unknown(setting))
     wanted, was = str(wanted).strip().lower(), value(data, setting)
@@ -148,6 +169,13 @@ def change(data, setting: str, wanted: str) -> Change:
         if wanted == "most" and not data.feature(features.PRO):
             raise Refused(wording.SETTINGS_NO_STRONGER)
         data.data.setdefault("preferences", {})[THINKING] = wanted
+        data.changed()
+    elif setting == ACTING:
+        if wanted not in ALONE:
+            raise Refused(wording.SETTINGS_ACTING)
+        if not tapped and not ALONE[wanted] <= ALONE[was]:
+            raise Refused(wording.SETTINGS_ACTING_TAP)
+        data.data.setdefault("preferences", {})[ACTING] = wanted
         data.changed()
     elif setting == BRAIN:
         if wanted not in FAMILIES:

@@ -119,10 +119,12 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   minute from Browser Use through Console's site (console-relay `protocol/browser.md`), driven from this box. The agent
   that uses it is a second one with no tool but the browser and nothing of the house; the house's agent never reads a
   page, and reads this one's answer later only as a quote (`browse.quoted`). `page.js` decides what is never read
-  (passwords, codes, cards) and which buttons ask first: everything not known to be harmless. Add to its lists only
+  (passwords, codes, cards) and what kind of button each one is; `preferences.ALONE` has the kinds that go without a yes at
+  the house's level (owner, 2026-12-29: low risk, high risk, full auto; only a person's tap raises it). "always" (money,
+  locks, garage doors, gates, alarms, heat) is in no level, and what isn't recognized is "unsure". Add to "free" only
   what can't send, book, buy or change anything. A yes is read by `extras.said` from the person's own words, for one
   button on one unchanged page. The browser's address is control of it: memory only, never in a log, an event, the
-  chat or the store. The person can watch it from the chat and take it over (owner, 2026-12-24: "i should also be able to
+  chat or the store. The person can watch it from the chat's side bar (`console-browser.js`), stop it there, and take it over (owner, 2026-12-24: "i should also be able to
   take over from the agent"; `Browsers.drive`): while it's theirs no page is read and no model is asked, and the card
   holds back their clicks until the box says it's theirs. Administrators, in Console's own chat, ten minutes. `tests/test_browse.py` runs a real Chromium
   against pages served from the test (`tests/web.py`); it never rents one.

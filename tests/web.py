@@ -36,6 +36,33 @@ PAGES = {
         <button onclick="setTimeout(() => { document.title = confirm('Really delete everything?') ? 'agreed' : 'refused' })">Show</button>
         <div style="position:relative;width:200px;height:40px"><button style="width:200px;height:40px">Next page</button><div style="position:absolute;inset:0;background:#fff">Accept cookies first</div></div>
         <div id=host></div><script>document.querySelector('#host').attachShadow({mode:'open'}).innerHTML = '<button>View details</button>'</script>""",
+    "/lamps": """<title>My home</title><h1>My home</h1>
+        <div><h3>Kitchen lamp</h3><div role="switch" aria-label="On" aria-checked="false" tabindex="0" onclick="document.title='lamp on'">.</div></div>
+        <div><h3>Scenes</h3><button>Activate</button></div>
+        <div><h3>Garage door</h3><button onclick="document.title='garage open'">Open</button></div>
+        <div><h3>Front door</h3><button>Unlock</button></div>
+        <div><h3>Hallway thermostat</h3><div role="switch" aria-label="Heating" aria-checked="false" tabindex="0">.</div></div>
+        <div><h3>Evening schedule</h3><button onclick="document.title=confirm('Save this schedule?')?'saved':'not saved'">Save</button>
+        <button onclick="document.title=confirm('Delete it? This permanently removes it.')?'deleted':'kept'">Delete</button></div>
+        <div><h3>Extras</h3><button onclick="document.title=confirm('You will be charged $5')?'charged':'free'">Frobnicate</button></div>""",
+    "/doors": """<title>Doors</title><div><h3>Front door lock</h3><a href="/menu">Unlock</a> <button aria-expanded="false">Disarm</button></div>
+        <div><h3>Heating</h3><div role="radio" aria-label="Warm" tabindex="0">.</div> <select aria-label="Degrees"><option>18<option>25</select> <input aria-label="Exact degrees"></div>
+        <a href="/menu">Locks we sell</a>""",
+    "/grill": "<title>Golden Gate Grill</title><h1>Golden Gate Grill</h1><div><p>A table for two</p><button>Reserve</button></div>",
+    "/checkout": """<title>Your order</title><p>Order total: $42.10</p><button>Continue</button> <button>Confirm</button> <button>Search</button>""",
+    "/lease": """<title>Room</title><div><p>Big room, $80 a night</p><button>Reserve</button> <button>Add to list</button></div>""",
+    # The chat's side bar (console-browser.js) by itself, with a box that answers as Console's does and says what it was asked.
+    "/bar": """<title>Bar</title><div id=card><p id=asked>asked:</p><form></form></div><script type="module">
+        import { Screen, SCREEN_STYLE } from "/www/console-browser.js";
+        document.head.append(Object.assign(document.createElement("style"), { textContent: SCREEN_STYLE }));
+        let state = "working", open = true;
+        const ws = async (m) => { const what = m.type.split("/").pop();
+          if (what === "view") return open ? { open, state, live_url: "https://live.invalid/?a=1", site: "luigis.example", seconds: 540 } : { open };
+          document.querySelector("#asked").textContent += ` ${what}${m.mine === undefined ? "" : m.mine ? "-mine" : "-back"}`;
+          if (what === "stop") open = false; else { state = m.mine ? "yours" : "working"; setTimeout(() => bar.show("b1", state)); }
+          return { open }; };
+        const bar = new Screen({ host: document.querySelector("#card"), ws, failed: () => {} });
+        await bar.show("b1", "working"); bar.step("k", { title: "Opening luigis.example" }); document.title = "Ready";</script>""",
     "/long": "<title>Long</title>" + "".join(f"<p>Line {n} of a long page.</p>" for n in range(800)),
     "/swaps": """<title>Swaps</title><form action="/found"><span><input name="search" placeholder="Search Wiki"></span><button>Search</button></form><script>
         document.querySelector('input').addEventListener('focus', (e) => setTimeout(() => { e.target.parentNode.innerHTML = '<div><input name="search" placeholder="Search Wiki"></div>' }, 100))</script>""",
@@ -67,6 +94,7 @@ async def start(folder: Path):
         return web.Response(text=text.replace("{port}", str(request.url.port)), content_type="text/html")
 
     app = web.Application()
+    app.router.add_static("/www", Path(__file__).parent.parent / "custom_components/console/www")
     app.router.add_route("*", "/{path:.*}", page)
     runner = web.AppRunner(app)
     await runner.setup()

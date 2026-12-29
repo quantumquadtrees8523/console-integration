@@ -351,9 +351,12 @@ class ConsolePanel extends HTMLElement {
   _asked(settings, admin) {
     const thinking = settings.find((x) => x.setting === "thinking"), quiet = settings.find((x) => x.setting === "quiet_hours");
     if (!thinking || !quiet) return "";
+    const acting = settings.find((x) => x.setting === "acting"), names = { low: "Low risk", high: "High risk", full: "Full auto" };
+    const does = acting ? Object.entries(acting.choices).map(([key, what]) => `<tr><td>${names[key]}${key === acting.now ? ` <span class="tag on">Now</span>` : ""}</td><td>${esc(what.replace(/^[^:]+: (.)/, (all, first) => first.toUpperCase()))}${admin && key !== acting.now ? ` <button class="act" data-do="set" data-key="acting" data-value="${esc(key)}">Use this</button>` : ""}</td></tr>`).join("") : "";
     const levels = Object.entries(thinking.choices).map(([key, what]) => `<tr><td>${key[0].toUpperCase() + key.slice(1)}${key === thinking.now ? ` <span class="tag on">Now</span>` : ""}</td><td>${esc(what)}${admin && key !== thinking.now ? ` <button class="act" data-do="set" data-key="thinking" data-value="${esc(key)}">Use this</button>` : ""}</td></tr>`).join("");
     return `<section><h2>${esc(thinking.name)}</h2>
         <p class="soft">${esc(thinking.about)} You can also just ask Console: “think harder”.</p><table class="facts">${levels}</table></section>
+      ${does ? `<section><h2>${esc(acting.name)}</h2><p class="soft">${esc(acting.about)}</p><table class="facts">${does}</table></section>` : ""}
       <section><h2>${esc(quiet.name)}</h2>
         <p>${quiet.now === "off" ? "There are none right now." : `From ${esc(quiet.now.replace("-", " to "))}.`}</p>
         <p class="soft">${esc(quiet.about)} To change them, ask Console: “no notifications from 9 at night to 7”.</p></section>`;

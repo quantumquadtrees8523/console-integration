@@ -3,14 +3,27 @@
 //
 // Two rules live here, where no model can talk its way round them:
 // - What somebody types themselves (passwords, codes, cards) is never read out and never filled in: `secret`.
-// - Anything that might send, buy, book, change or delete something is "ask": `risk` lets through only what is known
-//   to be harmless, so a button nobody has thought of, or in another language, asks.
+// - Every button gets one of six kinds (`risk`), and browse.py decides which of them wait for a yes at the level this
+//   house chose: "free" (known to be harmless), "low" (a light, a plug, a scene), "usual" (sends, books or saves),
+//   "serious" (deletes, signs up, agrees), "unsure" (nobody has thought of it, or it's in another language), and
+//   "always" (money, locks, garage doors, gates, alarms and heat), which waits for a yes at every level.
 (() => {
   if (globalThis.__console) return true;
   const refs = [], typed = new Map(), called = new WeakMap();
   const PART = 9000;   // characters of a page at a time
   const SECRET = /pass(word|code|phrase|wd)|\bpwd\b|\bpin\b|\botp\b|one.?time|2fa|verification.?code|security.?(code|answer)|\bcv[vc]\b|card.?(number|no)\b|cardnumber|\bcc-|iban|routing|account.?number|\bssn\b|social.?security|passport|licen[cs]e.?number/i;
   const DOES = /\b(send|submit|buy|purchase|order now|place (the |your |my )?order|pay|checkout|check out|book|reserve|confirm|unsubscribe|subscribe|delete|remove|cancel|post|publish|share|reply|accept|agree|sign ?(up|out)|log ?out|register|join|apply|transfer|donate|save|update|rsvp|approve|decline|follow|like|vote|enrol?l|request|claim|redeem|one.?click|install|download|allow|enable|turn (on|off)|yes)\b/i;
+  const MONEY = /\b(pay|payment|buy|purchase|order now|place (the |your |my |an )?order|order and pay|check ?out|donate|transfer|tip|one.?click|top ?up|upgrade|start (my |your |a )?(free )?trial|subscribe (now|and pay))\b/i;
+  const PRICE = /[$€£¥₹]\s?\d|\d\s?(€|£|kr\b|zł|usd\b|eur\b|gbp\b)/i;
+  const TOTAL = /\b(order total|grand total|amount due|total due|total to pay|due (today|now)|total)\b[^\n]{0,24}([$€£¥₹]\s?\d|\d\s?€)/i;
+  const GUARDED = /\b((un)?lock(s|ed|ing)?|dead ?bolts?|garage|gates?|(dis)?arm(ed)?|alarms?|sirens?|security system|thermostats?|heat(ers?|ing)?|furnace|boiler|ovens?|stoves?|cooktop|hob|fireplace|sauna|space heater)\b/i;
+  const GUARDED_PAGE = /\b((smart|door) locks?|dead ?bolts?|garage|gate opener|alarm system|security system|thermostats?|heat(ers?|ing)|furnace|boiler|sauna)\b/i;   // the page's own name: "Golden Gate Grill" isn't a gate
+  const GUARDED_DO = /^(open|close|(un)?lock|(dis)?arm|turn (on|off)|on|off|start|stop)\b/i;
+  const SERIOUS = /\b(delete|remove|erase|cancel|deactivate|reset|sign ?(up|out)|log ?out|register|join|password|unlink|revoke|agree|accept|install|download|allow|apply (now|for)|close (my |your |the )?account|subscribe)\b/i;
+  const USUAL = /\b(send|submit|book|reserve|save|update|post|publish|share|reply|rsvp|confirm|approve|decline|follow|like|vote|enrol?l|request|claim|redeem|add|schedule|continue|unsubscribe|turn (on|off)|enable|disable|set|apply|done|edit|change|create|start)\b|^(on|off|ok|okay|yes)$/i;
+  const LAMPS = /\b(lights?|lamps?|bulbs?|dimmers?|plugs?|smart outlets?|scenes?|brightness|colou?r temperature|led strips?|night ?lights?)\b/i;
+  const LAMPS_DO = /^(turn (it )?(on|off)|on|off|toggle|power|power (on|off)|dim(mer)?|bright(er|ness)?|warm(er)?|cool(er)?|activate|run( scene)?|play scene|set scene)$/i;
+  const NOT_LAMPS = /mail|notif|privacy|marketing|share|shar(ed|ing)|account|public|cookie|delete|remove|firmware|reset|store|shop|cart/i;
   const LINK_DOES = /\b(unsubscribe|delete|remove|cancel|confirm|approve|accept|decline|pay now|buy now|one.?click|rsvp|sign ?out|log ?out|download)\b/i;
   const PERSONAL = /mail|phone|mobile|name|address|message|comment|note|amount|gift/i;
   const SAFE = /^(search|find|go|next|previous|prev|back|show|see|view|more|load more|read more|open|close|menu|main menu|navigation|filters?|sort|clear|reset filters|expand|collapse|details|learn more|(view|show|see|hide) (more|less|all|details|results|menu|map|times|photos|reviews|prices|availability|options)|skip|dismiss|not now|no,? thanks?|no thank you|today|calendar|check availability|find (a )?(times?|tables?)|(reject|decline) (all|cookies|all cookies|optional cookies)|(only |strictly )?necessary( cookies)?( only)?|\d{1,2}([:.]\d\d)?( ?[ap]m)?|(mon|tues|wednes|thurs|fri|satur|sun)day.*|(\w+,? )?(january|february|march|april|may|june|july|august|september|october|november|december)\b.*)$/i;
@@ -49,24 +62,56 @@
     return null;
   }
 
-  // "free" to press, or "ask" the person first.
+  // The words right around something: what it belongs to, as "Garage door" beside a button that says only "Open".
+  function near(el) {
+    let words = name(el);
+    for (let at = el.parentElement || el.getRootNode().host; at && !["body", "html", "form", "main"].includes(tag(at)); at = at.parentElement || at.getRootNode().host) {
+      const said = clean(at.innerText);
+      if (said.length > 160) break;
+      if (said) words = `${name(el)} ${said}`;
+    }
+    return words;
+  }
+  const about = () => clean(`${document.title} ${[...document.querySelectorAll("h1")].slice(0, 2).map((h) => h.innerText).join(" ")}`);
+
+  // Whether money is on this page: then whatever isn't harmless waits for a yes, "Continue" and "Confirm" too.
+  function money() {
+    if (/\b(checkout|payment|billing|pay)\b/i.test(location.pathname.replace(/[-_/.]/g, " "))) return true;
+    if ([...document.querySelectorAll("input")].some((f) => /^cc-/.test(f.autocomplete) || /card.?(number|no)\b|cardnumber|\bcv[vc]\b/i.test([f.name, f.id, f.placeholder, name(f)].join(" ")))) return true;
+    if ([...document.querySelectorAll("iframe")].some((f) => f.getBoundingClientRect().height > 20 && /stripe|adyen|braintree|paypal|klarna|checkout|payment/i.test(`${f.src} ${f.title}`))) return true;
+    return TOTAL.test((document.body?.innerText || "").slice(0, 60000));
+  }
+
+  // What pressing something that isn't harmless could do (`also`: where a link goes, which may say more than its words).
+  function does(el, also = "") {
+    const n = `${name(el)} ${also}`.trim(), around = near(el), where = `${around} ${about()}`, k = kind(el);
+    if (MONEY.test(n) || GUARDED.test(around) || GUARDED_PAGE.test(about()) || money()) return "always";
+    if (PRICE.test(around) && !/^add\b/i.test(n)) return "always";
+    if (SERIOUS.test(n)) return "serious";
+    if (LAMPS.test(where) && !NOT_LAMPS.test(where) && (k === "checkbox" || LAMPS_DO.test(n) || (el.hasAttribute("aria-pressed") && LAMPS.test(around)))) return "low";
+    return USUAL.test(n) ? "usual" : "unsure";
+  }
+
+  // What pressing it means: see the six kinds at the top.
   function risk(el) {
     const k = kind(el), n = name(el), r = role(el);
+    if (GUARDED_DO.test(n) && GUARDED.test(`${near(el)} ${about()}`)) return "always";   // a door, not a menu; a link or a tab too
+    if (!el.form && ["choice", "list", "field"].includes(k) && !searches(el) && GUARDED.test(near(el))) return "always";   // "Heat", or the degrees: it may happen as soon as it's set
     if (k === "link") {
       const to = (el.getAttribute("href") || "").trim();
       if (/^#[^!/]/.test(to)) return "free";   // further down the same page
-      if (to === "" || to[0] === "#" || !/^https?:$/.test(el.protocol)) return SAFE.test(n) ? "free" : "ask";   // a button in all but name
-      return el.hasAttribute("download") || LINK_DOES.test(n) || LINK_DOES.test(el.pathname.replace(/[-_/.]/g, " ")) ? "ask" : "free";
+      if (to === "" || to[0] === "#" || !/^https?:$/.test(el.protocol)) return SAFE.test(n) ? "free" : does(el);   // a button in all but name
+      return el.hasAttribute("download") || LINK_DOES.test(n) || LINK_DOES.test(el.pathname.replace(/[-_/.]/g, " ")) ? does(el, el.pathname.replace(/[-_/.]/g, " ")) : "free";
     }
-    if (k === "choice") return el.form || tag(el) !== "input" ? "free" : "ask";
-    if (k === "checkbox") return el.form && r !== "switch" ? "free" : "ask";
+    if (k === "choice") return el.form || tag(el) !== "input" ? "free" : does(el);
+    if (k === "checkbox") return el.form && r !== "switch" ? "free" : does(el);
     if (["field", "list"].includes(k)) return "free";
-    if (k === "file") return "ask";
+    if (k === "file") return "always";   // and only the person can add one
     if (SAFE.test(n)) return "free";
-    if (DOES.test(n)) return "ask";
+    if (DOES.test(n)) return does(el);
     if (["tab", "option", "combobox"].includes(r) || tag(el) === "summary" || el.hasAttribute("aria-expanded") || (el.getAttribute("aria-haspopup") || "false") !== "false") return "free";
     if (el.type === "submit" && el.form && searches(el)) return "free";
-    return "ask";
+    return does(el);
   }
 
   // A form that only looks something up: Enter in it, or its button, sends nothing to anybody.
