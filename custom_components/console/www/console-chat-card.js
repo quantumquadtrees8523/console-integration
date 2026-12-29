@@ -31,7 +31,7 @@
 import { firstName, halts, hello, houseLine } from "./console-hearth.js";
 import "./console-homes.js"; // the home you're in and the way to your others, at the top of the main screen
 import { draw } from "./console-steps.js";
-import { Screen, SCREEN_STYLE } from "./console-browser.js";   // the web browser Console uses for them: to watch, and take over
+import { Screen, SCREEN_STYLE } from "./console-browser.js";   // the bar beside the chat with the web browser Console uses for them: to watch, stop and take over
 
 const TASK_MS = 1000;       // something an agent does outside this chat is shown once it takes this long
 const SENSOR = "sensor.console_cloud_agent";
@@ -487,7 +487,7 @@ class ConsoleChatCard extends HTMLElement {
   // With several turns at once each has its own Stop; with one, the Stop by the box is enough.
   _ones() { for (const live of this._lives) if (live.button) live.button.hidden = this._lives.size < 2; }
 
-  _unwatch(live) { this._lives.delete(live); if (live.button) live.button.remove(); if (live.watch) this._web.forget(live.watch); this._ones(); if (live.stop) { try { live.stop(); } catch (e) { /* already closed */ } live.stop = null; } }
+  _unwatch(live) { this._lives.delete(live); if (live.button) live.button.remove(); this._ones(); if (live.stop) { try { live.stop(); } catch (e) { /* already closed */ } live.stop = null; } }
 
   // A turn ended: the card is free when it was the last one.
   _ended(live) {
@@ -874,7 +874,7 @@ class ConsoleChatCard extends HTMLElement {
     this._busy = false;
     this._runs(null);
     this._log.querySelectorAll(".post").forEach((node) => node.remove());
-    this._web.buttons.clear(); this._web.close();
+    this._web.close();
     this._posts.clear();
     this._from = 0; this._more = false;
   }
@@ -949,19 +949,14 @@ class ConsoleChatCard extends HTMLElement {
 
   // A question with buttons is only for the next thing said: after that, or a while later, its buttons go.
   _unsay(under) {
-    for (const b of under.querySelectorAll(".watch.asked")) this._web.forget(b);
     for (const b of under.querySelectorAll(".say")) { const line = b.parentNode; b.remove(); if (!line.textContent.trim()) line.remove(); }
     if (under === this._log && this._web.state === "waiting") { this._web.left = true; this._web.set("giving"); }   // answered: Console goes on in it, or it's closed
   }
 
-  // The browser waits for this person (browse.py): it comes up by itself, with a button to put it away and bring it back.
+  // The browser waits for this person (browse.py): its bar opens by itself.
   async _browser(bubble, id) {
-    const view = await this._web.look(id);
-    if (!view || !bubble.querySelector(".say")) return;
-    const watch = this._web.button(id); watch.classList.add("asked");
-    bubble.appendChild(watch);
     this._web.left = false;
-    await this._web.open(id);
+    if (!bubble.querySelector(".say") || !(await this._web.show(id, "waiting", true))) return;
     const says = bubble.querySelector(".says");
     if (!says) return;
     bubble.closest(".turn").scrollIntoView({ block: "start" });   // what is asked stays in view, and above all its buttons
@@ -1071,11 +1066,7 @@ class ConsoleChatCard extends HTMLElement {
     live.button = el("button", "one", "Stop this"); live.button.type = "button"; live.button.hidden = true;
     live.button.addEventListener("click", () => this._halt(live));
     turn.body.appendChild(live.button);
-    const web = (event) => {   // the browser this request is using: a button to watch it, and whose it is now
-      if (live.web !== event.id) { live.web = event.id; if (live.watch) this._web.forget(live.watch); live.watch = this._web.button(event.id); turn.body.insertBefore(live.watch, live.button); }
-      if (this._web.id === event.id) { this._web.left = false; this._web.set(event.state); }
-      else if (event.state === "yours") this._web.open(event.id);   // they had taken it over, and came back
-    };
+    const web = (event) => { live.web = event.id; this._web.left = false; this._web.show(event.id, event.state, event.state === "yours"); };   // the browser this request is using, and whose it is now
     this._append(post, turn);
     this._ones();
     turn.node.scrollIntoView({ block: "nearest" });
@@ -1118,6 +1109,7 @@ class ConsoleChatCard extends HTMLElement {
         if (!step) { step = work.add("", event.title || "Step"); work.byKey.set(event.key, step); step.asked = event.detail; }
         if (event.result) step.gave = event.result;
         this._details(step);
+        if (live.web && this._web.id === live.web) this._web.step(step, event);
         if (event.state === "failed") step.row.classList.add("failed");
         if (event.title) work.label.textContent = event.title + (event.state === "running" ? "…" : "");
         if (event.title && call) call.progress(event.title);

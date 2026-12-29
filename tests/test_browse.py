@@ -16,7 +16,7 @@ from homeassistant.components import conversation
 from homeassistant.core import Context
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from custom_components.console import browse, cdp, features, wording
+from custom_components.console import browse, cdp, features, preferences, wording
 from custom_components.console.const import DOMAIN, PATH_CHAT
 from custom_components.console.state import PATH
 
@@ -68,14 +68,30 @@ async def test_what_is_the_persons_to_type_is_never_read_or_written(page, site):
 async def test_only_what_is_known_to_be_harmless_is_pressed_without_asking(page, site):
     await page.go(f"{site.address}/controls")
     text = (await page.read())["text"]
-    for name, risk in {"Search": "free", "Next": "free", "More about us": "free", "Go on": "ask", "Place order": "ask", "Frobnicate": "ask", "Kaufen": "ask", "Delete account": "ask", "Marketing": "ask", "Your CV": "ask", "View details": "free"}.items():
+    for name, risk in {"Search": "free", "Next": "free", "More about us": "free", "Go on": "unsure", "Place order": "always", "Frobnicate": "unsure", "Kaufen": "unsure", "Delete account": "serious", "Marketing": "unsure", "Your CV": "always", "View details": "free"}.items():
         found = re.findall(rf"\[(\d+)\] (?:button|checkbox|file upload) “{name}”", text)
         assert (await page.look(int(found[0])))["risk"] == risk, name
     assert (await page.look(number(text, "Pay")))["off"]
     await page.go(f"{site.address}/")
     text = (await page.read())["text"]
-    for name, risk in {"Menu": "free", "Book a table": "free", "Hours": "free", "Unsubscribe": "ask", "Do it": "ask"}.items():
+    for name, risk in {"Menu": "free", "Book a table": "free", "Hours": "free", "Unsubscribe": "usual", "Do it": "unsure"}.items():
         assert (await page.look(number(text, name)))["risk"] == risk, name
+
+
+async def risks(page, address: str) -> dict[str, str]:
+    """What pressing each thing on this page means, by its name."""
+    await page.go(address)
+    found = re.findall(r"\[(\d+)\] [a-z ]+ “([^”]+)”", (await page.read())["text"])
+    return {name: (await page.look(int(at)))["risk"] for at, name in found}
+
+
+async def test_lamps_are_low_and_doors_heat_and_money_always_ask(page, site):
+    assert await risks(page, f"{site.address}/lamps") == {"On": "low", "Activate": "low", "Open": "always", "Unlock": "always", "Heating": "always", "Save": "usual", "Delete": "serious", "Frobnicate": "unsure"}
+    doors = await risks(page, f"{site.address}/doors")
+    assert doors == {"Unlock": "always", "Disarm": "always", "Warm": "always", "Degrees": "always", "Exact degrees": "always", "Locks we sell": "free"}
+    assert await risks(page, f"{site.address}/grill") == {"Reserve": "usual"}
+    assert await risks(page, f"{site.address}/checkout") == {"Continue": "always", "Confirm": "always", "Search": "free"}
+    assert await risks(page, f"{site.address}/lease") == {"Reserve": "always", "Add to list": "usual", "Sign in": "usual", "Sign up": "serious"}
 
 
 async def test_enter_is_only_for_a_search(page, site):
@@ -278,6 +294,57 @@ async def test_nothing_is_sent_before_the_person_says_yes(hass, house, model, sc
     assert house.web.posts == [("/booked", {"name": "Ada", "day": "", "people": "1", "phone": "555-0100"})]
     assert "pressed once" in seen(model) and "Your table is booked." in seen(model)
     assert house.asked[-1][0] == "stop" and house.browsers.view(house.admin.id, browser.id) == {"open": False}
+
+
+def level(house, name: str) -> None:
+    preferences.change(house, "acting", name, tapped=True)
+
+
+@pytest.mark.parametrize(("name", "alone"), [("low", {"On"}), ("high", {"On", "Save"}), ("full", {"On", "Save", "Delete", "Frobnicate"})])
+async def test_each_level_does_its_own_and_asks_for_the_rest(hass, house, model, script, name, alone):
+    """Owner, 2026-12-29: "there should be a setting for low risk, high risk, and full auto"."""
+    level(house, name)
+    for button in ("On", "Save", "Delete", "Frobnicate", "Open", "Unlock", "Heating"):
+        script(browse_for("Do it"), ("go", {"address": f"{house.web.address}/lamps"}), press(button), *([(None, "Done.")] if button in alone else []))
+        said = await chat(hass, house.admin, "do it on that website", f"chat-{button}")
+        assert said.startswith("Shall I press") == (button not in alone), (name, button)
+        if button not in alone:
+            await chat(hass, house.admin, "no", f"chat-{button}")
+    assert not house.browsers._open
+
+
+async def test_heat_is_never_set_by_choosing_or_typing(hass, house, model, script):
+    level(house, "full")
+    script(browse_for("Warm it up"), ("go", {"address": f"{house.web.address}/doors"}), write("Exact degrees", "25"), lambda page: ("choose", {"number": number(page, "Degrees"), "choice": "25"}), ("hand_over", {"why": "stuck"}))
+    await chat(hass, house.admin, "make it warmer on that website")
+    assert str(model.calls[-1]["messages"]).count("is the person's: call hand_over") == 2 and the_one(house).waiting
+
+
+async def test_a_booking_that_costs_nothing_is_made_without_a_yes_only_when_the_house_wants_that(hass, house, model, script):
+    level(house, "high")
+    script(browse_for("Book Luigi's for Ada"), ("go", {"address": f"{house.web.address}/book"}), write("Name", "Ada"), press("Reserve"), (None, "Booked."))
+    assert await chat(hass, house.admin, "book a table on Luigi's website for Ada") == "Booked."
+    assert [where for where, _ in house.web.posts] == ["/booked"] and "pressed once" in seen(model)
+
+
+@pytest.mark.parametrize(("name", "button", "title"), [("high", "Save", "saved"), ("full", "Delete", "deleted"), ("full", "Frobnicate", "free")])
+async def test_a_pop_up_about_money_is_never_agreed_to_by_itself(hass, house, model, script, name, button, title):
+    level(house, name)
+    script(browse_for("Do it"), ("go", {"address": f"{house.web.address}/lamps"}), press(button), (None, "Done."))
+    await chat(hass, house.admin, "do it on that website")
+    assert f"title: {title}" in seen(model)
+
+
+async def test_only_a_tap_lets_console_do_more_by_itself(hass, house, hass_ws_client):
+    assert preferences.acting(house) == "low"
+    with pytest.raises(preferences.Refused, match="your own tap"):
+        preferences.change(house, "acting", "full")
+    ws = await hass_ws_client(hass)
+    await ws.send_json({"id": 1, "type": "console/settings/set", "setting": "acting", "value": "full"})
+    assert (await ws.receive_json())["result"] == {"setting": "acting", "was": "low", "now": "full"}
+    assert preferences.change(house, "acting", "high").now == "high", "less is fine by asking"
+    house.data["preferences"]["acting"] = "nonsense"
+    assert preferences.acting(house) == "low"
 
 
 @pytest.mark.parametrize("no", ["no", "No, don't", "cancel", "Close the browser"])
@@ -545,6 +612,45 @@ async def test_stop_works_while_its_theirs(hass, house, script, monkeypatch):
     await asyncio.wait_for(asking, 20)
     await hass.async_block_till_done()
     assert browser.closed and house.asked[-1][0] == "stop" and not house.browsers._open
+
+
+async def test_the_side_bar_opens_hands_over_and_stops(page, site):
+    """Owner, 2026-12-29: "a side bar that the user can expand to see the work", "they can stop and take over if needed"."""
+
+    async def shows(words: str) -> str:
+        async with asyncio.timeout(10):
+            while words not in (text := (await page.read())["text"]):
+                await asyncio.sleep(0.1)
+        return text
+
+    await page.go(f"{site.address}/bar")
+    closed = await shows("Opening luigis.example")
+    assert "“Watch”" in closed and "“Stop Console and close the browser”" in closed and "“Take over”" not in closed
+    await page.press(number(closed, "Watch"))
+    await page.press(number(await shows("“Take over”"), "Take over"))
+    theirs = await shows("It's yours. Console isn't looking.")
+    assert "drive-mine" in theirs and "“Take over”" not in theirs
+    await page.press(number(theirs, "Give it back"))
+    await page.press(number(await shows("Console is using it."), "Stop Console and close the browser"))
+    assert "drive-back stop" in await shows("stop")
+
+
+async def test_stop_beside_the_browser_ends_it_whoever_has_it(hass, house, script, monkeypatch):
+    asking, browser = await taken_over(hass, house, script, monkeypatch)
+    await house.browsers.halt("somebody-else", browser.id)
+    await house.browsers.halt(house.admin.id, "another")
+    assert not browser.closed and not browser.stop.pressed
+    await house.browsers.halt(house.admin.id, browser.id)
+    await asyncio.wait_for(asking, 20)
+    await hass.async_block_till_done()
+    assert browser.closed and house.asked[-1][0] == "stop" and not house.browsers._open
+
+
+async def test_stop_beside_one_that_waits_closes_it(hass, house, script):
+    script(browse_for("Book Luigi's"), ("go", {"address": f"{house.web.address}/book"}), press("Reserve"))
+    await chat(hass, house.admin, "book a table on Luigi's website")
+    await house.browsers.halt(house.admin.id, the_one(house).id)
+    assert not house.browsers._open and house.asked[-1][0] == "stop" and house.web.posts == []
 
 
 @pytest.mark.parametrize(("how", "words"), [("time", wording.BROWSER_RAN_OUT), ("off", wording.BROWSER_SWITCHED_OFF)])

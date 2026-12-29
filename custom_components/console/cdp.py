@@ -11,6 +11,7 @@ import asyncio
 from functools import cache
 import json
 from pathlib import Path
+import re
 import time
 from typing import Any
 from urllib.parse import urlsplit
@@ -52,7 +53,9 @@ class Page:
         self._session = ""
         self._reader = asyncio.create_task(self._read())
         self.dialog = ""  # what a pop-up said, until the page is read next
-        self.agree = False  # answer a pop-up with OK: only while pressing what the person said yes to
+        # Whether a pop-up gets OK: only while pressing what the person said yes to, or, when Console may press it by
+        # itself, unless the pop-up's own words match this.
+        self.agree: bool | re.Pattern[str] = False
 
     @classmethod
     async def connect(cls, http: aiohttp.ClientSession, address: str) -> Page:
@@ -91,7 +94,8 @@ class Page:
                 elif said.get("method") == "Page.javascriptDialogOpening":
                     asked = said["params"]
                     self.dialog = str(asked.get("message") or "")[:300]
-                    yes = self.agree or asked.get("type") in ("alert", "beforeunload")
+                    fine = not self.agree.search(self.dialog) if isinstance(self.agree, re.Pattern) else self.agree
+                    yes = fine or asked.get("type") in ("alert", "beforeunload")
                     await self._send("Page.handleJavaScriptDialog", {"accept": yes}, said.get("sessionId", ""))
         finally:
             for waiting in self._waiting.values():

@@ -101,6 +101,7 @@ BROWSER_OPENING = "Opening a web browser"
 BROWSER_YOURS = "You have the browser"
 BROWSER_BACK = "Thanks. I'm going on from there."
 BROWSER_YOU_SAID_YES = "You said yes to this."
+BROWSER_BY_ITSELF = "Done without asking, as set in Console settings."
 BROWSER_FORGOTTEN = "Done. Your saved website sign-ins are erased."
 BROWSER_NOT_FORGOTTEN = "I couldn't erase them just now. I'll keep trying by myself until they're gone."
 BROWSER_NOTHING_SAVED = "I have no saved website sign-ins for you."
@@ -276,6 +277,15 @@ SETTINGS = {
         },
         "about": "Both cost about the same day to day.",
     },
+    "acting": {
+        "name": "What Console may do by itself on websites",
+        "choices": {
+            "low": "Low risk: reads and looks around, and switches lights, plugs and scenes. Asks before anything else.",
+            "high": "High risk: also sends forms, saves changes and makes bookings that cost nothing. Asks before it deletes, signs up or agrees to anything, and when it isn't sure what a button does.",
+            "full": "Full auto: does whatever the job you gave it needs, deleting and signing up too.",
+        },
+        "about": "At every level it asks before money, locks, garage doors, gates, alarms and heat, you type passwords, codes and cards yourself, and you can watch, stop it or take over.",
+    },
     "quiet_hours": {
         "name": "Quiet hours",
         "choices": "a start and an end on the 24-hour clock, like 22:00-07:00, or off",
@@ -310,6 +320,8 @@ TIMINGS_ADMIN = "Only a Home Assistant administrator can read how long things ta
 SETTINGS_ADMIN = "Only an administrator of this house can change that. Ask whoever set the house up."
 SETTINGS_LEVELS = "Thinking can be usual, more or most."
 SETTINGS_MODELS = "Console runs on DeepSeek or GLM. Say which one."
+SETTINGS_ACTING = "What Console may do by itself can be low, high or full."
+SETTINGS_ACTING_TAP = "Letting Console do more by itself takes your own tap: Console settings, AI features. Asking me for less works right here."
 SETTINGS_ON_OFF = "That one can only be on or off."
 SETTINGS_HOURS = "Give quiet hours as a start and an end, like 22:00-07:00, or say off."
 SETTINGS_NO_STRONGER = "The stronger model is switched off for this house. Turn it on first, then thinking can go to most."
@@ -1002,8 +1014,8 @@ FEATURES = {
         "name": "Using websites for you",
         "what": (
             "When you ask for something only a website can do, Console opens a web browser and does it there: looks "
-            "something up, fills a form in. It asks before it sends, books or buys anything, and you type passwords, "
-            "codes and cards yourself. For administrators. The browser is rented from Browser Use, which handles the "
+            "something up, fills a form in. You choose above how much it does without asking, and it always asks before "
+            "it spends money. You can watch it, stop it or take over, and you type passwords, codes and cards yourself. For administrators. The browser is rented from Browser Use, which handles the "
             "pages it opens and keeps your website sign-ins until you erase them."
         ),
         "cost": "Medium: a credit or two for a few pages. The browser itself is included, up to 10 hours a month for the house.",

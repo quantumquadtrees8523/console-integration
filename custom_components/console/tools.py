@@ -165,7 +165,8 @@ class SettingsTool(llm.Tool):
     description = (
         "Console's own settings, changed by asking. op=list shows each one: its value, its choices and what they "
         "mean. op=set needs setting and value. thinking is usual, more or most (\"think harder\" is one step up, "
-        "\"as hard as you can\" is most). quiet_hours is like 22:00-07:00, or off. stronger_model, "
+        "\"as hard as you can\" is most). quiet_hours is like 22:00-07:00, or off. acting is low, high or full: what "
+        "Console does on websites without a yes. Less works here; more takes the person's own tap in Console settings. stronger_model, "
         "suggested_routines, reply_style and chat_suggestions are on or off. The answer has the value it had "
         "before: say what changed, and that they can ask for it back. The off switches, the chat's own switch and "
         "support mode aren't here: a person changes those in Console settings."
@@ -232,7 +233,7 @@ class BrowseTool(llm.Tool):
         "fill in a form. An agent of its own does it and knows nothing but `task`, so put everything it needs there in one "
         "to four sentences: what to find out or do, on which website if they said, and the details they gave you. Leave out "
         "anything about the house or its people that the website doesn't need, and never put a password, code or card number "
-        "in it. It asks the person itself before anything is sent or bought, and lets them sign in. Your turn ends with its "
+        "in it. It asks the person itself where this house wants to be asked, and lets them sign in. Your turn ends with its "
         "answer, so do the rest of the request first. If a browser is already waiting for them, this goes on in it. "
         "op=erase_sign_ins forgets the websites Console is signed in to for this person. Not for the house, its devices or "
         "the router, and not for connecting a service to the house (connect)."

@@ -90,10 +90,18 @@ the box in [numpy](https://numpy.org), which Home Assistant's own image has.
 Ask an ordinary question that only a website can answer ("what time does Luigi's close?", "book a table for two on Friday")
 in Console's chat and Console opens a web browser and does it there. It's for administrators, and for this chat only.
 
-- **It asks before anything is sent, booked, bought or changed**: which button, on which website, and what it filled in.
-  Nothing is pressed until you say yes, and a yes is good for that one button.
-- **You can watch, and take over.** **Watch the browser**, under the reply being written, shows it at work: beside the chat
-  on a wide screen, above the box you type in on a phone. **Take over** stops Console where it is and gives you the mouse and
+- **You choose how much it does without asking**, in Console settings under AI features. An administrator can also ask the
+  chat for less, but only a tap there gives it more:
+  - **Low risk** (how it starts): reads and looks around, and switches lights, plugs and scenes. Asks before anything else.
+  - **High risk**: also sends forms, saves changes and makes bookings that cost nothing. Asks before it deletes, signs up or
+    agrees to anything, and when it isn't sure what a button does.
+  - **Full auto**: does whatever the job you gave it needs, deleting and signing up too.
+- **Some things always ask**, full auto included: money, locks, garage doors, gates, alarms and heat. The question says which
+  button, on which website, and what it filled in, and a yes is good for that one button. It goes by the words on the page,
+  so a website that calls one of these something else can get past it.
+- **You can watch, stop it, and take over.** A bar appears by itself while Console uses a browser: beside the chat on a wide
+  screen, above the box you type in on a phone. It says what Console is doing and has **Stop**. **Watch** opens it, with the
+  live picture and the steps so far. **Take over** stops Console where it is and gives you the mouse and
   keyboard. Console doesn't look until you give it back, with a few words if you like ("I picked the 7 pm one"), and goes
   on from there. Your time counts toward the browser's ten minutes.
 - **Passwords, codes, cards and files are yours.** The browser appears by itself, you do that part, and Console doesn't

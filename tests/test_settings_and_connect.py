@@ -66,7 +66,7 @@ async def test_only_an_administrator_changes_console_by_asking(hass, console, mo
 
 
 async def test_the_chat_can_never_reach_the_off_switches_itself_or_support_mode(hass, console):
-    assert set(wording.SETTINGS) == {preferences.THINKING, preferences.QUIET, preferences.BRAIN, *preferences.SWITCHES}
+    assert set(wording.SETTINGS) == {preferences.THINKING, preferences.QUIET, preferences.BRAIN, preferences.ACTING, *preferences.SWITCHES}
     assert features.AGENT not in preferences.SWITCHES.values()
     for setting in ("cloud", "ai", "agent", "support", "support_mode", "updates"):
         try:
