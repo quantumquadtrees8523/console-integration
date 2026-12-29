@@ -91,7 +91,7 @@ async def test_lamps_are_low_and_doors_heat_and_money_always_ask(page, site):
     assert doors == {"Unlock": "always", "Disarm": "always", "Warm": "always", "Degrees": "always", "Exact degrees": "always", "Locks we sell": "free"}
     assert await risks(page, f"{site.address}/grill") == {"Reserve": "usual"}
     assert await risks(page, f"{site.address}/checkout") == {"Continue": "always", "Confirm": "always", "Search": "free"}
-    assert await risks(page, f"{site.address}/lease") == {"Reserve": "always", "Add to list": "usual"}
+    assert await risks(page, f"{site.address}/lease") == {"Reserve": "always", "Add to list": "usual", "Sign in": "usual", "Sign up": "serious"}
 
 
 async def test_enter_is_only_for_a_search(page, site):

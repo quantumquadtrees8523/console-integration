@@ -50,7 +50,7 @@ PAGES = {
         <a href="/menu">Locks we sell</a>""",
     "/grill": "<title>Golden Gate Grill</title><h1>Golden Gate Grill</h1><div><p>A table for two</p><button>Reserve</button></div>",
     "/checkout": """<title>Your order</title><p>Order total: $42.10</p><button>Continue</button> <button>Confirm</button> <button>Search</button>""",
-    "/lease": """<title>Room</title><div><p>Big room, $80 a night</p><button>Reserve</button> <button>Add to list</button></div>""",
+    "/lease": """<title>Room</title><div><p>Big room, $80 a night</p><button>Reserve</button> <button>Add to list</button></div> <button>Sign in</button> <button>Sign up</button>""",
     # The chat's side bar (console-browser.js) by itself, with a box that answers as Console's does and says what it was asked.
     "/bar": """<title>Bar</title><div id=card><p id=asked>asked:</p><form></form></div><script type="module">
         import { Screen, SCREEN_STYLE } from "/www/console-browser.js";

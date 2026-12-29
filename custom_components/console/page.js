@@ -20,7 +20,7 @@
   const GUARDED_PAGE = /\b((smart|door) locks?|dead ?bolts?|garage|gate opener|alarm system|security system|thermostats?|heat(ers?|ing)|furnace|boiler|sauna)\b/i;   // the page's own name: "Golden Gate Grill" isn't a gate
   const GUARDED_DO = /^(open|close|(un)?lock|(dis)?arm|turn (on|off)|on|off|start|stop)\b/i;
   const SERIOUS = /\b(delete|remove|erase|cancel|deactivate|reset|sign ?(up|out)|log ?out|register|join|password|unlink|revoke|agree|accept|install|download|allow|apply (now|for)|close (my |your |the )?account|subscribe)\b/i;
-  const USUAL = /\b(send|submit|book|reserve|save|update|post|publish|share|reply|rsvp|confirm|approve|decline|follow|like|vote|enrol?l|request|claim|redeem|add|schedule|continue|unsubscribe|turn (on|off)|enable|disable|set|apply|done|edit|change|create|start)\b|^(on|off|ok|okay|yes)$/i;
+  const USUAL = /\b(sign ?in|log ?in|send|submit|book|reserve|save|update|post|publish|share|reply|rsvp|confirm|approve|decline|follow|like|vote|enrol?l|request|claim|redeem|add|schedule|continue|unsubscribe|turn (on|off)|enable|disable|set|apply|done|edit|change|create|start)\b|^(on|off|ok|okay|yes)$/i;
   const LAMPS = /\b(lights?|lamps?|bulbs?|dimmers?|plugs?|smart outlets?|scenes?|brightness|colou?r temperature|led strips?|night ?lights?)\b/i;
   const LAMPS_DO = /^(turn (it )?(on|off)|on|off|toggle|power|power (on|off)|dim(mer)?|bright(er|ness)?|warm(er)?|cool(er)?|activate|run( scene)?|play scene|set scene)$/i;
   const NOT_LAMPS = /mail|notif|privacy|marketing|share|shar(ed|ing)|account|public|cookie|delete|remove|firmware|reset|store|shop|cart/i;
