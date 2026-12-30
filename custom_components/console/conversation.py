@@ -68,6 +68,7 @@ from .const import (
     WRAP_UP_S,
 )
 from .extras import Extra
+from . import harness  # the loop in the cloud, for a house set to it
 from .plain import guarded
 from .state import ASKER, CHAT, PATH, STARTED, ConsoleData
 from .stop import GRACE_S, Stop, Stopped
@@ -210,6 +211,7 @@ class Turn:
     view: str | None = None  # the web browser to show under the reply (browse.py)
     choices: list[str] = field(default_factory=list)  # what can be said back with a tap: Console's own, never a model's
     stop: Stop = field(default_factory=Stop)
+    cloud: harness.Cloud | None = None  # its link to the loop in the cloud, in a house set to it (harness.py)
     words: str = ""  # what it has written of its reply so far
     model: str = ""  # the name of the model at work, when the person picked one: shown under the reply
 
@@ -619,6 +621,7 @@ class ConsoleAgent(conversation.ConversationEntity):
         began = time.time()
         stronger = (self.data.feature(features.PRO) or strong == quick) and not unattended
         turn.model = MODEL_NAMES[model] if chosen else ""
+        turn.cloud = harness.for_turn(self.hass, self.data, turn, trail, strong if stronger else None)
         kind = router.first_words(user_input.text)
         if kind:
             # On a call a reply is heard when all of it is written, and a silence is longer than a wait on a screen.
@@ -665,6 +668,8 @@ class ConsoleAgent(conversation.ConversationEntity):
         except Stopped:
             self.data.installer.cancel_since(user_id, started)
             return self._stopped(user_input, chat_log, trail, stop, turn, keep)
+        except harness.Dropped:
+            return harness.dropped(self, user_input, chat_log, trail, turn, keep)
         except openrouter.LimitReached:
             self.data.limit_reached()
             del chat_log.content[keep:]
@@ -689,6 +694,7 @@ class ConsoleAgent(conversation.ConversationEntity):
             )
             return self._say(user_input, chat_log, wording.MODEL_FAILED_PARTWAY if partway else wording.MODEL_FAILED_REPLY, turn.route, "other", False)
         finally:
+            harness.over(turn)
             trail.settled()
             if trail.first_at is not None:
                 self._first_said[kind] += 1
@@ -940,7 +946,7 @@ class ConsoleAgent(conversation.ConversationEntity):
             asked = time.monotonic()
             try:
                 async with asyncio.timeout(WRAP_UP_S if enough else max(WRAP_UP_S, turn.until - time.monotonic())):
-                    done = await turn.stop.race(openrouter.complete(
+                    done = await turn.stop.race((turn.cloud.complete if turn.cloud else openrouter.complete)(
                         session, inference, model, messages, offered, effort,
                         timeout_s=MODEL_TIMEOUT_HIGH_S if effort in (EFFORT_MEDIUM, EFFORT_HIGH) else MODEL_TIMEOUT_S,
                         on_delta=on_delta if trail.live else None,

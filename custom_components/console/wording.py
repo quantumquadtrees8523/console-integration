@@ -159,6 +159,28 @@ MODEL_FAILED_REPLY = (
     "Something went wrong on my side and I didn't finish that. Nothing else changed. Try again in a moment."
 )
 
+# --- the agent's loop in the cloud (harness.py), only in a house whose operator set it so ---
+
+# What a household is told passes through the relay, wherever it is told what leaves the box.
+HARNESS_PASSES = (
+    "This house's agent is run from Console's relay. While Console answers a request that plain commands can't, what was "
+    "asked, that chat so far, what the house's tools answer and the reply pass through the relay on their way to the AI "
+    "model and back. The relay keeps and logs none of it. The tools themselves still run on this box, and the chats are "
+    "still kept only here."
+)
+HARNESS_BESIDES = "One exception in this house, because its agent is run from Console's relay."  # after what the settings page says is sent
+HARNESS_STEP = ("Worked out through Console's relay", "This house's agent is run from there. Its tools ran here, on the box.")
+HARNESS_DROPPED_STEP = ("Lost the connection", "The link to Console's relay closed partway through, so the request ended there.")
+HARNESS_DROPPED = "I lost my connection partway through, so I stopped there."
+HARNESS_DROPPED_NEXT = "Ask me again and I'll go on."
+
+
+def dropped(switched: list[str], changed: list[str], still: bool, so_far: str = "") -> str:
+    """The reply when the link to the relay closed partway through a request: the same account as after Stop."""
+    done = stopped(switched, changed, still).removeprefix("Stopped.").strip()
+    return "\n\n".join(filter(None, [so_far.strip(), " ".join(filter(None, [HARNESS_DROPPED, done, HARNESS_DROPPED_NEXT]))]))
+
+
 LEARNED = "I've learned that one: from now on it runs at home, without the cloud."
 
 # Said when an answer is going to take a while, before any of it is there, by what was asked (router.first_words); taken in
