@@ -110,6 +110,21 @@ async def test_what_is_kept_is_sealed_and_a_copy_of_storage_alone_does_not_open_
     assert not key.exists(), "and it never makes a new key over what it can't open"
 
 
+async def test_a_login_is_for_its_own_website_and_the_parts_of_it(hass, console):
+    """Where a kept password may be put (browse.py's fill): the website it's kept for, never one that only ends the same."""
+    secret = made()
+    for site in ("https://www.volta.example/login", "co.uk", "com", "github.io", "192.0.2.7"):
+        await console.vault.add(label=f"At {site}", kind="login", site=site, username="sam", secret=secret)
+    at = lambda host: [row["label"] for row in console.vault.for_site(host)]  # noqa: E731
+    assert at("volta.example") == at("app.volta.example") == at("WWW.Volta.Example") == ["At https://www.volta.example/login"]
+    assert at("evilvolta.example") == at("volta.example.evil.example") == at("example") == at("") == []
+    assert at("shop.co.uk") == at("anything.com") == at("someone.github.io") == at("7.192.0.2.7") == []
+    assert at("co.uk") == ["At co.uk"] and at("192.0.2.7") == ["At 192.0.2.7"], "only that very name"
+    note = await console.vault.add(label="A note", kind="note", note="for volta.example")
+    waiting = await console.vault.add(label="Not typed yet", kind="login", site="volta.example")
+    assert not console.vault.fits_site(note["id"], "volta.example") and not console.vault.fits_site(waiting["id"], "volta.example")
+
+
 async def test_it_is_written_when_something_changed_and_never_otherwise(hass, console):
     row = await console.vault.add(label="Router", kind="login", site="192.168.1.1", username="admin", secret=made())
     wrote = console.vault._kept["rev"]

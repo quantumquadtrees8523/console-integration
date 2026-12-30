@@ -133,6 +133,18 @@ def host_of(site: str) -> str:
     return name.removeprefix("www.")
 
 
+# Names that many unrelated websites end in. What is kept for one of these is for that very name and nothing under it:
+# a login typed in for "co.uk" must not go to every website there. Not the whole list of them, which is thousands long.
+_SHARED = re.compile(r"(?:[a-z]{2,3}|com?|net|org|gov|edu|ac)\.[a-z]{2}|github\.io|pages\.dev|web\.app|vercel\.app|netlify\.app|herokuapp\.com|blogspot\.com|[^.]+")
+
+
+def part_of(host: str, kept: str) -> bool:
+    """Whether a page at `host` is the website `kept` or a part of it (`app.example.com` of `example.com`)."""
+    if not host or not kept:
+        return False
+    return host == kept or (host.endswith(f".{kept}") and not _SHARED.fullmatch(kept) and not kept.replace(".", "").isdigit())
+
+
 def _b64(raw: bytes) -> str:
     return base64.b64encode(raw).decode()
 
@@ -301,7 +313,7 @@ class Vault:
         """The logins and keys kept for this website, or for the one it's a part of (`app.example.com` for `example.com`)."""
         host = host_of(host)
         return [self._row(entry) for entry in self._entries.values()
-                if entry.get("secret") and entry["kind"] != "note" and (kept := host_of(entry.get("site") or "")) and (host == kept or host.endswith(f".{kept}"))]
+                if entry.get("secret") and entry["kind"] != "note" and part_of(host, host_of(entry.get("site") or ""))]
 
     def fits_site(self, entry_id: str, host: str) -> bool:
         return any(row["id"] == entry_id for row in self.for_site(host))
