@@ -1,15 +1,17 @@
 // Console settings, in Home Assistant's sidebar.
-// Tabs: "Your profile" (console-profile.js), "Plan and usage", "What the house knows about you", "AI features", "This box" (administrators) and "General".
+// Tabs: "Your profile" (console-profile.js), "Plan and usage", "What the house knows about you", "AI features", "Keys" (console-keys.js, administrators), "This box" (administrators) and "General".
 const CATEGORY_NAMES = { control: "Controlling things", status: "Questions about the house", customization: "Customizing", setup: "Setting up", troubleshooting: "Fixing problems", other: "Other" };
 const ROUTE_NAMES = { local: "Answered at home (no cloud)", flash_fast: "Cloud agent, quick", flash: "Cloud agent", pro: "Cloud agent, stronger model", fallback: "Cloud agent unavailable", other_agent: "Another agent" };
 const AGENT_NAMES = { console: "Console", other_agents: "Other agents" };
 const STATE_NAMES = { ok: "Working", near_limit: "Working, allowance running low", over_limit: "Paused until next month", not_linked: "Not connected", cloud_off: "Off: cloud access is turned off (General → Cloud access)", ai_off: "Off: AI is turned off (General → AI in this house)" };
-const TABS = [["profile", "Your profile"], ["plan", "Plan and usage"], ["knows", "What the house knows about you"], ["features", "AI features"], ["box", "This box"], ["settings", "General"]];
+const TABS = [["profile", "Your profile"], ["plan", "Plan and usage"], ["knows", "What the house knows about you"], ["features", "AI features"], ["keys", "Keys"], ["box", "This box"], ["settings", "General"]];
+const ADMIN_TABS = ["keys", "box"];
 const TITLE = "Console settings";
 
 import { PAGE, PAGE_AFTER, follow } from "./console-hearth.js";
 import "./console-box.js";
 import "./console-profile.js";
+import "./console-keys.js";
 
 const STYLE = PAGE + `
   :host { display: block; background: var(--primary-background-color); min-height: 100vh; color: var(--primary-text-color); font-family: var(--paper-font-body1_-_font-family, Roboto, sans-serif); }
@@ -71,7 +73,12 @@ class ConsolePanel extends HTMLElement {
     super();
     this.attachShadow({ mode: "open" });
     this._status = null; this._knows = null; this._tab = "profile"; this._editing = null; this._said = "";
+    // The Keys tab can be opened from a link, on one entry: /console#keys=<id> (the "Type it in" button under a reply).
+    this._hash = () => { const at = /^#keys(?:=([0-9a-f]{12}))?$/.exec(location.hash); if (at) { this._tab = "keys"; this._key_id = at[1] || null; if (this._hass) this._load(); } };
+    this._hash();
   }
+  connectedCallback() { window.addEventListener("hashchange", this._hash); }
+  disconnectedCallback() { window.removeEventListener("hashchange", this._hash); }
   set hass(hass) {
     const first = !this._hass;
     this._hass = hass;
@@ -79,6 +86,7 @@ class ConsolePanel extends HTMLElement {
     const box = this.shadowRoot.querySelector("console-box");
     if (box) box.hass = hass;
     if (this._profile) this._profile.hass = hass;
+    if (this._keys) this._keys.hass = hass;
     const sensor = hass.states["sensor.console_cloud_agent"];
     const key = sensor ? sensor.state + sensor.attributes.percent_used + (sensor.attributes.support || "") + sensor.attributes.banner_kind : "";
     if (first || key !== this._key) { this._key = key; this._load(); }
@@ -391,10 +399,10 @@ class ConsolePanel extends HTMLElement {
     if (!s) return;
     const root = this.shadowRoot;
     if (s.error) { root.innerHTML = `<style>${STYLE}</style><header>${TITLE}</header><main><section><h2>Console didn't answer</h2><p class="soft">${esc(s.error)}</p></section></main>`; return; }
-    const body = this._tab === "plan" ? this._plan(s) : this._tab === "knows" ? this._knowsTab(s) : this._tab === "features" ? this._featuresTab(s) : this._tab === "box" ? "<console-box></console-box>" : this._tab === "profile" ? `<div id="profile"></div>` : this._settings(s);
+    const body = this._tab === "plan" ? this._plan(s) : this._tab === "knows" ? this._knowsTab(s) : this._tab === "features" ? this._featuresTab(s) : this._tab === "box" ? "<console-box></console-box>" : this._tab === "profile" ? `<div id="profile"></div>` : this._tab === "keys" && s.is_admin ? `<div id="keys"></div>` : this._settings(s);
     root.innerHTML = `<style>${STYLE}</style>
       <header><span id="menu"></span><span>${TITLE}</span></header>
-      <nav>${TABS.filter(([key]) => key !== "box" || s.is_admin).map(([key, name]) => `<button data-tab="${key}" class="${key === this._tab ? "on" : ""}">${name}</button>`).join("")}</nav>
+      <nav>${TABS.filter(([key]) => !ADMIN_TABS.includes(key) || s.is_admin).map(([key, name]) => `<button data-tab="${key}" class="${key === this._tab ? "on" : ""}">${name}</button>`).join("")}</nav>
       <main>${s.support && s.support.on ? `<div class="note on">Support mode is on until ${dayTime(s.support.until)}. Console's operator can open this house.</div>` : ""}${body}
         <p class="soft" style="text-align:center">Console ${esc(s.version)}${s.sunrise ? " · with Sunrise" : " · Sunrise isn't installed"}</p>
       </main>`;
@@ -407,6 +415,12 @@ class ConsolePanel extends HTMLElement {
       this._profile.hass = this._hass;
       root.getElementById("profile").appendChild(this._profile);
     } else this._profile = null;
+    if (this._tab === "keys" && s.is_admin) {   // kept too: a key half typed isn't lost when the page around it draws again
+      this._keys = this._keys || document.createElement("console-keys");
+      this._keys.hass = this._hass;
+      if (this._key_id) { this._keys.entry = this._key_id; this._key_id = null; }
+      root.getElementById("keys").appendChild(this._keys);
+    } else this._keys = null;
     const nav = root.querySelector("nav"), on = nav.querySelector(".on"); // on a phone the tabs are wider than the screen
     if (on) nav.scrollLeft = on.offsetLeft - (nav.clientWidth - on.offsetWidth) / 2;
     root.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => { this._tab = b.dataset.tab; this._said = ""; this._houseName = null; this._houseSaid = ""; this._editing = null; this._code = null; this._load(); }));
