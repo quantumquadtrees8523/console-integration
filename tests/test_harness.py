@@ -17,8 +17,9 @@ from homeassistant.core import Context
 from homeassistant.helpers import llm
 from homeassistant.setup import async_setup_component
 
-from custom_components.console import features, harness, tools, wording
+from custom_components.console import about, features, harness, tools, wording
 from custom_components.console.const import MODEL_FLASH, MODEL_PRO, OPENROUTER_URL
+from custom_components.console.status import status
 
 from . import test_instant
 from .conftest import ask
@@ -751,3 +752,39 @@ async def test_nothing_of_a_turn_is_kept_or_logged_on_the_box(hass, console, mod
     logged = "\n".join(record.getMessage() for record in caplog.records if record.name.startswith("custom_components.console"))
     assert not [word for word in ("Priya", "surprise", "test-key", "agent-token") if word in logged]
 
+async def test_a_household_is_told_what_passes_through_the_relay_only_where_it_does(hass, console, relay, hass_ws_client):
+    client = await hass_ws_client(hass)
+    n = 0
+
+    async def shown() -> tuple:
+        nonlocal n
+        n += 2
+        await client.send_json({"id": n, "type": "console/status"})
+        told = (await client.receive_json())["result"]
+        await client.send_json({"id": n + 1, "type": "console/features"})
+        listed = (await client.receive_json())["result"]
+        return told["passes"], listed["about"], (await about.facts(hass)).get("where_the_agent_runs")
+
+    told, listed, fact = await shown()
+    assert told == {"about": wording.HARNESS_PASSES, "besides": wording.HARNESS_BESIDES}
+    assert listed == f"{wording.FEATURES_ABOUT} {wording.HARNESS_PASSES}" and fact == wording.HARNESS_PASSES
+    assert status(hass, console)["passes"]["about"] == wording.HARNESS_PASSES
+    for word in ("what was asked", "pass through the relay", "keeps and logs none of it", "still run on this box"):
+        assert word in wording.HARNESS_PASSES
+    console.set_switch("cloud", False)  # it is what the house is set to, so it is said while cloud access is off too
+    assert (await shown())[0] is not None
+    console.set_switch("cloud", True)
+    for said in ("box", None):
+        hand_over(console, relay, harness_=said)
+        told, listed, fact = await shown()
+        assert told is None and listed == wording.FEATURES_ABOUT and fact is None
+
+
+async def test_the_settings_page_shows_what_the_box_says_passes(hass, console, hass_client):
+    from pathlib import Path
+
+    page = (Path(harness.__file__).parent / "www" / "console-panel.js").read_text()
+    sent, off = page.index("<h2>What is sent out</h2>"), page.index("<b>Cloud access: ")
+    for at in (sent, off):  # in both places, and only when the box says so: the words are the box's (wording.py)
+        assert "${s.passes ? `<p class=\"soft\">" in page[at : at + 2400].replace("<b>${esc(s.passes.besides)}</b> ", "")
+    assert page.count("s.passes.about") == 2 and page.count("s.passes.besides") == 1
