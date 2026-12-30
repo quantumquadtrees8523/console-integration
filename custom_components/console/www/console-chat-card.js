@@ -29,6 +29,7 @@
 // A chat can have several turns at once: what's said while Console is still answering in it goes beside that, with
 // what is known so far (overlap.py). `_lives` holds the turns this card is watching.
 import { firstName, halts, hello, houseLine } from "./console-hearth.js";
+import "./console-sheet.js"; // a screen under a reply: the same sheet the Add tab asks with
 import "./console-homes.js"; // the home you're in and the way to your others, at the top of the main screen
 import { draw } from "./console-steps.js";
 import { Screen, SCREEN_STYLE } from "./console-browser.js";   // the bar beside the chat with the web browser Console uses for them: to watch, stop and take over
@@ -144,6 +145,9 @@ const STYLE = `
   .msg .says { display: flex; flex-wrap: wrap; gap: 8px; }
   .msg .say + .say { background: none; border: 1px solid var(--divider-color); color: var(--primary-text-color); }
   .msg .say:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
+  .screen { margin: 8px 0 4px; width: min(520px, 100%); } .screen .did { margin: 0 0 8px; font-size: 13.5px; color: var(--secondary-text-color); }
+  .screen .again { min-height: 40px; padding: 0 16px; border-radius: 20px; border: 1px solid var(--divider-color, #8887); background: none; color: inherit; font: inherit; font-size: 13.5px; cursor: pointer; }
+  .screen .again:focus-visible { outline: 2px solid var(--primary-color, #d97230); outline-offset: 2px; }
   .bar, .welcome { display: none; }
 
   /* Console's main screen: one thing at a time. "start" greets, "chat" is the chat on screen, "feed" is all of them. */
@@ -331,6 +335,7 @@ class ConsoleChatCard extends HTMLElement {
   set hass(hass) {
     const first = !this._hass;
     this._hass = hass;
+    if (this._sheet) this._sheet.hass = hass;
     const sensor = hass.states[SENSOR];
     const key = sensor ? `${sensor.state}|${sensor.attributes.banner || ""}` : "none";
     if (key !== this._banner) { this._banner = key; this._drawBanner(sensor); }
@@ -963,6 +968,37 @@ class ConsoleChatCard extends HTMLElement {
     says.scrollIntoView({ block: "nearest" });
   }
 
+  // A screen that came beside a reply (screens.py). The box builds it; the reply only names which. One is open at a
+  // time: a new one closes the last, and when one closes, what was done is said in a line where it was. A reply read
+  // back from the thread has a button that opens its screen again, as the house is now.
+  _screen(turn, screen, open) {
+    if (!screen || typeof screen.show !== "string" || !(this._hass.user && this._hass.user.is_admin)) return;
+    const holder = el("div", "screen");
+    turn.body.insertBefore(holder, turn.foot);
+    const closed = (said, title) => {
+      const again = el("button", "again", `Open ${title || screen.title || "it"} again`); again.type = "button";
+      again.addEventListener("click", () => show(true));
+      holder.replaceChildren(...(said ? [el("p", "did", said)] : []), again);
+      return again;
+    };
+    const show = (focus) => {
+      if (this._sheet) this._sheet.close();
+      const sheet = document.createElement("console-sheet");
+      sheet.hass = this._hass;
+      sheet.addEventListener("console-sheet-closed", (event) => {
+        const had = this.shadowRoot.activeElement === sheet;
+        if (this._sheet === sheet) this._sheet = null;
+        const again = closed(event.detail.said, event.detail.title);
+        if (had) again.focus({ preventScroll: true });
+      });
+      holder.replaceChildren(sheet);
+      this._sheet = sheet;
+      sheet.open(screen);
+      if (focus) requestAnimationFrame(() => { const head = sheet.shadowRoot.querySelector("h2"); if (head) head.focus({ preventScroll: true }); sheet.scrollIntoView({ block: "nearest" }); });
+    };
+    if (open) show(false); else closed("", "");
+  }
+
   // One comment: avatar, then the name and the words in a bubble, and under it when, Reply and Copy.
   _turn(who, text, opts = {}) {
     const node = el("div", `turn ${who}`), body = el("div", "cb"), shell = el("div", "bubble");
@@ -1035,6 +1071,7 @@ class ConsoleChatCard extends HTMLElement {
     if (message.who === "you") return this._turn("me", message.text, { at: message.at, post });
     const turn = this._turn("it", message.text, { error: message.failed, at: message.at, post, choices: (message.meta || {}).choices, browser: (message.meta || {}).browser });
     first(turn, (message.meta || {}).first);
+    this._screen(turn, (message.meta || {}).screen, false);
     const work = this._work(turn);
     for (const step of message.steps || []) {
       if (step.kind === "think") { work.thinking = null; work.think(step.detail || ""); continue; }
@@ -1084,6 +1121,7 @@ class ConsoleChatCard extends HTMLElement {
       const was = this._atBottom();
       turn.text = event.reply || streamed || "Done.";
       markdown(turn.bubble, turn.text); says(turn.bubble, meta.choices);
+      this._screen(turn, meta.screen, true);
       if (meta.browser) this._browser(turn.bubble, meta.browser);
       else if (this._web.left || (live.web && this._web.id === live.web)) { this._web.left = false; this._web.close(); }
       turn.bubble.hidden = false; turn.foot.hidden = false;
