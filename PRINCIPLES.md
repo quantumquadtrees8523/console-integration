@@ -3,7 +3,7 @@
 Quality is the first requirement (owner, 2026-12-23: "quality is the number one thing"). Console should make
 someone say "oh wow" in the first minute, and still feel looked after in the third year. This file is how we
 get there. Read it before you design, write or review anything a household sees, hears or waits for, in any
-of the repos: `console-integration`, `sunrise`, `console-relay` and `housekeeper`.
+of the repos: `console-integration`, `sunrise` and `console-home`.
 
 **What we are making.** A house anyone can talk to: the best available intelligence, working safely in a
 home, cheaply enough to leave on. The picture in our heads is Tony Stark talking to Jarvis. Nobody in that

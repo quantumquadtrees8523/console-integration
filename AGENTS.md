@@ -116,7 +116,7 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   person's yes on, and it counts only for something Claude was told about first. A new way to fetch something goes
   through here.
 - **Using a website for someone** (owner, 2026-12-24; `browse.py`, `cdp.py`, `page.js`): a web browser rented by the
-  minute from Browser Use through Console's site (console-relay `protocol/browser.md`), driven from this box. The agent
+  minute from Browser Use through Console's site (console-home `protocol/browser.md`), driven from this box. The agent
   that uses it is a second one with no tool but the browser and nothing of the house; the house's agent never reads a
   page, and reads this one's answer later only as a quote (`browse.quoted`). `page.js` decides what is never read
   (passwords, codes, cards) and what kind of button each one is; `preferences.ALONE` has the kinds that go without a yes at
@@ -184,10 +184,10 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   other word. How many people asked is the one count about people: `metrics.person` keeps a salted mark on the
   box, and only the numbers in `people` are sent. The household is shown the exact bytes that are sent (`metrics.body`, one function for both),
   has `switch.console_usage_details`, and the data wipe erases the counts.
-- The lists and the story's words are a contract: console-relay `protocol/metrics.md`, with a copy of its
+- The lists and the story's words are a contract: console-home `protocol/metrics.md`, with a copy of its
   schema at `tests/metrics.schema.json`. Add to the relay's lists and release it first, then register here
   and copy the schema: a box that sends an id the relay doesn't know has its whole report refused.
 - The relay's requests to the box are in `relay_api.py`, and their contract is `protocol/tunnel.md` in
-  `console-relay`. Change the contract there first.
+  `console-home`. Change the contract there first.
 - The pages' files are served from `/console_static/<what's in the folder>/` (`_served_from` in `__init__.py`): a new version has new addresses, so a phone never mixes a file it kept with a new one, and may keep every file for good. Between those files, import with a plain `./name.js`: no `?v=`.
 - Release: bump `version` in `manifest.json` and `VERSION` in `const.py`, merge. The `release` workflow publishes `vX.Y.Z` by itself when main's version has no release yet (a pushed tag or Run workflow does the same).
