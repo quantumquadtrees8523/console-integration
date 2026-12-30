@@ -282,10 +282,10 @@ SETTINGS = {
         "name": "What Console may do by itself on websites",
         "choices": {
             "low": "Low risk: reads and looks around, and switches lights, plugs and scenes. Asks before anything else.",
-            "high": "High risk: also sends forms, saves changes and makes bookings that cost nothing. Asks before it deletes, signs up or agrees to anything, and when it isn't sure what a button does.",
-            "full": "Full auto: does whatever the job you gave it needs, deleting and signing up too.",
+            "high": "High risk: also sends forms, saves changes and makes bookings that cost nothing. Asks before it deletes, signs out or installs anything, and when it isn't sure what a button does.",
+            "full": "Full auto: does whatever the job you gave it needs, deleting too.",
         },
-        "about": "At every level it asks before money, locks, garage doors, gates, alarms and heat, you type passwords, codes and cards yourself, and you can watch, stop it or take over.",
+        "about": "At every level it asks before money, a new account, agreeing to terms, locks, garage doors, gates, alarms and heat. It signs in with the logins the house keeps under Keys; codes and cards you type yourself. You can watch, stop it or take over.",
     },
     "quiet_hours": {
         "name": "Quiet hours",
@@ -1016,11 +1016,11 @@ FEATURES = {
         "what": (
             "When you ask for something only a website can do, Console opens a web browser and does it there: looks "
             "something up, fills a form in. You choose above how much it does without asking, and it always asks before "
-            "it spends money. You can watch it, stop it or take over, and you type passwords, codes and cards yourself. For administrators. The browser is rented from Browser Use, which handles the "
+            "it spends money. It signs in with the logins the house keeps under Keys, and you type codes and cards yourself. You can watch it, stop it or take over. For administrators. The browser is rented from Browser Use, which handles the "
             "pages it opens and keeps your website sign-ins until you erase them."
         ),
         "cost": "Medium: a credit or two for a few pages. The browser itself is included, up to 10 hours a month for the house.",
-        "off": "Off: Console says it can't use a website, and tells you how to do it yourself.",
+        "off": "Off: Console says it can't use a website.",
     },
 }
 

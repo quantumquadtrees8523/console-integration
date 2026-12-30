@@ -214,6 +214,15 @@ class Page:
     async def filled(self) -> list[list[str]]:
         return await self._run("filled()") or []
 
+    async def fill(self, ref: int, value: str) -> None:
+        """Put something the house keeps (vault.py) into a field that asks for a password or a key. Nothing reads it back."""
+        await self._on("fill", ref, value)
+        await self.settle()
+
+    async def keep(self, ref: int) -> str:
+        """What the page shows there and no model was given: for the vault, and nowhere else."""
+        return str((await self._on("keep", ref)).get("value") or "")
+
     async def press(self, ref: int) -> None:
         at = await self._on("point", ref)
         for _ in range(10):  # a page may still be moving, as when the person gives the browser back and it changes size: wait for it
