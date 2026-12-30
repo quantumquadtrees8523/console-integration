@@ -377,6 +377,18 @@ class ConsoleChatCard extends HTMLElement {
     await this._loadFeed();
     this._loaded = true;
     this._bottom();
+    this._draft();
+  }
+
+  // A card that sent someone here to ask for something (Routines: New, Change) leaves the first words in the address.
+  // They go in the box for the person to finish and send. Nothing is ever sent for them.
+  _draft() {
+    const asked = new URLSearchParams(location.search), text = asked.get("say");
+    if (!text || !this._front) return;
+    asked.delete("say");
+    history.replaceState(history.state, "", `${location.pathname}${asked.size ? `?${asked}` : ""}`);
+    this._area.value = text.slice(0, 200); this._sized();
+    this._area.focus({ preventScroll: true }); this._area.setSelectionRange(this._area.value.length, this._area.value.length);
   }
 
   _build() {
