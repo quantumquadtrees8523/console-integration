@@ -41,6 +41,9 @@ ASKER: ContextVar[str | None] = ContextVar("console_asker", default=None)
 CHAT: ContextVar[str | None] = ContextVar("console_chat_id", default=None)  # the chat a request is in, for a tool that asks something back
 
 
+HANDED = ("vault", "search", "adapters")  # tokens for Console's site, each for one thing only (protocol/tunnel.md)
+
+
 def period_of(now: datetime) -> str:
     """The month a turn counts toward. OpenRouter's monthly limits reset at 00:00 UTC on the 1st."""
     return now.astimezone(UTC).strftime("%Y-%m")
@@ -100,6 +103,11 @@ def _fresh() -> dict[str, Any]:
         "browser": None,  # browse.py: what opens a web browser at Console's site, handed over like the key
         "browser_people": {},  # user id -> True: whose website sign-ins may be saved, until they're erased
         "browser_owed": [],  # user ids whose saved sign-ins are still to be erased
+        # Handed over like the browser's: what lets this box keep its sealed vault at Console's site (vault.py), search the
+        # web through it (search.py) and fetch adapters from it. Each {"token", "expires_at"}, or None.
+        "vault": None,
+        "search": None,
+        "adapters": None,
         "metrics": metrics.fresh(),  # metrics.py: counts by day of what was used, from fixed lists only
     }
 
@@ -222,6 +230,16 @@ class ConsoleData:
 
     def switch(self, key: str) -> bool:
         return bool((self.data.get("switches") or {}).get(key, True))
+
+    def handed(self, what: str) -> str | None:
+        """One of the tokens the relay handed over (`HANDED`), while it's good and there's a site to use it at."""
+        got = self.data.get(what)
+        if not isinstance(got, dict) or not got.get("token") or not self.data.get("site"):
+            return None
+        try:
+            return str(got["token"]) if datetime.fromisoformat(got["expires_at"]) > self.now() else None
+        except (KeyError, TypeError, ValueError):
+            return None
 
     @callback
     def set_switch(self, key: str, on: bool) -> None:
@@ -377,6 +395,8 @@ class ConsoleData:
         if "inference" in config:
             self.data["inference"] = config["inference"]
         self.data["browser"] = config.get("browser") if isinstance(config.get("browser"), dict) else None
+        for handed in HANDED:  # kept the way the browser's is: what the relay didn't send this time is gone
+            self.data[handed] = config.get(handed) if isinstance(config.get(handed), dict) else None
         if config.get("plan"):
             self.data["plan"] = DEFAULT_PLAN | config["plan"]
         if config.get("spend"):
