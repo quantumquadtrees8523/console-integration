@@ -19,7 +19,7 @@ from homeassistant.core import CoreState, HomeAssistant, ServiceCall
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers import llm as ha_llm  # this folder has an llm.py of its own
 
-from . import dashboard, music_app, relay_api, setup_api, theme, tools, voice, websocket_api, wording
+from . import dashboard, desktop, music_app, relay_api, setup_api, theme, tools, voice, websocket_api, wording
 from .const import DOMAIN, PANEL_URL, STATIC_URL
 from .alerts import UsageAlerts
 from .box import Box
@@ -70,6 +70,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     data.suggestions = Suggestions(hass, data)
     data.style = Style(hass, data)
     data.alerts = UsageAlerts(hass, data)
+    data.desktops = desktop.Desktops(hass, data.now)
     data.nudges = Nudges(hass, data)
     data.box = Box(hass)
     data.installer = Installer(hass, data)
@@ -131,6 +132,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         ):
             hass.http.register_view(view())
         websocket_api.async_setup(hass)
+        desktop.async_setup(hass)
         setup_api.async_setup(hass)
 
     served = hass.data[SERVED]

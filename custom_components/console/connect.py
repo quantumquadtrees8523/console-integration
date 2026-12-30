@@ -135,9 +135,12 @@ def phones_of(hass: HomeAssistant, user_id: str | None) -> dict[str, str]:
 async def _to_phones(hass: HomeAssistant, setup: Setup) -> list[str]:
     """Send the link to the asker's own phones and nobody else's. They asked for it, so quiet hours don't hold it."""
     sent, link = [], f"{SCREEN}{setup.domain}&at={setup.id}"
+    title, tag = wording.setup_needs_you(setup.name), f"console_connect_{setup.domain}"
+    if setup.user_id:
+        hass.data[DOMAIN].desktops.tell({"tag": tag, "title": title, "message": wording.CONNECT_TAP, "url": link}, user_id=setup.user_id)
     for action, name in phones_of(hass, setup.user_id).items():
-        note = {"title": wording.setup_needs_you(setup.name), "message": wording.CONNECT_TAP,
-                "data": {"tag": f"console_connect_{setup.domain}", "group": "console", "url": link, "clickAction": link}}
+        note = {"title": title, "message": wording.CONNECT_TAP,
+                "data": {"tag": tag, "group": "console", "url": link, "clickAction": link}}
         await hass.services.async_call("notify", action, note, blocking=False)
         sent.append(name)
     return sent

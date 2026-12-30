@@ -1,4 +1,4 @@
-"""Nudges: what Console tells the household's phones without being asked.
+"""Nudges: what Console tells the household's phones, and its desktop app (desktop.py), without being asked.
 
 - **A suggested routine is waiting** (suggestions.py): one push, with how many are waiting on the app's
   badge. A tap opens the Home dashboard, where the chat has them.
@@ -105,10 +105,13 @@ class Nudges:
         """What the app's badge counts: suggested routines waiting, and problems nobody has dealt with."""
         return self.data.suggestions.waiting() + len(self.state["problems"])
 
-    async def push(self, tag: str, title: str, message: str, *, actions: list[dict[str, str]] | None = None, url: str = HOME, now: bool = False) -> str:
+    async def push(self, tag: str, title: str, message: str, *, actions: list[dict[str, str]] | None = None, url: str = HOME, now: bool = False,
+                   stands: bool = False, belled: bool = False) -> str:
         """One push to every phone with the Companion app. In quiet hours it is held (the newest per tag)
-        unless `now`: the answer to a button someone just pressed is never held. Returns sent, held or none."""
-        note = {"tag": tag, "title": title, "message": message, "actions": actions or [], "url": url}
+        unless `now`: the answer to a button someone just pressed is never held. Returns sent, held or none.
+        For the desktop app: `stands` is true until it's taken back, and `belled` is also in Home Assistant's own
+        notifications, which the app shows by itself."""
+        note = {"tag": tag, "title": title, "message": message, "actions": actions or [], "url": url, "stands": stands, "belled": belled}
         if not now and in_quiet(dt_util.as_local(self.data.now()), self.state["quiet"]):
             self.state["held"][tag] = note
             self.data.changed()
@@ -116,6 +119,8 @@ class Nudges:
         return await self._send(note)
 
     async def _send(self, note: dict[str, Any]) -> str:
+        if not note.get("belled"):
+            self.data.desktops.tell(note, stands=bool(note.get("stands")))
         phones = self._phones()
         extra: dict[str, Any] = {"tag": note["tag"], "group": "console", "url": note["url"], "clickAction": note["url"], "push": {"badge": self.badge()}}
         if note["actions"]:
@@ -129,6 +134,7 @@ class Nudges:
 
     async def _take_back(self, tag: str) -> None:
         self.state["held"].pop(tag, None)
+        self.data.desktops.take_back(tag)
         for service in self._phones():
             try:
                 await self.hass.services.async_call("notify", service, {"message": "clear_notification", "data": {"tag": tag, "push": {"badge": self.badge()}}}, blocking=False)
@@ -153,7 +159,7 @@ class Nudges:
     @callback
     def suggested(self, names: list[str], waiting: int) -> None:
         if names:
-            self.hass.async_create_task(self.push("console_suggestions", wording.nudge_suggested_title(len(names)), wording.nudge_suggested(names, waiting)))
+            self.hass.async_create_task(self.push("console_suggestions", wording.nudge_suggested_title(len(names)), wording.nudge_suggested(names, waiting), stands=True))
 
     # --- something stopped answering ---------------------------------------------------------------
 
@@ -169,7 +175,7 @@ class Nudges:
         self.data.changed()
         actions = [] if problem.get("guarded") else [{"action": FIX + pid, "title": wording.NUDGE_FIX}]
         actions.append({"action": HOW + pid, "title": wording.NUDGE_HOW})
-        await self.push(f"console_problem_{pid}", wording.nudge_problem_title(problem), wording.nudge_problem(problem), actions=actions)
+        await self.push(f"console_problem_{pid}", wording.nudge_problem_title(problem), wording.nudge_problem(problem), actions=actions, stands=True)
 
     async def _cleared(self, event: Event) -> None:
         pid = str(event.data.get("id") or "")
@@ -218,7 +224,7 @@ class Nudges:
             self.data.tasks.end(task)
         title = wording.nudge_answer_title(problem["name"], fix)
         await self._bell(f"console_answer_{pid}", title, answer)
-        await self.push(f"console_answer_{pid}", title, answer, now=True)
+        await self.push(f"console_answer_{pid}", title, answer, now=True, belled=True)
 
     # --- setting up this house -----------------------------------------------------------------------
 

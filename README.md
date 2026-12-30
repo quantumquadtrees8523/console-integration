@@ -253,6 +253,9 @@ Console tells the household's phones, once per problem, with two buttons:
   several dropped together). It fixes what it can without anyone's hands and says what it found.
 - **Show me how**: the steps a person does by hand. A lock, alarm or garage door only ever gets this one.
 
+[Console's desktop app](https://console-home.fly.dev) shows the same, with the same buttons, on any computer where
+someone has it open. One that was asleep hears on waking what is still true, and nothing that is already over.
+
 The answer comes back as a push and in Home Assistant's notifications. Watching and telling cost nothing;
 only a tap spends credits. When the thing answers again, the push is taken back and a short one says so.
 Nothing is pushed between 22:00 and 07:00: what would have been is sent once in the morning.

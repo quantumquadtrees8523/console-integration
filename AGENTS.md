@@ -160,6 +160,9 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
 - What Console tells the phones without being asked is in `nudges.py`: a suggested routine waiting, a
   problem Sunrise's `watch` heard (with Try to fix and Show me how), and quiet hours.
   Watching and telling never call a model; only a person's tap does.
+- The desktop app (`apps/desktop` in `console-home`) gets the same notices from `desktop.py`, over its own connection. It is
+  never registered as a phone: Home Assistant stops an automation at a step that notifies one it can't reach, and a
+  computer sleeps. What also goes to Home Assistant's own notifications isn't sent there twice (`belled`).
 - Each use of the cloud agent is an AI feature with its own switch and its cost in words (`features.py`,
   the AI features tab). A new one gets a row there. `cloud_state()` is what the relay is told: a feature
   switch never changes it.
