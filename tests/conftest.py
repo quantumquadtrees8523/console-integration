@@ -22,6 +22,14 @@ def auto_enable_custom_integrations(enable_custom_integrations):
     yield
 
 
+@pytest.fixture(autouse=True)
+def vault_key_in_a_folder_of_its_own(tmp_path_factory, monkeypatch):
+    """The vault's key file (vault.py) goes in a folder of this test's own: Home Assistant's is shared by every test."""
+    from custom_components.console import vault
+
+    monkeypatch.setattr(vault, "KEY_FILE", str(tmp_path_factory.mktemp("house") / ".console" / "vault.key"))
+
+
 class Model:
     """The model provider, scripted: each call takes the next answer (a message, or an exception)."""
 

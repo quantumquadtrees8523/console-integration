@@ -163,6 +163,8 @@ _TITLES = {
     "settings": "Looked at its own settings",
     "more_tools": "Got the right tools out",
     "timings": "Looked at how long things take",
+    "search": "Searched the web",
+    "vault": "Went to the house's keys",
 }
 
 

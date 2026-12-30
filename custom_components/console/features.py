@@ -26,9 +26,11 @@ class Feature:
     default: bool
     level: str  # how expensive it tends to be: none, low, medium or high
     paths: tuple[str, ...] = ()  # where its requests are counted (the Plan tab's "Where it went")
+    counted: bool = True  # whether its use goes to Console's site by this name (metrics.py); the site has to know the name
 
 
 AGENT, PRO, WEEKLY, STYLE, SETUP, CHIPS, BROWSER = "agent", "pro", "suggestions", "style", "setup", "chips", "browser"
+SEARCH = "search"  # searching the web (search.py). Its use is counted as the tool `search`, which the site's list has.
 FEATURES = (
     Feature(AGENT, True, "low", (PATH_CHAT, PATH_VOICE, PATH_ASSIST, PATH_AUTOMATIONS)),
     Feature(PRO, True, "high"),
@@ -37,6 +39,7 @@ FEATURES = (
     Feature(SETUP, True, "low", (PATH_SETUP,)),
     Feature(CHIPS, True, "none", (PATH_TAPS,)),
     Feature(BROWSER, True, "medium"),
+    Feature(SEARCH, True, "low", counted=False),
 )
 BY_KEY = {feature.key: feature for feature in FEATURES}
 # Requests that are a feature of their own: the cloud-agent switch doesn't stop them, their own does.
@@ -71,8 +74,8 @@ def _spent(data, feature: Feature) -> dict[str, Any]:
     if feature.key == PRO:
         requests = int(month["by_route"].get(ROUTE_PRO) or 0)
         usd = sum(float(((month.get("by_model") or {}).get(model) or {}).get("spend_usd") or 0.0) for model in (MODEL_PRO, GLM_PRO))
-    elif feature.key == BROWSER:
-        row = month.get("browser") or {}
+    elif feature.key in (BROWSER, SEARCH):
+        row = month.get(feature.key) or {}
         requests, usd = int(row.get("turns") or 0), float(row.get("spend_usd") or 0.0)
     else:
         rows = [data.paths().get(path) or {} for path in feature.paths]

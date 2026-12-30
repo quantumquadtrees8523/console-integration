@@ -95,7 +95,7 @@ async def test_erasing_data_forgets_everything_and_cuts_the_link_to_the_relay(ha
 
     answer = await ws(hass, hass_ws_client, {"type": "console/wipe", "level": "data", "confirm": "Erase my data "})
     assert answer["success"] is True, answer
-    assert answer["result"]["erased"] == {"console_store": True, "learned_sentences": 1, "chat_messages": 2, "sunrise_data": True, "suggestions": 0, "voices": 0}
+    assert answer["result"]["erased"] == {"console_store": True, "learned_sentences": 1, "chat_messages": 2, "sunrise_data": True, "suggestions": 0, "voices": 0, "keys": 0}
     assert not sunrise.exists()
     assert console.key() is None and console.data["learned"] == [] and console.summary()["turns"] == 0
     assert console.history.total() == 0
@@ -117,14 +117,14 @@ async def test_erasing_data_forgets_everything_and_cuts_the_link_to_the_relay(ha
 async def test_a_factory_reset_removes_everything_but_integrations_and_backups(hass, console, tmp_path):
     """The removal itself, on a stand-in configuration folder (a real restart is tested on a throwaway
     Home Assistant, never here)."""
-    for name in (".storage", "sunrise", "custom_components/console", "backups", "www"):
+    for name in (".storage", "sunrise", "custom_components/console", "backups", "www", ".console"):
         (tmp_path / name).mkdir(parents=True)
-    for name in (".storage/auth", "configuration.yaml", "home-assistant_v2.db", "secrets.yaml", "backups/keep.tar", "custom_components/console/manifest.json"):
+    for name in (".storage/auth", "configuration.yaml", "home-assistant_v2.db", "secrets.yaml", "backups/keep.tar", "custom_components/console/manifest.json", ".console/vault.key"):
         (tmp_path / name).write_text("x")
     gone = wipe._factory_wipe(tmp_path)
     assert sorted(p.name for p in tmp_path.iterdir()) == ["backups", "custom_components"]
     assert (tmp_path / "backups/keep.tar").exists() and (tmp_path / "custom_components/console/manifest.json").exists()
-    assert set(gone) == {".storage", "sunrise", "www", "configuration.yaml", "home-assistant_v2.db", "secrets.yaml"}
+    assert set(gone) == {".storage", "sunrise", "www", "configuration.yaml", "home-assistant_v2.db", "secrets.yaml", ".console"}  # the vault's key too
 
 
 async def test_a_factory_reset_wipes_only_as_home_assistant_closes(hass, console, hass_ws_client, monkeypatch):

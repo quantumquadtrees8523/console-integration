@@ -33,7 +33,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.json import json_dumps
 from homeassistant.util import slugify
 
-from . import browse, connect, features, kept, metrics, openrouter, preferences, router, timings, toolbox, tools, topics, wording
+from . import browse, connect, features, kept, metrics, openrouter, preferences, router, search, timings, toolbox, tools, topics, wording
 from .const import (
     AGENT_NAME,
     BROWSE_WHOLE_S,
@@ -207,6 +207,7 @@ class Turn:
     seen: Counter = field(default_factory=Counter)  # each call with its answer, to notice one going in circles
     links: dict[str, str] = field(default_factory=dict)  # what a tool gave to tap (address: words), shown under the reply
     website: bool = False  # a website had a hand in the reply
+    outside: bool = False  # it has read what a web search found: from here on it can only search again and answer (search.py)
     view: str | None = None  # the web browser to show under the reply (browse.py)
     choices: list[str] = field(default_factory=list)  # what can be said back with a tap: Console's own, never a model's
     stop: Stop = field(default_factory=Stop)
@@ -395,9 +396,17 @@ def ask_first(result: conversation.ToolResultContent) -> tuple[str, list[str]] |
     """What to ask the person, and what they can tap to answer: when connecting something takes an add-on they haven't
     said yes to, or when nobody knows yet whose it is."""
     data = result.result.data
-    if _bare(result.tool_name) != "connect" or not isinstance(data, dict) or data.get("status") not in ("ask_first", "ask_which"):
-        return None
+    if _bare(result.tool_name) not in ("connect", "vault") or not isinstance(data, dict) or data.get("status") not in ("ask_first", "ask_which"):
+        return None  # (the vault asks before it forgets something: vault.py)
     return data["ask"], data.get("choices") or [wording.EXTRA_YES, wording.EXTRA_NO]
+
+
+def put_away(content: list[Any]) -> None:
+    """Take what a web search found out of the chat's memory, once the request that read it is over. The reply holds what
+    mattered, kept as a website's words; a later request has all the house's tools, and must not read a page raw."""
+    for at, one in enumerate(content):
+        if isinstance(one, conversation.ToolResultContent) and _bare(one.tool_name) == "search" and isinstance(one.result.data, dict) and "quote" in one.result.data:
+            content[at] = replace(one, result=llm.ToolResult(data={"ok": True, "read": "what was found is in the reply the person got"}, error=False))
 
 
 def in_english(text: str) -> bool:
@@ -505,6 +514,8 @@ class ConsoleAgent(conversation.ConversationEntity):
             except Stopped:
                 self.data.installer.cancel_since(user_id, started)
                 return self._stopped(user_input, chat_log, trail, stop, Turn(ROUTE_LOCAL), len(chat_log.content))
+        if (forgot := await self.data.vault.answered(user_id, user_input.text)) is not None:  # a yes or no to forgetting a key
+            return self._say(user_input, chat_log, forgot, ROUTE_LOCAL, "setup", True)
         if PATH.get() == PATH_CHAT and (what := self.data.browsers.answered(user_id, chat_log.conversation_id, user_input.text)):
             try:
                 came = await self.data.browsers.answer(user_id, what, user_input.text, stop, trail)
@@ -689,6 +700,8 @@ class ConsoleAgent(conversation.ConversationEntity):
             )
             return self._say(user_input, chat_log, wording.MODEL_FAILED_PARTWAY if partway else wording.MODEL_FAILED_REPLY, turn.route, "other", False)
         finally:
+            if turn.outside:  # what the search found is in the reply now, as a quote: nothing later reads it raw
+                put_away(chat_log.content)
             trail.settled()
             if trail.first_at is not None:
                 self._first_said[kind] += 1
@@ -859,7 +872,9 @@ class ConsoleAgent(conversation.ConversationEntity):
     def _ask(self, chat_log: conversation.ChatLog, turn: Turn, trail: Trail, question: str) -> None:
         """The turn ends with a question to the person. What was done before it stays in the chat's memory."""
         trail.outcome("asks")
-        chat_log.async_add_assistant_content_without_tools(conversation.AssistantContent(agent_id=self.entity_id, content=question))
+        if turn.outside:
+            question = search.said(question)
+        chat_log.async_add_assistant_content_without_tools(conversation.AssistantContent(agent_id=self.entity_id, content=question, native=WEBSITE if turn.website else None))
 
     def _say(
         self,
@@ -907,9 +922,9 @@ class ConsoleAgent(conversation.ConversationEntity):
         rounds = MAX_TOOL_ROUNDS if turn.route == ROUTE_FAST else MAX_TOOL_ROUNDS_FULL
         for n in range(rounds):
             enough = _enough(turn) or ("too many steps" if n == rounds - 1 and turn.route != ROUTE_FAST else None)
-            offered = [schema for name, schema in schemas.items() if toolbox.offered(_bare(name), turn.groups)]
+            offered = [schema for name, schema in schemas.items() if toolbox.offered(_bare(name), turn.groups) and (not turn.outside or _bare(name) == "search")]
             offered += [CANNOT_TOOL, ASK_TOOL]
-            if escalate:
+            if escalate and not turn.outside:
                 offered.append(ESCALATE_TOOL)
             if enough:
                 offered, turn.until = [], 0.0  # and if this call fails, whoever is asked next only wraps up too
@@ -981,6 +996,8 @@ class ConsoleAgent(conversation.ConversationEntity):
                     last = args.pop(FINISHES) is True and last is not False
                 calls.append(llm.ToolInput(id=call["id"], tool_name=function["name"], tool_args=args))
                 turn.calls.append((function["name"], args if isinstance(args, dict) else {}))
+            if turn.outside:  # whatever a page talked it into, the house's tools aren't its to use any more
+                calls = [call for call in calls if _bare(call.tool_name) == "search"]
             text = done.message.get("content") or None
             if enough and calls:  # it was given none
                 raise GaveUp("too many tool rounds")
@@ -991,9 +1008,9 @@ class ConsoleAgent(conversation.ConversationEntity):
                 if not text:
                     raise openrouter.ModelError("empty answer")
                 reply, turn.label = router.split_label(text)
-                reply = with_links(reply, turn.links)
+                reply = with_links(search.said(reply) if turn.outside else reply, turn.links)
                 chat_log.async_add_assistant_content_without_tools(
-                    conversation.AssistantContent(agent_id=self.entity_id, content=reply)
+                    conversation.AssistantContent(agent_id=self.entity_id, content=reply, native=WEBSITE if turn.website else None)
                 )
                 return
             if text:
@@ -1037,9 +1054,15 @@ class ConsoleAgent(conversation.ConversationEntity):
                 turn.groups |= {str(call.tool_args.get("kind"))} & toolbox.ALL if name == toolbox.MORE else toolbox.of_tool(name)
             for key, result in zip(keys, results, strict=False):
                 shown = result.result.data
-                trail.end(key, None if isinstance(shown, dict) and "say" in shown and browsing else shown, bool(result.result.error))
-                if _bare(result.tool_name) == "connect" and isinstance(result.result.data, dict) and result.result.data.get("link"):
+                found = _bare(result.tool_name) == "search" and isinstance(shown, dict) and "quote" in shown
+                trail.end(key, None if found or isinstance(shown, dict) and "say" in shown and browsing else shown, bool(result.result.error))
+                if _bare(result.tool_name) in ("connect", "vault") and isinstance(result.result.data, dict) and result.result.data.get("link"):
                     turn.links[result.result.data["link"]] = result.result.data["label"]
+                if found:  # it has read other people's words now. The links under the reply are Console's own, from the search.
+                    turn.outside = turn.website = True
+                    for source in shown["sources"]:
+                        if len(turn.links) < search.SOURCES:
+                            turn.links.setdefault(source["url"], source["site"])
             if asks := next((asked for result in results if (asked := ask_first(result))), None):
                 # What an add-on is and can do is said in Console's own words, and the turn ends there: the yes is the person's.
                 ask, turn.choices = asks
@@ -1050,8 +1073,14 @@ class ConsoleAgent(conversation.ConversationEntity):
             if browsing and calls == browsing[:1] and results and isinstance(results[0].result.data, dict) and "say" in results[0].result.data:
                 # What a website had a hand in is never read by the agent that holds the house's tools: the request ends here.
                 came = results[0].result.data
-                turn.choices, turn.view, turn.label, turn.website = came["choices"], came["view"], "other", True
                 at = chat_log.content.index(results[0])
+                if came["how"] == browse.DONE and came.get("kept"):
+                    # It was sent for a key and kept one (vault.py). The request goes on with what Console itself says was kept,
+                    # and with nothing the website or its agent said: those words never reach the agent with the house's tools.
+                    chat_log.content[at] = replace(results[0], result=llm.ToolResult(data={"ended": came["how"], "kept": came["kept"], "note": wording.BROWSER_KEPT_NOTE}, error=False))
+                    turn.cost_usd += came["cost_usd"]
+                    continue
+                turn.choices, turn.view, turn.label, turn.website = came["choices"], came["view"], "other", True
                 chat_log.content[at] = replace(results[0], result=llm.ToolResult(data={"ended": came["how"], "note": "the person was told the answer"}, error=False))
                 turn.cost_usd += came["cost_usd"]
                 if came["how"] != browse.DONE:

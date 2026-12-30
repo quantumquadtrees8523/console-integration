@@ -40,6 +40,9 @@ from .voices import Voices
 from .style import Style
 from .suggestions import Suggestions
 from .support import Support
+from . import vault
+from .search import Search
+from .vault import Vault
 
 _LOGGER = logging.getLogger(__name__)
 SERVED = f"{DOMAIN}_served"  # where the pages' files are served from, once they are
@@ -90,6 +93,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     entry.async_on_unload(async_at_started(hass, warm_up))
     data.browsers = Browsers(hass, data)
+    # The house's keys and web search (vault.py, search.py): owner, 2026-12-30.
+    data.vault = Vault(hass, data)
+    await data.vault.async_load()
+    data.search = Search(hass, data)
     data.logins = Logins(hass)
     await data.logins.async_load()
     entry.async_on_unload(data.logins.listen())
@@ -131,6 +138,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         ):
             hass.http.register_view(view())
         websocket_api.async_setup(hass)
+        vault.async_setup(hass)
         setup_api.async_setup(hass)
 
     served = hass.data[SERVED]

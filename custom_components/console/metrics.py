@@ -94,9 +94,13 @@ _AGENTS = ("cloud_agent", "assist_local", "connector", "support", "taps")
 _SCREENS = ("chat_card", "settings_plan", "settings_knows", "settings_features", "settings_general", "music_panel",
             "settings_profile")
 
+# The house's keys and web search (vault.py, search.py, www/console-keys.js): owner, 2026-12-30.
+_CONSOLE_TOOLS += ("vault", "search")
+_SCREENS += ("settings_keys",)
+
 # The single registration point. Kinds: features, tools, skills, agents, surfaces, screens.
 REGISTRY: tuple[Entry, ...] = (
-    *(Entry("features", feature.key) for feature in ai_features.FEATURES),
+    *(Entry("features", feature.key) for feature in ai_features.FEATURES if feature.counted),
     *(Entry("tools", name, needs="sunrise") for name in _SUNRISE_TOOLS),
     *(Entry("tools", name, needs="music" if name == "music" else None) for name in _CONSOLE_TOOLS),
     Entry("tools", ASSIST, listed=False),

@@ -18,6 +18,8 @@ GROUPS: dict[str, tuple[str, ...]] = {
     "notes_and_skills": ("get_skill", "list_skills", "skill_update", "memory_list", "memory_write", "memory_delete", "behavior_log", "behavior_revert", "log_run"),
     "rules": ("house_rules",),
     "websites": ("browse",),
+    "search": ("search",),  # looking something up on the web (search.py): quick, and no browser
+    "keys": ("vault", "connect"),  # the house's keys and passwords (vault.py)
 }
 ALL = frozenset(GROUPS)
 _GROUPED = {name for names in GROUPS.values() for name in names}
@@ -29,6 +31,8 @@ _WORDS = {
     "notes_and_skills": r"remember|forget|notes?|memor\w+|prefer\w*|always|never|skills?|learn\w*|welcome|show me around|tour|get(?:ting)? started|set ?up|setting up|walk me|onboard\w*|like|love|hate|help",
     "rules": r"rules?|only (?:i|me|my\w*|we|us|admins?|administrators?|adults?|grown)|nobody|no ?one|any(?:one|body)|every(?:one|body)|kids?|child\w*|guests?|allow\w*|permission|permit\w*|let|may|limits|mine",
     "websites": r"web\s?sites?|web|pages?|sites?|online|internet|browsers?|brows\w+|google|look(?:ing)? (?:it |this |that |them )?up|search\w*|find out|order\w*|deliver\w*|book\w*|reserv\w*|appointments?|tickets?|flights?|hotels?|restaurants?|tables?|buy|price[sd]?|cheap\w*|shop\w*|stores?|open(?:ing)? (?:hours|times?)|forms?|fill (?:in|out)|log ?in|sign(?:ed)?.?(?:in|ins)|news|scores?|reviews?|recipes?|\w+\.(?:com|org|net|gov|edu|io|co|uk)",
+    "search": r"search\w*|look(?:ing|ed)? (?:it |this |that |them |something |things )?up|find (?:me|us|out)|what else|ideas?|suggest\w*|recommend\w*|best|better|compar\w+|versus|vs|reviews?|news|recipes?|how (?:do|does|can|could|should|to|much|many|long)|works? with|compatible|worth|web|online|internet|google|prices?|cheap\w*|latest|newest|open(?:ing)? (?:hours|times?)|near(?:by| me| us)|who (?:is|was|won|makes)|what(?:'s| is| are| was) (?:a|an|the)\b",
+    "keys": r"keys?|passwords?|pass ?codes?|tokens?|log-?ins?|credentials?|secrets?|api|accounts?|sign(?:ed|ing)? ?(?:in|up)|connect\w*|link|set ?up|vault|roll|rotat\w+",
 }
 _FIND = {group: re.compile(rf"\b(?:{words})\b", re.IGNORECASE) for group, words in _WORDS.items()}
 

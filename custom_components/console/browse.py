@@ -120,6 +120,7 @@ class Outcome:
     choices: list[str] = field(default_factory=list)
     view: str | None = None  # the browser to show under the reply, by Console's own id for it
     cost_usd: float = 0.0
+    kept: list[dict[str, Any]] = field(default_factory=list)  # what went into the house's keys: {id, label, site}, Console's own words
 
 
 @dataclass

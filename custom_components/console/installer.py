@@ -120,6 +120,7 @@ class Setup:
     pages: int = 0  # answered by Console since its person last did
     turn: int = 0  # how often it has been handed over
     extra: extras.Extra | None = None  # the add-on it was fetched with, after a yes to exactly that
+    from_vault: dict[str, str] = field(default_factory=dict)  # field -> the vault entry its value came from (vault.py)
 
     def view(self) -> dict[str, Any]:
         return {"id": self.id, "domain": self.domain, "name": self.name, "status": self.status, "log": self.log,
@@ -307,6 +308,33 @@ class Installer:
             self._go(setup, self._configure(setup, {} if kind == "do" else None))
         self.changed(setup)
         return setup
+
+    async def fill(self, setup_id: str, refs: dict[str, Any]) -> str | None:
+        """Answer the page a setup is waiting on with what the vault holds: `refs` is field -> "vault:<id>", from the agent,
+        which never sees a value. A secret only goes in a field that asks for one, and a username in one that asks for the
+        account. None when the page was answered, or why not, in words safe for a model. Nothing is answered by halves."""
+        from . import vault  # noqa: PLC0415 (it reads this file)
+
+        setup = self.setups.get(setup_id)
+        if setup is None or setup.status != "yours" or not setup.ask or setup.ask["kind"] != "fields":
+            return wording.SETUP_NOT_WAITING
+        kept, values, sources = self.data.vault, {}, {}
+        rows = {row["name"]: row for row in setup.ask["fields"]}
+        for name, wanted in refs.items():
+            row, entry_id = rows.get(str(name)), vault.ref(wanted)
+            if row is None or entry_id is None or kept.row(entry_id) is None:
+                return wording.setup_no_such_field(str(name)) if row is None else wording.VAULT_GONE
+            if row["kind"] not in ("text", "password"):
+                return wording.VAULT_NOT_THAT_FIELD
+            value = kept.value_for(entry_id, row["name"], row["label"], row["kind"] == "password")
+            if value is None:
+                return wording.VAULT_NOT_THAT_FIELD if vault.takes(row["name"], row["label"], row["kind"] == "password") is None else wording.VAULT_EMPTY
+            values[row["name"]], sources[row["name"]] = value, entry_id
+        if missing := [row["label"] for row in rows.values() if row["required"] and row["name"] not in values and row.get("value") in (None, "")]:
+            return wording.setup_still_needs(missing)
+        setup.from_vault |= sources
+        await self.answer(setup_id, {name: row["value"] for name, row in rows.items() if row.get("value") not in (None, "")} | values)
+        return None
 
     @callback
     def cancel(self, setup_id: str) -> None:
@@ -792,6 +820,8 @@ class Installer:
     async def _finish(self, setup: Setup, entry: ConfigEntry) -> None:
         """Wait for its things to arrive, put the obvious ones in their rooms, and say what came."""
         setup.entry_id = entry.entry_id
+        for name, entry_id in setup.from_vault.items():  # so a new key can follow the old one here (vault.push)
+            await self.data.vault.used(entry_id, entry.entry_id, name)
         self._say(setup, wording.SETUP_ARRIVING)
         devices, entities, before, until = dr.async_get(self.hass), er.async_get(self.hass), -1, time.monotonic() + SETTLE_S
         while time.monotonic() < until:

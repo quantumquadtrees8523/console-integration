@@ -185,7 +185,8 @@ async def test_consoles_own_agent_isnt_given_a_way_to_say_yes(hass, console, mod
     assert "console__connect" not in [t.name for t in llm.async_get_tools(hass, own, LLM_API_SUNRISE).tools]
     from custom_components.console import tools
 
-    assert [str(key) for key in tools.ConnectTool.parameters.schema] == ["what"]
+    # `fill` takes the house's keys by reference (vault.py), never a yes: test_vault.py has what it refuses.
+    assert [str(key) for key in tools.ConnectTool.parameters.schema] == ["what", "fill"]
 
 
 async def test_the_screen_says_what_it_is_and_the_tap_fetches_it(hass, console, store, hass_client, hass_ws_client):
