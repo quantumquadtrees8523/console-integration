@@ -819,6 +819,13 @@ def needs_key(hass: HomeAssistant, integration: str) -> dict[str, Any] | None:
     return found.needs_key(integration) if (found := get(hass)) is not None else None
 
 
+def key_from(hass: HomeAssistant, integration: str, name: str) -> tuple[str, str]:
+    """What to say when an integration wants a key of the house's own first, and the page to send its person to: the
+    adapter's words and site, else Console's usual words and Home Assistant's own page about it."""
+    needs = needs_key(hass, integration) or {}
+    return needs.get("say") or wording.connect_needs_key(name), needs.get("link") or f"https://www.home-assistant.io/integrations/{integration}/"
+
+
 def screens(hass: HomeAssistant, device_id: str) -> list[dict[str, Any]]:
     """An adapter's settings screens for a device, for the chat's `screen` tool (kind `app`): a list of
     {id, title, fields: [{match, say}]}; nothing when the device's integration has no adapter in use."""
@@ -854,7 +861,8 @@ async def answers(hass: HomeAssistant, integration: str, rows: list[dict[str, An
     if (found := get(hass)) is None:
         return out
     found.saw(integration, rows, kind)
-    needs = (found.needs_key(integration) or {}).get("link")
+    record = found.of(integration, setting_up=True) or {}
+    site = ((record.get("setup") or {}).get("needs_key") or {}).get("site")  # the vault knows a key by the site it is from
     for row in rows:
         name = str(row["name"])
         ask = found.ask_of(integration, name)
@@ -863,7 +871,7 @@ async def answers(hass: HomeAssistant, integration: str, rows: list[dict[str, An
         if ask["how"] == "default" and not ask.get("secret") and _suits(ask.get("default"), kind(row), options(row)):
             out[row["name"]] = ask["default"]
         elif ask["how"] == "vault" and kind(row) in ("text", "password"):
-            reference = await vault_reference(hass, integration, name, needs.removeprefix("https://") if needs else None)
+            reference = await vault_reference(hass, integration, name, site)
             if reference and (value := await vault_value(hass, reference)):
                 out[row["name"]] = value
     return out

@@ -44,7 +44,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.translation import async_get_translations
 
-from . import connect, extras, features, openrouter, preferences, wording
+from . import adapters, connect, extras, features, openrouter, preferences, wording
 from .const import EFFORT_FULL, PATH_SETUP
 
 _LOGGER = logging.getLogger(__name__)
@@ -249,8 +249,8 @@ class Installer:
             self._stop(setup, wording.setup_someone_elses(name))
             return setup
         if await connect.needs_key(self.hass, setup.domain):
-            self._stop(setup, wording.connect_needs_key(name), link=f"https://www.home-assistant.io/integrations/{setup.domain}/",
-                       label=wording.connect_key_label(name))
+            why, link = adapters.key_from(self.hass, setup.domain, name)  # the app's own record may say where its key comes from
+            self._stop(setup, why, link=link, label=wording.connect_key_label(name))
             return setup
         self._say(setup, wording.setup_opening(name))
         self._go(setup, self._open(setup, flow_id))
@@ -558,6 +558,9 @@ class Installer:
                 return None
             rows = [{**r, "selector": {"select": {"options": ports}}} if _kind(r) == "serial" else r for r in rows]
         known, left = self._without_ai(rows)
+        # After the rules, the app's own record (adapters.py): a default it gives, a key the vault holds. Never through a model.
+        known |= await adapters.answers(self.hass, setup.domain, rows, known, _kind, _options)
+        left = [r for r in left if r["name"] not in known]
         again = step["step_id"] in setup.tried
         setup.tried.add(step["step_id"])
         person = [r for r in left if not self._for_model(setup, english, step, r)]
@@ -584,6 +587,8 @@ class Installer:
         """Whether a field may be put to a model: never a secret, an account or an address, never one only Home
         Assistant can draw, and a list only when its maker wrote the words on it."""
         label, name = self._label(setup, english, step, row["name"]), str(row["name"])
+        if adapters.ask_of(self.hass, setup.domain, name):  # what the app's own record speaks of is Console's or the person's
+            return False
         if _kind(row) in ("window", "section", "password") or SECRET.search(f"{name} {label}") or THEIRS.search(name) or THEIRS.search(label):
             return False
         if not (options := _options(row)):
@@ -725,12 +730,14 @@ class Installer:
             if _kind(row) in ("window", "section", "location"):
                 continue
             name, kind = str(row["name"]), _kind(row)
-            secret = is_secret(row, self._label(setup, english, step, row["name"]))
+            fit = adapters.ask_of(self.hass, setup.domain, name)  # the app's own record: its words for this field, and what is secret
+            hush = bool(fit.get("secret")) or fit.get("how") == "vault"
+            secret = is_secret(row, self._label(setup, english, step, row["name"])) or hush
             how = (row.get("selector") or {}).get("select") or {}
             names = f"component.{setup.domain}.selector.{how.get('translation_key')}.options."
             shown.append({
-                "name": name, "label": self._label(setup, words, step, name), "help": _shown(words.get(f"{page}.data_description.{name}"), blanks),
-                "kind": "password" if secret and kind == "text" and HIDDEN.search(f"{name} {self._label(setup, english, step, row['name'])}") else kind,
+                "name": name, "label": self._label(setup, words, step, name), "help": fit.get("say") or _shown(words.get(f"{page}.data_description.{name}"), blanks),
+                "kind": "password" if secret and kind == "text" and (hush or HIDDEN.search(f"{name} {self._label(setup, english, step, row['name'])}")) else kind,
                 "required": bool(row.get("required")), "error": self._error(setup, words, errors.get(name)),
                 **({"options": [{"value": v, "label": words.get(names + v) or w} for v, w in _options(row)]} if _options(row) else {}),
                 # What Console or the page suggests, never something secret.
@@ -744,6 +751,7 @@ class Installer:
         must = [str(r["name"]) for r in rows if r.get("required")]
         account = any(ONLINE.search(n) for n in must)
         lost = any(WHERE.match(n) and not (n == "url" and account) for n in must)
+        lost = lost or any(adapters.ask_of(self.hass, setup.domain, n).get("how") == "find" for n in must)  # the record says Console looks for it
         if lost and (needs := wording.SETUP_SERVER.get(setup.domain)):  # no address a person could type would help
             self._stop(setup, needs)
             return
@@ -756,7 +764,10 @@ class Installer:
             title = wording.setup_key(setup.name)
         if error and setup.mine:
             error = wording.setup_usual_failed(error)
-        self._needs(setup, {"kind": "fields", "title": title or wording.setup_needs(setup.name), "text": says, "links": _links(text, blanks), "fields": shown,
+        links = _links(text, blanks)
+        if hidden and (needs := adapters.needs_key(self.hass, setup.domain)):  # the app's own record: where the key asked for here comes from
+            says, links = "\n\n".join(part for part in (needs["say"], says) if part), [*([needs["link"]] if needs["link"] else []), *links][:3]
+        self._needs(setup, {"kind": "fields", "title": title or wording.setup_needs(setup.name), "text": says, "links": links, "fields": shown,
                             "secret": hidden, "error": error, "again": lost, "label": wording.SETUP_GO_ON})
 
     @staticmethod
@@ -785,7 +796,7 @@ class Installer:
         elif reason in NONE_FOUND:
             self._stop(setup, wording.setup_none_found(setup.name))
         elif reason in ("missing_credentials", "missing_configuration"):
-            self._stop(setup, wording.connect_needs_key(setup.name))
+            self._stop(setup, adapters.key_from(self.hass, setup.domain, setup.name)[0])
         else:
             self._stop(setup, wording.setup_stopped(setup.name, text))
 

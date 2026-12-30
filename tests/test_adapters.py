@@ -19,7 +19,7 @@ from homeassistant.const import EntityCategory, __version__ as HA_VERSION
 from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from custom_components.console import adapters, features
+from custom_components.console import adapters, connect, features
 
 from .conftest import link
 
@@ -641,3 +641,166 @@ async def test_a_packet_is_never_larger_than_one_may_be(hass, console, monkeypat
     packet = await console.adapters.packet("vacbot")
     assert len(json.dumps(packet).encode()) <= adapters.MAX_BYTES
     assert packet["setup_fields"] == [] and packet["services"] and packet["entities"] and all(len(text) <= 200 for text in packet["errors"])
+
+
+# --- a setup (installer.py) ---------------------------------------------------------------------------------------
+
+from .test_installer import Pretend, answer, pretend, run  # noqa: E402, F401 (`pretend` is a fixture)
+
+KEY = "sk-live-0f9e8d7c6b5a"
+HUE = {
+    "format": 1, "integration": "hue", "tier": "adapted", "rev": 1, "proof": [{"has_service": "homeassistant.turn_on"}],
+    "setup": {"asks": [
+        {"field": "plan", "how": "default", "default": "home"},
+        {"field": "country", "how": "default", "default": "XX"},
+        {"field": "sync", "how": "default", "default": "hourly", "secret": True},
+        {"field": "nickname", "how": "ask", "say": "What you call the bridge in its own app"},
+        {"field": "bridge", "how": "find", "say": "Console looks for the bridge on your network first"},
+        {"field": "api_id", "how": "vault"},
+        {"field": "flavour", "how": "ask", "secret": True},
+    ], "needs_key": {"site": "developers.hue.example", "say": "Hue wants a key of this house's own, from its developer site."}},
+}  # fmt: skip
+
+
+def fitted(*names: str, **more):
+    """A setup with one page, of the fields named."""
+    import probatio as vol
+
+    every = {"plan": vol.Required("plan"), "country": vol.Required("country"), "sync": vol.Required("sync"), "nickname": vol.Required("nickname"),
+             "bridge": vol.Required("bridge"), "api_id": vol.Required("api_id"), "flavour": vol.Required("flavour"), "zone": vol.Required("zone")}  # fmt: skip
+
+    class Fitted(Pretend):
+        ORDER = ("fit",)
+
+        async def async_step_fit(self, user_input=None):
+            if user_input is not None:
+                type(self).told |= user_input
+                return await self._next("fit")
+            return self.async_show_form(step_id="fit", data_schema=vol.Schema({every[name]: str for name in names}))
+
+    return mock_config_flow("hue", Fitted), Fitted
+
+
+async def test_a_setup_takes_what_the_adapter_gives_after_the_rules(hass, console, model, pretend):
+    link(console)
+    pretend()
+    hass.config.country = "SE"
+    assert console.adapters.add(HUE, "hue") is None and console.adapters.state["hue"] == adapters.WAITING
+    mocked, flow = fitted("plan", "country")
+    with mocked:
+        setup = await run(hass, console)
+    assert setup.status == "done" and flow.told == {"plan": "home", "country": "SE"}, "its default where the rules had nothing; the rules where they had"
+    assert model.calls == [], "and no model was asked"
+    # Without the adapter the same page is a question for a model, or for the person.
+    console.adapters.remove("hue")
+    await hass.config_entries.async_remove(setup.entry_id)
+    features.set_on(console, features.SETUP, False)
+    mocked, flow = fitted("plan", "country")
+    with mocked:
+        setup = await run(hass, console)
+    assert setup.status == "yours" and [f["name"] for f in setup.ask["fields"]] == ["plan"]
+
+
+async def test_what_the_adapter_calls_the_persons_is_asked_in_its_words_and_never_put_to_a_model(hass, console, model, pretend):
+    link(console)
+    pretend()
+    assert console.adapters.add(HUE, "hue") is None
+    mocked, flow = fitted("nickname", "flavour", "sync", "plan")
+    with mocked:
+        setup = await run(hass, console)
+        assert setup.status == "yours" and model.calls == [], "nickname, flavour and sync would each have gone to a model"
+        rows = {f["name"]: f for f in setup.ask["fields"]}
+        assert set(rows) == {"nickname", "flavour", "sync"} and rows["nickname"]["help"] == "What you call the bridge in its own app"
+        assert rows["flavour"]["kind"] == "password" and rows["sync"]["kind"] == "password", "what the adapter calls secret is typed as dots"
+        assert "value" not in rows["sync"], "and a default for something secret is never filled in or shown"
+        await answer(hass, console, setup, {"nickname": "Den bridge", "flavour": "plain", "sync": "daily"})
+    assert setup.status == "done" and flow.told == {"nickname": "Den bridge", "flavour": "plain", "sync": "daily", "plan": "home"}
+    assert model.calls == []
+
+
+async def test_a_field_console_looks_for_gets_the_look_again_page(hass, console, model, pretend):
+    pretend()
+    mocked, _ = fitted("bridge")
+    with mocked:
+        setup = await run(hass, console)
+        assert setup.status == "yours" and not setup.ask["again"], "without an adapter it's a field like any other"
+        console.installer.cancel(setup.id)
+        assert console.adapters.add(HUE, "hue") is None
+        setup = await run(hass, console)
+    assert setup.status == "yours" and setup.ask["again"] and setup.ask["title"] == "Where is Philips Hue?"
+    assert setup.ask["fields"][0]["help"] == "Console looks for the bridge on your network first"
+
+
+async def test_a_key_comes_from_the_vault_when_it_has_one_and_from_the_person_when_not(hass, console, model, pretend, monkeypatch, caplog, hass_storage):
+    import logging
+
+    caplog.set_level(logging.DEBUG)
+    link(console)
+    pretend()
+    assert console.adapters.add(HUE, "hue") is None
+    mocked, flow = fitted("api_id", "plan")
+    with mocked:
+        setup = await run(hass, console)  # no vault is connected: the two functions below answer None
+        assert setup.status == "yours" and [(f["name"], f["kind"], "value" in f) for f in setup.ask["fields"]] == [("api_id", "password", False)]
+        assert "Hue wants a key of this house's own" in setup.ask["text"] and setup.ask["links"] == [], "said, not opened: this adapter isn't one Console ships"
+        console.installer.cancel(setup.id)
+    asked = []
+
+    async def reference(hass, integration, field, site=None):
+        asked.append((integration, field, site))
+        return "vault:k1"
+
+    async def value(hass, ref):
+        return KEY if ref == "vault:k1" else None
+
+    monkeypatch.setattr(adapters, "vault_reference", reference)
+    monkeypatch.setattr(adapters, "vault_value", value)
+    mocked, flow = fitted("api_id", "plan")
+    with mocked:
+        setup = await run(hass, console)
+    assert setup.status == "done" and flow.told == {"api_id": KEY, "plan": "home"} and asked == [("hue", "api_id", "developers.hue.example")]
+    await console.async_save_now()
+    await flush_store(console.adapters._store)  # noqa: SLF001
+    seen = json.dumps([setup.view(), model.calls, {k: v for k, v in hass_storage.items() if k.startswith("console")}]) + caplog.text
+    assert KEY not in seen, "the key went into Home Assistant's own setup page and nowhere else"
+    # A page with something of the person's on it too: they get the page, and the key isn't on it.
+    await hass.config_entries.async_remove(setup.entry_id)
+    mocked, flow = fitted("api_id", "nickname")
+    with mocked:
+        setup = await run(hass, console)
+        assert setup.status == "yours" and KEY not in json.dumps(setup.view()) and [f["name"] for f in setup.ask["fields"]] == ["nickname"]
+        await answer(hass, console, setup, {"nickname": "Den bridge"})
+    assert setup.status == "done" and flow.told == {"api_id": KEY, "nickname": "Den bridge"}, "what the vault gave went in with what they typed"
+
+
+async def test_where_a_key_comes_from_is_the_adapters_to_say_and_only_a_shipped_ones_to_link(hass, console, pretend, monkeypatch):
+    pretend()
+
+    async def needs(hass, domain):
+        return True
+
+    monkeypatch.setattr(connect, "needs_key", needs)
+    setup = await run(hass, console)
+    assert "isn't one tap yet" in setup.result["why"] and setup.result["link"] == "https://www.home-assistant.io/integrations/hue/"
+    assert console.adapters.add(HUE, "hue") is None
+    setup = await run(hass, console)
+    assert setup.status == "stopped" and setup.result["why"] == "Hue wants a key of this house's own, from its developer site."
+    assert setup.result["link"] == "https://www.home-assistant.io/integrations/hue/", "a site named by an adapter from elsewhere is said, not opened"
+    said = await connect.start(hass, "hue", "someone")
+    assert said["needs_key"] and said["why"].startswith("Hue wants a key") and said["link"].startswith("https://www.home-assistant.io/")
+    console.adapters.remove("hue")
+    console.adapters.vetted["hue"] = HUE | {"tier": "vetted"}
+    console.adapters.prove("hue")
+    setup = await run(hass, console)
+    assert setup.result["why"].startswith("Hue wants a key") and setup.result["link"] == "https://developers.hue.example"
+
+
+async def test_an_adapter_that_failed_its_proof_says_nothing_about_a_setup(hass, console, model, pretend):
+    pretend()
+    MockConfigEntry(domain="hue", state=ConfigEntryState.LOADED).add_to_hass(hass)  # hue is here, and isn't what the adapter was written for
+    assert console.adapters.add(HUE | {"proof": [{"has_service": "hue.activate_scene"}]}, "hue") is None
+    assert console.adapters.state["hue"] == adapters.FAILED
+    mocked, flow = fitted("plan")
+    with mocked:
+        setup = await run(hass, console)
+    assert setup.status == "yours" and [f["name"] for f in setup.ask["fields"]] == ["plan"]
