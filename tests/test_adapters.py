@@ -645,7 +645,10 @@ async def test_a_packet_is_never_larger_than_one_may_be(hass, console, monkeypat
 
 # --- a setup (installer.py) ---------------------------------------------------------------------------------------
 
-from .test_installer import Pretend, answer, pretend, run  # noqa: E402, F401 (`pretend` is a fixture)
+from . import test_installer  # noqa: E402
+from .test_installer import Pretend, answer, run  # noqa: E402
+
+pretend = test_installer.pretend  # the fixture: `hue`, with a setup made of the pages a test names
 
 KEY = "sk-live-0f9e8d7c6b5a"
 HUE = {
