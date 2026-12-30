@@ -61,6 +61,19 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   password, key, code or account. What a person types goes to Home Assistant's own setup and nowhere else.
   A setup can be taken out again from the same sheet. Admins only, over HTTP because some makers send the
   person back to the address they came from.
+- **How an app fits Console is data, not code** (owner, 2026-12-30: fitting an app in as it comes is "like trying to
+  jam a puzzle piece into a slot that only kind of fits"; `adapters.py`, `app.py`, Console 0.42.0). An **adapter** is
+  one small record per integration, never code (format 1; `tests/adapter.schema.json` is a copy of the contract): what
+  its setup asks and where each answer comes from, which of its entities are a device's main controls and which are
+  noise, what it can do beyond what any device of its kind does (the tool `app`), which settings deserve a screen, and
+  the proof that it still fits this house. Three tiers. **Vetted** ones ship in this repository
+  (`custom_components/console/adapters/`; Music Assistant is the only one). **Adapted** ones are written once at
+  Console's site for every house that has the integration and fetched when cloud access is on
+  (`.storage/console_adapters`: at most 64, each at most 32 KiB), proved on the box before they are used and again at
+  start, after an update, and when the integration is set up or reloaded. **Raw** is an integration with neither: it is
+  handled as any device of its kind. An adapter only changes what Console shows and offers. It never rewrites Home
+  Assistant's own records, and one that stops proving is switched off, which puts back what was there. A new
+  per-integration fix-up is an adapter first, and code only when data can't say it.
 - **A request always ends** (`_enough` in `conversation.py`): one that goes in circles, takes too long or costs too
   much gets a last model call with no tools, to say what's done and what isn't. A tool that never comes back ends it
   too. Nobody waits on a spinner, and one request can't use up the month.
