@@ -5,6 +5,7 @@
 // says and act through its services. Changing a device or writing a routine is Home Assistant's own
 // page, opened from here; nothing is edited in a second place.
 import { HearthCard, esc, icon, ids, nameOf, register, unreachable } from "./console-hearth.js";
+import { mainOf, shape, shown } from "./console-shape.js";
 
 const GRID = { columns: 12, rows: "auto", min_columns: 6 };
 const go = (path) => { history.pushState(null, "", path); window.dispatchEvent(new CustomEvent("location-changed", { bubbles: true, composed: true })); };
@@ -118,15 +119,15 @@ class ConsoleDevicesCard extends HearthCard {
     const hass = this._hass;
     if (!hass || !hass.devices || !hass.entities) return [];
     const mine = {};
+    const roles = shape(hass, () => { this._seen = null; this.draw(); });  // what each app's own record says of its entities
     for (const entry of Object.values(hass.entities)) {
-      if (!entry.device_id || entry.hidden || entry.entity_category) continue;
+      if (!entry.device_id || entry.hidden || entry.entity_category || !shown(entry.entity_id, roles)) continue;
       (mine[entry.device_id] = mine[entry.device_id] || []).push(entry.entity_id);
     }
-    const rank = (id) => { const at = FIRST.indexOf(id.split(".")[0]); return at < 0 ? FIRST.length : at; };
     const out = [];
     for (const device of Object.values(hass.devices)) {
       if (device.disabled_by || device.entry_type === "service" || !mine[device.id]) continue;
-      const main = mine[device.id].slice().sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))[0];
+      const main = mainOf(mine[device.id], roles, FIRST);
       out.push({ id: device.id, name: device.name_by_user || device.name || "Unnamed device", maker: [device.manufacturer, device.model].filter(Boolean).join(" "), area: device.area_id || null, main });
     }
     return out.sort((a, b) => a.name.localeCompare(b.name));

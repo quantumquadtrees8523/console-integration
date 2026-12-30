@@ -32,6 +32,7 @@ from typing import Any
 
 import aiohttp
 
+from homeassistant.components import websocket_api
 from homeassistant.config_entries import SIGNAL_CONFIG_ENTRY_CHANGED, ConfigEntry, ConfigEntryChange, ConfigEntryState
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, __version__ as HA_VERSION
 from homeassistant.core import CoreState, Event, HassJob, HomeAssistant, State, callback
@@ -531,6 +532,9 @@ class Adapters:
                 self._timer()
                 self._timer = None
 
+        if _WS not in self.hass.data:  # what the Devices card asks (www/console-shape.js)
+            self.hass.data[_WS] = True
+            websocket_api.async_register_command(self.hass, ws_shape)
         stops = [async_dispatcher_connect(self.hass, SIGNAL_CONFIG_ENTRY_CHANGED, entry_changed),
                  self.hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, registry_changed), stop_timer]  # fmt: skip
         if self.hass.state is CoreState.running:
@@ -569,6 +573,27 @@ class Adapters:
             return None
         of = traits(entry, self.hass.states.get(entity_id))
         return next((part for part in ("main", "more", "hide") if any(fits(match, of) for match in shape.get(part, ()))), None)
+
+    def roles(self) -> dict[str, str]:
+        """Every entity an adapter in use has a role for, by entity id."""
+        out = {}
+        for integration in self._using:
+            if (self.of(integration) or {}).get("shape"):
+                out |= {entry.entity_id: role for entry, _ in self._things(integration) if (role := self.role(entry.entity_id))}
+        return out
+
+    def about(self) -> dict[str, Any]:
+        """For whoever looks after the box: each adapter here and whether it is in use, and what they'd have to do
+        by hand about the history, because Console can't."""
+        rows = []
+        for record in (*self.vetted.values(), *self.fetched.values()):
+            name = record["integration"]
+            if self._using.get(name) is record:
+                state = "in use" if self.state.get(name) == OK else "waiting for its integration"
+            else:
+                state = "off: it doesn't fit what is here" if self._proves(record) == FAILED else "not needed: Console ships one"
+            rows.append({"integration": name, "tier": record["tier"], "rev": record["rev"], "state": state})
+        return {"adapters": rows} | ({"history": quiet} if (quiet := self.quiet()) else {})
 
     def entities_for(self, device_id: str, match: dict[str, str] | None = None, role: str | None = None) -> list[str]:
         """A device's entities that an adapter means: the ones a match describes, or the ones in a role."""
@@ -792,6 +817,14 @@ class Adapters:
 
 
 _NAME_OK = re.compile(r"[a-z][a-z0-9_]{0,63}")
+_WS = f"{DOMAIN}_adapters_ws"
+
+
+@websocket_api.websocket_command({"type": "console/adapters/shape"})
+@callback
+def ws_shape(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """main, more or hide for the entities that adapters in use speak of. Reading: anyone signed in."""
+    connection.send_result(msg["id"], {"roles": found.roles() if (found := get(hass)) is not None else {}})
 
 
 # --- for the rest of Console, which needn't know whether adapters are there ------------------------------------

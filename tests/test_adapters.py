@@ -807,3 +807,213 @@ async def test_an_adapter_that_failed_its_proof_says_nothing_about_a_setup(hass,
     with mocked:
         setup = await run(hass, console)
     assert setup.status == "yours" and [f["name"] for f in setup.ask["fields"]] == ["plan"]
+
+
+# --- the shape: what Console shows of a device ---------------------------------------------------------------------
+
+SHAPE_JS = Path(adapters.__file__).parent / "www" / "console-shape.js"
+
+
+def expose(hass, *entity_ids: str) -> None:
+    from homeassistant.components.homeassistant.exposed_entities import async_expose_entity
+
+    for entity_id in entity_ids:
+        async_expose_entity(hass, "conversation", entity_id, True)
+
+
+def listed(hass, console) -> dict:
+    """Everywhere Console lists a device's controls: for the agent, on the House cards, among the suggestions, on the Devices card."""
+    from custom_components.console import conversation, dashboard
+
+    return {"the agent": conversation.devices_block(hass), "the House cards": dashboard.build(hass), "suggestions": console.suggestions._things(),  # noqa: SLF001
+            "the Devices card": console.adapters.roles()}  # fmt: skip
+
+
+def records(hass) -> dict:
+    """Home Assistant's own records of the house: every entity, device and state."""
+    return {"entities": {e.id: e for e in er.async_get(hass).entities.values()}, "devices": {d.id: d for d in dr.async_get(hass).devices},
+            "states": {s.entity_id: (s.state, dict(s.attributes), s.last_updated) for s in hass.states.async_all()}}  # fmt: skip
+
+
+async def test_the_shape_is_what_console_shows_and_taking_it_away_puts_back_exactly_what_was_there(hass, console, hass_ws_client):
+    entry = await vacbot(hass)
+    device = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)[0]
+    light = er.async_get(hass).async_get_or_create("light", "other", "z1", suggested_object_id="zebra_lamp", device_id=device.id)
+    hass.states.async_set(light.entity_id, "on", {"friendly_name": "Zebra lamp"})
+    expose(hass, "vacuum.quokka_vacuum", "switch.quokka_child_lock", light.entity_id)
+    await hass.async_block_till_done()
+    before, kept = listed(hass, console), records(hass)
+    rows = before["the agent"].splitlines()
+    assert [row.split(" | ")[1] for row in rows if " | " in row and "Wombat" in row] == ["Quokka child_lock", "Quokka vacuum", "Zebra lamp"]
+    assert "switch.quokka_child_lock" in json.dumps(before["the House cards"]) and "switch.quokka_child_lock" in json.dumps(before["suggestions"])
+
+    # What the adapter calls noise isn't shown by Console anywhere.
+    assert console.adapters.add(ADAPTER, "vacbot") is None and console.adapters.state["vacbot"] == adapters.OK
+    await hass.async_block_till_done()
+    now = listed(hass, console)
+    for where in ("the agent", "the House cards", "suggestions"):
+        assert "switch.quokka_child_lock" not in json.dumps(now[where]), where
+        assert "light.zebra_lamp" in json.dumps(now[where]), "something of another integration is as it was"
+    assert "vacuum.quokka_vacuum" in now["the agent"]
+    assert now["the Devices card"] == {"vacuum.quokka_vacuum": "main", "sensor.quokka_battery": "more", "button.quokka_find_me": "more",
+                                       "sensor.quokka_rssi": "hide", "switch.quokka_child_lock": "hide"}  # fmt: skip
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": "console/adapters/shape"})
+    assert (await client.receive_json())["result"] == {"roles": now["the Devices card"]}
+
+    # Main controls first, "more" after: for the agent, after everything else it may switch.
+    shape = {"main": [{"domain": "vacuum"}], "more": [{"domain": "switch", "translation_key": "child_lock"}]}
+    assert console.adapters.add(adapter(rev=4, shape=shape), "vacbot") is None
+    rows = listed(hass, console)["the agent"].splitlines()
+    assert [row.split(" | ")[1] for row in rows if " | " in row and "Wombat" in row] == ["Quokka vacuum", "Zebra lamp", "Quokka child_lock"]
+    from custom_components.console import dashboard
+
+    assert dashboard._sorted(hass, ["switch.quokka_child_lock", light.entity_id, "light.kitchen"]) == ["light.kitchen", light.entity_id, "switch.quokka_child_lock"]  # noqa: SLF001
+
+    # Through all of it Home Assistant's own records were never touched, and without the adapter everything Console shows is as it was.
+    assert records(hass) == kept
+    console.adapters.remove("vacbot")
+    await hass.async_block_till_done()
+    assert "vacbot" not in console.adapters.state and listed(hass, console) == before and records(hass) == kept
+
+
+async def test_an_adapter_that_stops_proving_stops_shaping(hass, console):
+    await vacbot(hass)
+    expose(hass, "switch.quokka_child_lock")
+    before = listed(hass, console)
+    assert console.adapters.add(ADAPTER, "vacbot") is None and listed(hass, console) != before
+    hass.services.async_remove("vacbot", "locate")
+    console.adapters.prove_all()
+    assert listed(hass, console) == before
+
+
+@pytest.mark.skipif(__import__("shutil").which("node") is None, reason="needs Node")
+def test_the_devices_card_shows_main_controls_first_and_no_noise(tmp_path):
+    """www/console-shape.js, which the Devices card (console-screens.js) asks, run with Node."""
+    import subprocess
+
+    run_js = """
+const { mainOf, shown, shape } = await import(process.argv[1]);
+const first = ["light", "media_player", "switch", "sensor"];
+const roles = { "sensor.b": "main", "light.a": "more", "switch.c": "hide", "sensor.d": "more" };
+const asked = [];
+const hass = { entities: {}, callWS: (message) => { asked.push(message.type); return Promise.resolve({ roles }); } };
+let redrawn = 0;
+const at_first = shape(hass, () => { redrawn += 1; });
+await new Promise((done) => setTimeout(done, 10));
+const later = shape(hass, () => { redrawn += 1; });
+console.log(JSON.stringify({
+  plain: mainOf(["sensor.b", "light.a", "switch.c"], {}, first),
+  shaped: mainOf(["sensor.b", "light.a", "switch.c"], roles, first),
+  only_more: mainOf(["sensor.d", "light.a", "switch.c"], roles, first),
+  unshaped_before_more: mainOf(["sensor.x", "light.a"], roles, first),
+  nothing: mainOf(["switch.c"], roles, first) === undefined,
+  shown: [shown("switch.c", roles), shown("light.a", roles), shown("switch.c", {})],
+  at_first, later, asked, redrawn,
+}));
+"""
+    (tmp_path / "shape.js").write_text(SHAPE_JS.read_text())
+    (tmp_path / "package.json").write_text('{"type": "module"}')
+    done = subprocess.run(["node", "--input-type=module", "-e", run_js, str(tmp_path / "shape.js")], capture_output=True, text=True, timeout=30)
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout) == {
+        "plain": "light.a", "shaped": "sensor.b", "only_more": "light.a", "unshaped_before_more": "sensor.x", "nothing": True,
+        "shown": [False, True, True], "at_first": {}, "asked": ["console/adapters/shape"], "redrawn": 1,
+        "later": {"sensor.b": "main", "light.a": "more", "switch.c": "hide", "sensor.d": "more"},
+    }  # fmt: skip
+    assert 'from "./console-shape.js"' in (SHAPE_JS.parent / "console-screens.js").read_text()
+
+
+# --- the one vetted adapter: Music Assistant -------------------------------------------------------------------------
+
+
+async def music_house(hass) -> str:
+    """A house where Music Assistant runs, with what Home Assistant's own integration brings for one speaker
+    (homeassistant/components/music_assistant: its entities' kinds and translation keys, its actions)."""
+    mock_integration(hass, MockModule("music_assistant"))
+    entry = MockConfigEntry(domain="music_assistant", title="Music Assistant", state=ConfigEntryState.LOADED)
+    entry.add_to_hass(hass)
+    device = dr.async_get(hass).async_get_or_create(config_entry_id=entry.entry_id, identifiers={("music_assistant", "player-1")}, name="Den speaker")
+    entities = er.async_get(hass)
+    config = {"entity_category": EntityCategory.CONFIG}
+    for domain, key, more, state in (
+        ("media_player", "media_player", {"original_device_class": "speaker"}, "playing"), ("button", "favorite_now_playing", {}, "unknown"),
+        ("number", "bass", config, "2"), ("number", "treble", config, "0"), ("select", "equalizer_mode", config, "off"),
+        ("switch", "party_mode", config, "off"), ("text", "network_name", config, "den"),
+    ):
+        made = entities.async_get_or_create(domain, "music_assistant", f"player-1-{key}", config_entry=entry, device_id=device.id,
+                                            translation_key=key, suggested_object_id=f"den_speaker_{key}", **more)  # fmt: skip
+        hass.states.async_set(made.entity_id, state, {"friendly_name": f"Den speaker {key}"})
+    for service in ("search", "get_library", "play_media", "play_announcement", "transfer_queue", "get_queue"):
+        async_mock_service(hass, "music_assistant", service)
+    return device.id
+
+
+async def test_the_music_assistant_adapter_proves_on_a_house_that_has_it(hass, console):
+    assert console.adapters.state["music_assistant"] == adapters.WAITING
+    device_id = await music_house(hass)
+    expose(hass, "switch.den_speaker_party_mode")
+    assert console.adapters.prove("music_assistant") == adapters.OK
+    record = console.adapters.of("music_assistant")
+    assert record["tier"] == "vetted" and console.adapters.for_device(device_id) is record
+    assert console.adapters.roles() == {
+        "media_player.den_speaker_media_player": "main", "button.den_speaker_favorite_now_playing": "more", "number.den_speaker_bass": "hide",
+        "number.den_speaker_treble": "hide", "select.den_speaker_equalizer_mode": "hide", "switch.den_speaker_party_mode": "hide",
+        "text.den_speaker_network_name": "hide",
+    }  # fmt: skip
+    from custom_components.console import conversation
+
+    assert "party_mode" not in conversation.devices_block(hass), "a speaker's sound settings aren't things to switch; they're on its screen"
+    # Its settings screen, with the settings this speaker really has.
+    (screen,) = adapters.screens(hass, device_id)
+    assert (screen["id"], screen["title"]) == ("sound", "Sound settings")
+    assert [field["say"] for field in screen["fields"]] == ["Bass", "Treble", "Equalizer mode", "Party mode"]
+    assert adapters.entities_for(hass, device_id, screen["fields"][0]["match"]) == ["number.den_speaker_bass"]
+    # Every action it names is one Home Assistant's integration or the entity's own kind has; its setup speaks of the two fields the setup has.
+    assert [action["service"] for action in record["actions"]] == ["button.press"]
+    assert [(ask["field"], ask["how"], ask.get("secret", False)) for ask in record["setup"]["asks"]] == [("url", "find", False), ("token", "ask", True)]
+    # Without its player the proof waits; with an action of its gone, it's off.
+    hass.services.async_remove("music_assistant", "search")
+    assert console.adapters.prove("music_assistant") == adapters.FAILED and adapters.screens(hass, device_id) == []
+
+
+# --- upkeep: what needn't be kept in the history ---------------------------------------------------------------------
+
+
+async def test_what_neednt_be_in_the_history_is_listed_for_whoever_looks_after_the_box_and_nothing_is_changed(hass, console, monkeypatch):
+    """Home Assistant's recorder takes what to leave out from configuration.yaml at start and from nowhere else, so
+    Console can't quiet an entity while it runs. It says so, and lists them with the lines to add. (The recorder
+    here is a stand-in that keeps everything but one sensor: the real one can't start after this house has.)"""
+    from homeassistant.components.recorder import entity_options
+
+    from custom_components.console import about, wording
+
+    await vacbot(hass)
+    hass.config.components.add("recorder")
+    left_out = {"sensor.quokka_battery"}
+    monkeypatch.setattr(entity_options, "is_entity_recorded", lambda hass, entity_id: entity_id not in left_out)
+    is_entity_recorded = entity_options.is_entity_recorded
+    assert console.adapters.quiet() == [], "no adapter in use: nothing to say"
+    assert console.adapters.add(ADAPTER, "vacbot") is None
+    kept = records(hass)
+    (row,) = console.adapters.quiet()
+    assert row["integration"] == "vacbot" and row["entities"] == ["sensor.quokka_rssi"]
+    assert row["lines"] == "recorder:\n  exclude:\n    entities:\n      - sensor.quokka_rssi\n"
+    assert row["say"] == wording.ADAPTER_QUIET and "Console changed nothing" in row["say"]
+    assert is_entity_recorded(hass, "sensor.quokka_rssi") and records(hass) == kept, "and it did change nothing"
+    told = (await about.facts(hass))["how_apps_fit"]
+    assert told["history"] == [row]
+    assert {"integration": "vacbot", "tier": "adapted", "rev": 3, "state": "in use"} in told["adapters"]
+    assert {"integration": "music_assistant", "tier": "vetted", "rev": 1, "state": "waiting for its integration"} in told["adapters"]
+    left_out.add("sensor.quokka_rssi")  # somebody added the lines and restarted: nothing left to say
+    assert console.adapters.quiet() == []
+    left_out.discard("sensor.quokka_rssi")
+    hass.services.async_remove("vacbot", "locate")
+    console.adapters.prove_all()
+    told = (await about.facts(hass))["how_apps_fit"]
+    assert "history" not in told and {"integration": "vacbot", "tier": "adapted", "rev": 3, "state": "off: it doesn't fit what is here"} in told["adapters"]
+
+
+async def test_a_house_without_a_history_has_nothing_to_list(hass, console):
+    await vacbot(hass)
+    assert console.adapters.add(ADAPTER, "vacbot") is None and console.adapters.quiet() == []
