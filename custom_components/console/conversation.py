@@ -33,7 +33,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.json import json_dumps
 from homeassistant.util import slugify
 
-from . import adapters, browse, connect, features, kept, metrics, openrouter, preferences, router, timings, toolbox, tools, topics, wording
+from . import adapters, app, browse, connect, features, kept, metrics, openrouter, preferences, router, timings, toolbox, tools, topics, wording
 from .const import (
     AGENT_NAME,
     BROWSE_WHOLE_S,
@@ -335,7 +335,7 @@ def devices_block(hass: HomeAssistant) -> str:
     if music:
         players = ", ".join(f"{p['name']} ({p['state']})" for p in tools.music_players(hass))
         block += f"\nSpeakers, through the music tool only: {players}."
-    return block
+    return block + app.hint(hass)  # the devices whose app can do more than switch them
 
 
 def _bare(tool_name: str) -> str:
@@ -398,7 +398,8 @@ def ask_first(result: conversation.ToolResultContent) -> tuple[str, list[str]] |
     """What to ask the person, and what they can tap to answer: when connecting something takes an add-on they haven't
     said yes to, or when nobody knows yet whose it is."""
     data = result.result.data
-    if _bare(result.tool_name) != "connect" or not isinstance(data, dict) or data.get("status") not in ("ask_first", "ask_which"):
+    # "app" (app.py): an app's own ability on something that asks first. The yes is the person's there too.
+    if _bare(result.tool_name) not in ("connect", "app") or not isinstance(data, dict) or data.get("status") not in ("ask_first", "ask_which"):
         return None
     return data["ask"], data.get("choices") or [wording.EXTRA_YES, wording.EXTRA_NO]
 
@@ -1047,7 +1048,7 @@ class ConsoleAgent(conversation.ConversationEntity):
                 # What an add-on is and can do is said in Console's own words, and the turn ends there: the yes is the person's.
                 ask, turn.choices = asks
                 trail.outcome("asks")
-                turn.label = "setup"
+                turn.label = "control" if any(_bare(result.tool_name) == "app" for result in results) else "setup"
                 chat_log.async_add_assistant_content_without_tools(conversation.AssistantContent(agent_id=self.entity_id, content=ask))
                 return
             if browsing and calls == browsing[:1] and results and isinstance(results[0].result.data, dict) and "say" in results[0].result.data:

@@ -299,6 +299,8 @@ def declined(record: Any, integration: str | None = None, fetched: bool = False)
         return "it holds something shaped like an address or a serial"
     if any(TARGETS & set(action.get("data", {})) for action in record.get("actions", ())):
         return "an action names its own things"
+    if any(action.get("on") == "none" and action["service"].partition(".")[0] != record["integration"] for action in record.get("actions", ())):
+        return "an action on no entity isn't the integration's own"
     return None
 
 

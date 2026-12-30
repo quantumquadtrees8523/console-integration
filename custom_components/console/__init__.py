@@ -22,6 +22,7 @@ from homeassistant.helpers import llm as ha_llm  # this folder has an llm.py of 
 from . import dashboard, music_app, relay_api, setup_api, theme, tools, voice, websocket_api, wording
 from .const import DOMAIN, PANEL_URL, STATIC_URL
 from .adapters import Adapters
+from .app import Apps
 from .alerts import UsageAlerts
 from .box import Box
 from .browse import Browsers
@@ -95,6 +96,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     data.adapters = Adapters(hass, data)
     await data.adapters.async_load()
     entry.async_on_unload(data.adapters.start())
+    data.apps = Apps(hass, data.adapters)  # app.py: what the adapters' apps can do beyond the generic
     data.logins = Logins(hass)
     await data.logins.async_load()
     entry.async_on_unload(data.logins.listen())

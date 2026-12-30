@@ -17,7 +17,7 @@ import probatio as vol
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import llm
 
-from . import browse, connect, dashboard, kept, music, preferences, toolbox, wording
+from . import app, browse, connect, dashboard, kept, music, preferences, toolbox, wording
 from .const import DOMAIN, NAME, PATH_CHAT
 from .state import CHAT, PATH
 from .stop import Stop, Stopped
@@ -359,4 +359,7 @@ class ConsoleAPI(llm.API):
         user_id = llm_context.context.user_id if llm_context.context else None
         if llm_context.platform == DOMAIN and PATH.get() == PATH_CHAT and await self.hass.data[DOMAIN].browsers.why_not(user_id) is None:
             tools.append(BrowseTool())
+        # What an app can do beyond the generic (app.py): where an adapter in use names anything, or one can be asked for.
+        if self.hass.data[DOMAIN].apps.offered_now():
+            tools.append(app.AppTool())
         return llm.APIInstance(api=self, api_prompt=PROMPT, llm_context=llm_context, tools=tools)

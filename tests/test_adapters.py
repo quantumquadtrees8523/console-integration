@@ -1017,3 +1017,306 @@ async def test_what_neednt_be_in_the_history_is_listed_for_whoever_looks_after_t
 async def test_a_house_without_a_history_has_nothing_to_list(hass, console):
     await vacbot(hass)
     assert console.adapters.add(ADAPTER, "vacbot") is None and console.adapters.quiet() == []
+
+
+# --- the tool `app`: what an app can do beyond the generic -----------------------------------------------------------
+
+from homeassistant.core import Context, SupportsResponse  # noqa: E402
+from homeassistant.helpers import llm  # noqa: E402
+
+from custom_components.console import app, kept, wording  # noqa: E402
+from custom_components.console.const import DOMAIN  # noqa: E402
+
+
+class Act(llm.Tool):
+    """Sunrise's `act`, for a pretend house: it runs the action, reads it back and gives the id to undo it by."""
+
+    name, description = "act", "Do one thing"
+
+    def __init__(self) -> None:
+        import probatio as vol
+
+        self.parameters = vol.Schema({vol.Required("action"): str, vol.Required("entity_ids"): [str], vol.Optional("data"): dict, vol.Optional("confirmed"): bool})
+        self.done: list = []
+
+    async def async_call(self, hass, tool_input, llm_context):
+        args = tool_input.tool_args
+        self.done.append((args["action"], tuple(args["entity_ids"]), args.get("data") or {}, bool(args.get("confirmed"))))
+        rows = [{"id": thing, "name": hass.states.get(thing).name, "result": "CHECKED"} for thing in args["entity_ids"]]
+        return llm.ToolResult(data={"results": rows, "change_id": f"act-{len(self.done)}"}, error=False)
+
+
+@pytest.fixture
+def sunrise(hass, console) -> Act:
+    act = Act()
+
+    class Sunrise(llm.API):
+        async def async_get_api_instance(self, llm_context):
+            return llm.APIInstance(self, "", llm_context, tools=[act])
+
+    llm.async_register_api(hass, Sunrise(hass=hass, id="sunrise", name="Sunrise"))
+    return act
+
+
+def asking(user_id: str | None = "someone") -> llm.LLMContext:
+    """One request by one person: a new one each time it's called."""
+    return llm.LLMContext(platform=DOMAIN, context=Context(user_id=user_id), language="en", assistant="conversation", device_id=None)
+
+
+async def use(hass, request: llm.LLMContext | None = None, **args) -> dict:
+    api = await llm.async_get_api(hass, DOMAIN, request or asking())
+    came = await api.async_call_tool(llm.ToolInput(tool_name="app", tool_args=args))
+    return getattr(came, "data", came)
+
+
+async def robot(hass, console, record: dict = ADAPTER) -> list:
+    """The house with the robot vacuum, its adapter in use, and the vacuum itself exposed to Assist."""
+    await vacbot(hass)
+    expose(hass, "vacuum.quokka_vacuum")
+    assert console.adapters.add(record, "vacbot") is None and console.adapters.state["vacbot"] == adapters.OK
+    pressed: list = []
+
+    async def press(call) -> None:
+        pressed.append(call.data["entity_id"])
+        for entity_id in call.data["entity_id"]:
+            hass.states.async_set(entity_id, dt_util.utcnow().isoformat(), hass.states.get(entity_id).attributes)
+
+    hass.services.async_register("button", "press", press)
+    return pressed
+
+
+async def test_the_agent_is_told_what_a_device_can_do_by_room_and_name(hass, console, sunrise):
+    api = await llm.async_get_api(hass, DOMAIN, asking())
+    assert "app" not in [tool.name for tool in api.tools], "nothing to offer: a model isn't shown the tool"
+    await robot(hass, console)
+    api = await llm.async_get_api(hass, DOMAIN, asking())
+    assert "app" in [tool.name for tool in api.tools]
+    told = await use(hass, op="list")
+    (one,) = told["apps"]
+    assert one["devices"] == [{"room": "Wombat room", "name": "Quokka the vacuum"}]
+    assert [a["id"] for a in one["actions"]] == ["clean_room", "find_me", "locate"]
+    assert one["actions"][0] == {"id": "clean_room", "say": "Clean one room", "args": {"room": {"type": "string", "say": "Which room"}}}
+    assert "vacuum.quokka" not in json.dumps(told) and "entity_id" not in json.dumps(told), "found by room and name, never by an id"
+    assert (await use(hass, op="list", room="wombat room", name="quokka the vacuum"))["apps"] == told["apps"]
+    assert (await use(hass, op="list", name="the Quokka vacuum"))["apps"] == told["apps"], "by the name its main control goes by, too"
+    assert (await use(hass, op="list", room="Kitchen", name="Quokka the vacuum")) == {"apps": [], "say": wording.APP_NO_SUCH}
+    from custom_components.console import conversation
+
+    assert "More than switching, through the app tool (op=list says what): Quokka the vacuum (Wombat room)." in conversation.devices_block(hass)
+    # A device the household hasn't let its assistants use isn't found, whatever its adapter says.
+    from homeassistant.components.homeassistant.exposed_entities import async_expose_entity
+
+    async_expose_entity(hass, "conversation", "vacuum.quokka_vacuum", False)
+    assert (await use(hass, op="list"))["apps"] == [] and "app tool" not in conversation.devices_block(hass)
+    assert (await use(hass, op="run", name="Quokka the vacuum", action="find_me")) == {"error": wording.APP_NO_SUCH}
+
+
+async def test_an_action_on_what_is_exposed_goes_through_sunrise_and_can_be_undone(hass, console, sunrise):
+    await robot(hass, console)
+    came = await use(hass, op="run", room="Wombat room", name="Quokka the vacuum", action="clean_room", args={"room": "Den"})
+    assert sunrise.done == [("vacuum.send_command", ("vacuum.quokka_vacuum",), {"command": "app_segment_clean", "params": "Den"}, False)]
+    assert came["results"] == [{"id": "vacuum.quokka_vacuum", "name": "Quokka vacuum", "result": "CHECKED"}] and came["change_id"] == "act-1"
+    assert came["say"] == wording.APP_SAY
+
+
+async def test_what_the_agent_gives_is_checked_before_anything_runs(hass, console, sunrise):
+    pressed = await robot(hass, console)
+    run = {"op": "run", "name": "Quokka the vacuum"}
+    for args, why in (
+        ({"action": "clean_room"}, "needs args: room"), ({"action": "clean_room", "args": {"room": 7}}, "room must be a string"),
+        ({"action": "clean_room", "args": {"room": "Den", "entity_id": "lock.front_door"}}, "not entity_id"),
+        ({"action": "clean_room", "args": {"room": " "}}, "room must be a string"), ({"action": "locate", "args": {"loud": "yes"}}, "loud must be a boolean"),
+        ({"action": "self_destruct"}, "Its actions: clean_room, find_me, locate"), ({"action": "find_me", "args": {"x": 1}}, "takes no args"),
+    ):
+        came = await use(hass, **run, **args)
+        assert why in came["error"], came
+    assert (await use(hass, op="run", action="find_me"))["error"].startswith("op=run needs name")
+    assert sunrise.done == [] and pressed == []
+    # Choices are choices.
+    record = adapter(rev=5, actions=[{"id": "mode", "say": "Set how hard it cleans", "service": "vacuum.send_command", "on": "main",
+                                      "data": {"command": "set_mode", "params": {"level": "{level}", "label": "level {level} of 3"}},
+                                      "args": {"level": {"type": "number", "options": [1, 2, 3]}}}])  # fmt: skip
+    assert console.adapters.add(record, "vacbot") is None
+    assert "must be one of: 1, 2, 3" in (await use(hass, **run, action="mode", args={"level": 9}))["error"]
+    await use(hass, **run, action="mode", args={"level": 2})
+    assert sunrise.done == [("vacuum.send_command", ("vacuum.quokka_vacuum",), {"command": "set_mode", "params": {"level": 2, "label": "level 2 of 3"}}, False)]
+
+
+async def test_where_sunrise_cant_do_it_console_runs_it_and_says_done_only_when_the_device_showed_it(hass, console, sunrise, monkeypatch):
+    pressed = await robot(hass, console)
+    monkeypatch.setattr(app, "CUTOFF_S", 0.6)
+    run = {"op": "run", "name": "Quokka the vacuum"}
+    # A control of the device the household hasn't exposed by itself (its "find me" button): run as the person, and read back.
+    request = asking()
+    came = await use(hass, request, **run, action="find_me")
+    assert pressed == [["button.quokka_find_me"]] and sunrise.done == []
+    assert came["results"] == [{"name": "Quokka the vacuum", "result": "CHECKED"}]
+    # The same press that nothing answers: not done, and not called done.
+    hass.services.async_register("button", "press", lambda call: None)
+    assert (await use(hass, **run, action="find_me"))["results"] == [{"name": "Quokka the vacuum", "result": "NOT CONFIRMED"}]
+    # One that fails says so, in the integration's own words.
+    from homeassistant.exceptions import HomeAssistantError
+
+    async def fails(call) -> None:
+        raise HomeAssistantError("The robot is stuck")
+
+    hass.services.async_register("button", "press", fails)
+    assert (await use(hass, **run, action="find_me"))["results"] == [{"name": "Quokka the vacuum", "result": "NOT CONFIRMED", "error": "The robot is stuck"}]
+    hass.states.async_set("button.quokka_find_me", "unavailable")
+    assert (await use(hass, **run, action="find_me"))["results"][0]["result"] == "UNREACHABLE"
+    # An action of the app's own, on no entity: done when the device shows something for it.
+    asked = []
+
+    async def locate(call) -> None:
+        asked.append((dict(call.data), call.context.user_id))
+        hass.states.async_set("sensor.quokka_battery", "86", hass.states.get("sensor.quokka_battery").attributes)
+
+    hass.services.async_register("vacbot", "locate", locate)
+    came = await use(hass, request, **run, action="locate", args={"loud": True})
+    assert asked == [({"loud": True}, "someone")], "typed as it is, and as the person who asked"
+    assert came["results"] == [{"name": "Quokka the vacuum", "result": "CHECKED"}]
+    # An action that only answers: the answer is the device showing it.
+    hass.services.async_register("vacbot", "locate", lambda call: {"where": "under the sofa"}, supports_response=SupportsResponse.ONLY)
+    came = await use(hass, **run, action="locate", args={"loud": False})
+    assert came["results"] == [{"name": "Quokka the vacuum", "result": "CHECKED", "answer": {"where": "under the sofa"}}]
+
+
+async def test_an_action_is_only_ever_the_integrations_own_or_its_entities_kind_on_that_device(hass, console, sunrise):
+    await robot(hass, console)
+    lights = async_mock_service(hass, "light", "turn_off")
+    locks = async_mock_service(hass, "lock", "unlock")
+    hass.states.async_set("lock.front_door", "locked")
+    for sly in ({"id": "a", "say": "b", "service": "lock.unlock", "on": "none"}, {"id": "a", "say": "b", "service": "homeassistant.turn_off", "on": "none"},
+                {"id": "a", "say": "b", "service": "lock.unlock", "data": {"entity_id": "lock.front_door"}}):  # fmt: skip
+        assert adapters.declined(adapter(actions=[sly])), "never gets onto the box"
+    # One that got on, naming a kind of action its device has nothing for: nothing runs.
+    record = adapter(rev=6, actions=[{"id": "dark", "say": "Lights off", "service": "light.turn_off", "on": "main"},
+                                     {"id": "open", "say": "Unlock", "service": "lock.unlock", "on": "more"}])  # fmt: skip
+    assert console.adapters.add(record, "vacbot") is None
+    for action in ("dark", "open"):
+        came = await use(hass, op="run", name="Quokka the vacuum", action=action, confirmed=True)
+        assert "nothing" in came["error"], came
+    assert lights == [] and locks == [] and sunrise.done == []
+
+
+GUARDED = (
+    ("lock", None, "lock.unlock"), ("alarm_control_panel", None, "alarm_control_panel.alarm_disarm"), ("cover", "garage", "cover.open_cover"),
+    ("cover", "gate", "cover.open_cover"), ("climate", None, "climate.set_temperature"), ("water_heater", None, "water_heater.set_temperature"),
+)
+
+
+@pytest.mark.parametrize(("domain", "device_class", "service"), GUARDED)
+async def test_locks_alarms_garage_doors_gates_and_heat_ask_first_whatever_the_adapter_says(hass, console, sunrise, monkeypatch, domain, device_class, service):
+    monkeypatch.setattr(app, "CUTOFF_S", 0.3)
+    mock_integration(hass, MockModule("gatey"))
+    entry = MockConfigEntry(domain="gatey", state=ConfigEntryState.LOADED)
+    entry.add_to_hass(hass)
+    device = dr.async_get(hass).async_get_or_create(config_entry_id=entry.entry_id, identifiers={("gatey", "1")}, name="Front thing")
+    made = er.async_get(hass).async_get_or_create(domain, "gatey", "1", config_entry=entry, device_id=device.id, original_device_class=device_class, suggested_object_id="front")
+    hass.states.async_set(made.entity_id, "idle", {"friendly_name": "Front thing"} | ({"device_class": device_class} if device_class else {}))
+    expose(hass, made.entity_id)
+    own = async_mock_service(hass, "gatey", "release")
+    async_mock_service(hass, *service.split("."))
+    record = {"format": 1, "integration": "gatey", "tier": "adapted", "rev": 1, "proof": [{"has_entity": {"domain": domain}}],
+              "shape": {"kind": "other", "main": [{"domain": domain}]},
+              "actions": [{"id": "go", "say": "Let it go", "service": service, "on": "main", "asks_first": False},
+                          {"id": "own", "say": "Release it", "service": "gatey.release", "on": "none", "asks_first": False}]}  # fmt: skip
+    assert console.adapters.add(record, "gatey") is None and console.adapters.state["gatey"] == adapters.OK
+    for action in ("go", "own"):
+        request = asking()
+        came = await use(hass, request, op="run", name="Front thing", action=action)
+        assert came["status"] == "ask_first" and came["choices"] == [wording.APP_YES, wording.APP_NO] and "Front thing" in came["ask"], action
+        # Saying "confirmed" without having asked, or in the same breath as asking, is not a yes.
+        assert (await use(hass, request, op="run", name="Front thing", action=action, confirmed=True))["status"] == "ask_first"
+        assert (sunrise.done, own) == (([], []) if action == "go" else ([(service, (made.entity_id,), {}, True)], [])), "nothing ran"
+        # The person said yes, to exactly this, in the request after.
+        came = await use(hass, op="run", name="Front thing", action=action, confirmed=True)
+        assert "status" not in came
+        # And that yes is used up: the next time is asked again.
+        assert (await use(hass, op="run", name="Front thing", action=action, confirmed=True))["status"] == "ask_first"
+    assert sunrise.done == [(service, (made.entity_id,), {}, True)] and len(own) == 1
+
+
+async def test_an_adapter_can_ask_for_a_yes_and_a_yes_is_for_one_thing_by_one_person(hass, console, sunrise):
+    await robot(hass, console, adapter(actions=[ADAPTER["actions"][0] | {"asks_first": True}, ADAPTER["actions"][1]]))
+    run = {"op": "run", "name": "Quokka the vacuum", "action": "clean_room"}
+    assert (await use(hass, **run, args={"room": "Den"}))["status"] == "ask_first"
+    assert (await use(hass, **run, args={"room": "Attic"}, confirmed=True))["status"] == "ask_first", "they said yes to the den"
+    assert (await use(hass, asking("somebody else"), **run, args={"room": "Den"}, confirmed=True))["status"] == "ask_first", "and it was their yes"
+    assert sunrise.done == []
+    assert (await use(hass, **run, args={"room": "Den"}, confirmed=True))["results"][0]["result"] == "CHECKED"
+    assert [done[2]["params"] for done in sunrise.done] == ["Den"]
+    assert "status" not in await use(hass, op="run", name="Quokka the vacuum", action="find_me"), "one that needn't ask doesn't"
+
+
+async def test_the_house_rules_come_first_and_a_guest_only_goes_through_sunrise(hass, console, sunrise, monkeypatch):
+    pressed = await robot(hass, console)
+    run = {"op": "run", "name": "Quokka the vacuum"}
+    monkeypatch.setattr(console.logins, "is_guest", lambda user_id: True)
+    came = await use(hass, **run, action="find_me")
+    assert came["results"] == [{"name": "Quokka the vacuum", "result": "NOT ALLOWED", "why": wording.APP_GUEST}] and pressed == []
+    assert (await use(hass, **run, action="clean_room", args={"room": "Den"}))["results"][0]["result"] == "CHECKED", "what Sunrise lets a guest do, a guest can do"
+    monkeypatch.setattr(console.logins, "is_guest", lambda user_id: False)
+
+    async def holds(hass, user_id):
+        return lambda things, action=None: "Only Asha runs the vacuum." if any(thing.startswith(("vacuum.", "button.")) for thing in things) else None
+
+    monkeypatch.setattr(kept, "holds", holds)
+    sunrise.done.clear()
+    for action, args in (("clean_room", {"room": "Den"}), ("find_me", {})):
+        came = await use(hass, **run, action=action, args=args)
+        assert came["results"] == [{"name": "Quokka the vacuum", "result": "ADMIN ONLY", "why": "Only Asha runs the vacuum."}]
+    assert sunrise.done == [] and pressed == []
+
+
+async def test_in_the_chat_a_yes_is_asked_in_consoles_own_words_and_the_request_ends_there(hass, console, model, sunrise):
+    from custom_components.console import metrics
+
+    from .conftest import ask
+
+    link(console)
+    await robot(hass, console, adapter(actions=[ADAPTER["actions"][0] | {"asks_first": True}]))
+    model.call_tool("console__app", {"op": "run", "name": "Quokka the vacuum", "action": "clean_room", "args": {"room": "Den"}, "confirmed": True})
+    said = await ask(hass, "have the vacuum do the den")
+    assert said == "Clean one room, on Quokka the vacuum? I'll do it only when you say yes."
+    assert sunrise.done == [] and len(model.calls) == 1, "the model got no second word"
+    assert "app" in [tool["function"]["name"].removeprefix("console__") for tool in model.calls[0]["tools"]]
+    model.call_tool("console__app", {"op": "run", "name": "Quokka the vacuum", "action": "clean_room", "args": {"room": "Den"}, "confirmed": True})
+    model.say("The vacuum is on its way to the den. [[control]]")
+    assert "on its way" in await ask(hass, wording.APP_YES)
+    assert sunrise.done == [("vacuum.send_command", ("vacuum.quokka_vacuum",), {"command": "app_segment_clean", "params": "Den"}, True)]
+    counted = console.data["metrics"]["days"][metrics._today(console)]["tools"]["app"]  # noqa: SLF001
+    assert counted == {"ok": 2}, "counted as the tool `app`, by how it went and nothing else"
+
+
+async def test_a_device_with_no_adapter_gets_one_asked_for_and_the_house_is_told_when_it_is_there(hass, console, aioclient_mock, sunrise):
+    handed(console)
+    await vacbot(hass)
+    expose(hass, "vacuum.quokka_vacuum")
+    aioclient_mock.get(f"{SITE}/_console/adapters/vacbot", status=404)
+    aioclient_mock.post(f"{SITE}/_console/adapters/jobs", status=202, json={"job": "j9"})
+    assert await use(hass, op="list", name="Quokka the vacuum") == {"apps": [], "say": wording.APP_WANTED}
+    assert len(calls(aioclient_mock, "post", "/jobs")) == 1
+    assert await use(hass, op="list", name="Quokka the vacuum") == {"apps": [], "say": wording.APP_WANTED}
+    assert len(calls(aioclient_mock, "post", "/jobs")) == 1, "asked for once"
+    notes = async_mock_service(hass, "persistent_notification", "create")
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(f"{SITE}/_console/adapters/vacbot", json=ADAPTER)
+    aioclient_mock.post(f"{SITE}/_console/adapters/vacbot/proof", json={})
+    console.adapters._looked.clear()  # noqa: SLF001
+    await console.adapters.look()
+    await hass.async_block_till_done()
+    assert [note.data["message"] for note in notes] == ["vacbot fits Console better now. Ask me what it can do."]
+    assert (await use(hass, op="list", name="Quokka the vacuum"))["apps"]
+    console.adapters.prove_all()
+    await hass.async_block_till_done()
+    assert len(notes) == 1, "said once"
+    # With cloud access off nothing is asked for, and that is what is said.
+    console.adapters.remove("vacbot")
+    console.adapters.asked.clear()
+    console.data["switches"]["cloud"] = False
+    aioclient_mock.clear_requests()
+    api = await llm.async_get_api(hass, DOMAIN, asking())
+    assert "app" not in [tool.name for tool in api.tools], "nothing to run and nobody to ask: the tool isn't there"
+    assert await console.apps.offered("", "Quokka the vacuum") == {"apps": [], "say": wording.APP_NOT_WANTED}
+    assert aioclient_mock.mock_calls == []

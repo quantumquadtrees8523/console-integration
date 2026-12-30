@@ -1344,3 +1344,6 @@ def adapter_ready(name: str) -> str:
 def app_ask_first(what: str, name: str) -> str:
     """Before an app's own ability is used on something that asks first. `what` is the adapter's words for it."""
     return f"{what.rstrip('.?!')}, on {name}? I'll do it only when you say yes."
+
+
+STOPPED_CHANGED["app"] = "something one of your apps does"  # what the tool `app` changed, when it did before Stop
