@@ -246,7 +246,8 @@ class Vault:
 
     @staticmethod
     def _blank() -> dict[str, Any]:
-        return {"rev": 0, "sent": 0, "sealed": None, "wrapped": None, "phrase_at": None, "shown": 0, "shown_at": None}
+        # `owed`: the site may still hold a copy this box let go of, which has to go before a new one is sent.
+        return {"rev": 0, "sent": 0, "sealed": None, "wrapped": None, "phrase_at": None, "shown": 0, "shown_at": None, "owed": False}
 
     async def async_load(self) -> None:
         self._kept = self._blank() | (await self._store.async_load() or {})
@@ -426,6 +427,13 @@ class Vault:
     async def _save(self, undo: Any = None) -> None:
         """Seal what there is and write it, now: a change here is a person's own, and rare. Then on to the site."""
         if self._key is None:
+            # A box that takes another's place: what the household kept before comes first. Making a new key here would
+            # put this box's copy over theirs at the site, so look there once, while it can be asked.
+            await self.settle()
+            if self._found:
+                if undo:
+                    undo()
+                raise Refused(wording.VAULT_LOCKED)
             self._key = secrets.token_bytes(32)
             await self.hass.async_add_executor_job(_write_key, self._path, self._key)
             self._kept["wrapped"] = self._kept["phrase_at"] = None  # a phrase for an older key opens nothing
@@ -482,6 +490,13 @@ class Vault:
             return
         if self._kept["sent"] >= self._kept["rev"] or self.locked:
             return
+        if self._kept["owed"]:
+            # What this box let go of is still there, with a wrapped key that opens nothing now: a PUT without a wrapped
+            # key would leave that one in place (protocol/vault.md), so the old copy goes first.
+            status, _said = await self._site("DELETE")
+            if status != 200:
+                return
+            self._kept["owed"] = False
         for _ in range(2):
             body = {"v": 1, "rev": self._kept["rev"], "sealed": self._kept["sealed"]} | ({"wrapped": self._kept["wrapped"]} if self._kept["wrapped"] else {})
             status, said = await self._site("PUT", body)
@@ -537,11 +552,17 @@ class Vault:
             self._send()
             self._send = None
         status, _said = await self._site("DELETE")
-        if status not in (200, 204, 404):
-            _LOGGER.warning("Console: the sealed copy of the vault at Console's site wasn't erased; the site erases it with the household")
+        there = bool(self._kept["sent"] or self._kept["owed"] or self._found)  # the site has, or may have, a copy
         self._entries, self._key, self._found, self._offers = {}, None, None, {}
+        self._looked = True  # whatever the site has was just let go of: there's nothing there to bring back
         self._kept = self._blank()
         await self._store.async_remove()
+        if status != 200 and there:
+            # Out of reach: it goes before anything new is sent from here. After the data wipe the site drops it with
+            # everything else it holds for the household (protocol/vault.md). This is one word in a file, and no key.
+            _LOGGER.warning("Console: the sealed copy of the vault at Console's site wasn't erased yet")
+            self._kept["owed"] = True
+            await self._store.async_save(self._kept)
         await self.hass.async_add_executor_job(_remove_key, self._path)
         return gone
 

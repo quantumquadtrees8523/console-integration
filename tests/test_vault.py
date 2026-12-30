@@ -283,8 +283,49 @@ async def test_a_box_with_nothing_and_no_copy_at_the_site_just_starts(hass, cons
     assert [call[0] for call in aioclient_mock.mock_calls] == ["GET", "PUT"]
 
 
+async def test_a_box_that_takes_anothers_place_looks_before_it_makes_a_key_of_its_own(hass, console, aioclient_mock):
+    """Otherwise the first thing kept on the new box would go over the household's old copy at the site."""
+    handed(console, "vault")
+    aioclient_mock.get(AT_SITE, json={"rev": 7, "sealed": base64.b64encode(b"sealed by the box before").decode(), "wrapped": base64.b64encode(b"w" * 76).decode()})
+    with pytest.raises(Refused) as locked:
+        await console.vault.add(label="First on the new box", secret=made())
+    assert str(locked.value) == wording.VAULT_LOCKED and console.vault.locked and console.vault.rows() == []
+    with pytest.raises(Refused):
+        await console.vault.phrase()
+    assert [call[0] for call in aioclient_mock.mock_calls] == ["GET"], "asked once, and nothing was sent over it"
+    assert not Path(hass.config.path(vault.KEY_FILE)).exists()
+
+
+async def test_a_copy_that_could_not_be_erased_goes_before_a_new_one_is_sent(hass, console, aioclient_mock, hass_storage):
+    """A PUT with no wrapped key leaves the site's old one in place (protocol/vault.md), and it would open nothing."""
+    handed(console, "vault")
+    aioclient_mock.get(AT_SITE, status=404)
+    aioclient_mock.put(AT_SITE, json={"ok": True, "rev": 1})
+    await console.vault.add(label="Before", secret=made())
+    await console.vault.settle()
+    aioclient_mock.delete(AT_SITE, status=502, text="<html>")  # the site is out of reach while it's erased here
+    assert await console.vault.async_erase() == 1
+    assert hass_storage["console_vault"]["data"] == vault.Vault._blank() | {"owed": True}, "one word, and nothing else"
+
+    aioclient_mock.clear_requests()
+    aioclient_mock.delete(AT_SITE, status=502, text="<html>")
+    aioclient_mock.put(AT_SITE, json={"ok": True, "rev": 1})
+    await console.vault.add(label="After", secret=made())
+    await console.vault.settle()
+    assert [call[0] for call in aioclient_mock.mock_calls] == ["DELETE"] and not console.vault.listing()["at_site"], "not sent over the old one"
+    aioclient_mock.clear_requests()
+    aioclient_mock.delete(AT_SITE, json={"ok": True})
+    aioclient_mock.put(AT_SITE, json={"ok": True, "rev": 1})
+    await console.vault.settle()
+    assert [call[0] for call in aioclient_mock.mock_calls] == ["DELETE", "PUT"] and console.vault.listing()["at_site"] is True
+    # A box that never sent anything owes nothing, and leaves no file behind.
+    await console.vault.async_erase()
+    assert "console_vault" not in hass_storage
+
+
 async def test_erasing_console_data_erases_the_keys_here_and_at_the_site(hass, console, aioclient_mock, hass_storage):
     handed(console, "vault")
+    aioclient_mock.get(AT_SITE, status=404, json={"ok": False, "reason": "none"})
     aioclient_mock.put(AT_SITE, json={"ok": True})
     aioclient_mock.delete(AT_SITE, json={"ok": True})
     secret = made()
