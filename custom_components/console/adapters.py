@@ -56,7 +56,14 @@ ASKED = 256  # integrations it remembers having asked the site about
 SAVE_S = 300  # how long after a change the file is written
 SETTLE_S = 15  # how long an integration gets to bring its things in before it is proved
 LOOK_AGAIN_S = 6 * 3600  # how often the site is asked again for one that wasn't there
-PER_RUN = 20  # integrations asked about in one go
+PER_RUN = 10  # integrations asked about in one go (the site takes 20 asks to write one from a house in an hour)
+# The site never says when an adapter it was asked to write is there, so the box asks: this long after the ask, then
+# this long after that, and so on. Nine times for one ask, over about five days. After that it is asked only when
+# Console looks at that integration anyway (a start, a handover, its setup or reload), at most once in LOOK_AGAIN_S.
+AGAIN_S = (180, 900, 3600, 6 * 3600, *(24 * 3600,) * 5)
+HOLD_S = 3600  # after the site said "too many": how long nothing more is asked to be written
+# What a packet may hold, as the site reads it (protocol/adapters.md of home-services): more would be refused whole.
+FIELDS, ENTITIES, SERVICES, ERRORS = 60, 400, 300, 20
 PARTS = ("setup", "shape", "actions", "screens", "upkeep")
 UNDERSTOOD = frozenset(PARTS)  # the parts this Console can use: an adapter that requires another is declined
 OK, FAILED, WAITING = "ok", "failed", "waiting"  # waiting: its integration isn't set up here, or has brought nothing yet
@@ -258,10 +265,49 @@ def check(record: Any) -> list[str]:
     return _problems(record, FORMAT_1, "adapter")
 
 
-# What an adapter may never carry: something of a house. A web address, a network address, a serial, an e-mail.
+# What an adapter or a packet may never carry: something of a house. What the site refuses (its guide.PRIVATE: a
+# network address, a MAC address, a serial-like run of 12 or more letters and digits with a digit in it, a number of
+# 8 or more digits, a .local name, an e-mail), and here a web address and control characters as well.
 _OF_A_HOUSE = re.compile(
-    r"://|\b\d{1,3}(?:\.\d{1,3}){3}\b|\b(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}\b|[\w.+-]+@[\w-]+\.\w+|[\x00-\x08\x0b-\x1f\x7f]", re.IGNORECASE
+    r"\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b"
+    r"|\b(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}\b"
+    r"|\b(?:[0-9a-f]{1,4}:){3,}[0-9a-f:]*"
+    r"|\b(?=[0-9a-z]*\d)[0-9a-z]{12,}\b"
+    r"|\b\d{8,}\b"
+    r"|\b[\w-]+\.local\b"
+    r"|\S+@\S+"
+    r"|://|[\x00-\x08\x0b-\x1f\x7f]",
+    re.IGNORECASE,
 )
+# An entity id (`light.kitchen`) is something of a house wherever it stands, but for the three places that are shaped
+# like one by nature: an action's service, a proof's service, and the site a key comes from.
+_ENTITY_DOMAINS = (
+    "air_quality", "alarm_control_panel", "automation", "binary_sensor", "button", "calendar", "camera",
+    "climate", "cover", "date", "datetime", "device_tracker", "event", "fan", "group", "humidifier", "image",
+    "input_boolean", "input_button", "input_datetime", "input_number", "input_select", "input_text",
+    "lawn_mower", "light", "lock", "media_player", "notify", "number", "person", "remote", "scene", "script",
+    "select", "sensor", "siren", "sun", "switch", "text", "time", "todo", "update", "vacuum", "valve",
+    "water_heater", "weather", "zone",
+)  # fmt: skip
+_ENTITY_ID = re.compile(rf"\b(?:{'|'.join(_ENTITY_DOMAINS)})\.[a-z0-9_]+\b")
+_NOT_ENTITIES = re.compile(r"actions\.\d+\.service|proof\.\d+\.has_service|setup\.needs_key\.site")
+
+
+def of_a_house(value: Any, entity_ids: bool = True) -> bool:
+    """Whether a string or a number looks like it came out of one home."""
+    if isinstance(value, bool) or not isinstance(value, (str, int, float)):
+        return False
+    text = str(value)
+    return bool(_OF_A_HOUSE.search(text) or (entity_ids and _ENTITY_ID.search(text)))
+
+
+def _strangers(value: Any, at: str = "") -> bool:
+    """Whether anything in a record, a key included, is something of a house."""
+    if isinstance(value, dict):
+        return any(of_a_house(key) or _strangers(inner, f"{at}.{key}" if at else str(key)) for key, inner in value.items())
+    if isinstance(value, list):
+        return any(_strangers(inner, f"{at}.{n}") for n, inner in enumerate(value))
+    return of_a_house(value, entity_ids=not _NOT_ENTITIES.fullmatch(at))
 
 
 def _strings(value: Any):
@@ -295,8 +341,8 @@ def declined(record: Any, integration: str | None = None, fetched: bool = False)
         return "it is for another integration"
     if fetched and record["tier"] != "adapted":
         return "only Console itself carries vetted adapters"
-    if any(_OF_A_HOUSE.search(text) for text in _strings(record)):
-        return "it holds something shaped like an address or a serial"
+    if _strangers(record):
+        return "it holds something shaped like an address, a serial or an entity id"
     if any(TARGETS & set(action.get("data", {})) for action in record.get("actions", ())):
         return "an action names its own things"
     if any(action.get("on") == "none" and action["service"].partition(".")[0] != record["integration"] for action in record.get("actions", ())):
@@ -349,6 +395,9 @@ class Adapters:
         self._off: set[tuple[str, str, int]] = set()  # the ones already said to be off, so the log says it once
         self._due: set[str] = set()
         self._timer: Callable[[], None] | None = None
+        self._again: dict[str, float] = {}  # integration -> when the site is next asked whether its adapter is written
+        self._again_timer: Callable[[], None] | None = None
+        self._hold = 0.0  # until when nothing is asked to be written (the site said "too many")
         self._saved = ""
 
     # --- what is on the box ---------------------------------------------------------------------------------
@@ -386,7 +435,7 @@ class Adapters:
 
     async def async_erase(self) -> None:
         """Everything this file keeps, gone: the adapters that came from the site and what it was asked for."""
-        self.fetched, self.asked, self.told, self._fields, self._looked = {}, {}, {}, {}, {}
+        self.fetched, self.asked, self.told, self._fields, self._looked, self._again = {}, {}, {}, {}, {}, {}
         self._saved = json.dumps(self._kept(), sort_keys=True)
         await self._store.async_remove()
         self.prove_all()
@@ -530,9 +579,10 @@ class Adapters:
                     self.prove_soon(entry.platform)
 
         def stop_timer() -> None:
-            if self._timer is not None:
-                self._timer()
-                self._timer = None
+            for timer in (self._timer, self._again_timer):
+                if timer is not None:
+                    timer()
+            self._timer = self._again_timer = None
 
         if _WS not in self.hass.data:  # what the Devices card asks (www/console-shape.js)
             self.hass.data[_WS] = True
@@ -542,6 +592,7 @@ class Adapters:
         if self.hass.state is CoreState.running:
             self.prove_all()
             self.prove_soon(wait=1)
+            self._again_later()
         else:
             self.prove_all()  # what can be said already; the rest once everything has loaded
 
@@ -549,6 +600,7 @@ class Adapters:
             def started(_event: Event) -> None:
                 self.prove_all()
                 self.prove_soon()
+                self._again_later()
 
             stops.append(self.hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, started))
         return lambda: [stop() for stop in stops] and None
@@ -558,6 +610,7 @@ class Adapters:
         """The site just handed over what reaches it (state.py): a good moment to look for what's missing."""
         if self.hass.state is CoreState.running:  # not at once: the rest of what was handed over is still being read
             self.hass.async_create_task(self.look(), "console adapters: looking", eager_start=False)
+        self._again_later()
 
     # --- what the rest of Console asks ------------------------------------------------------------------------
 
@@ -714,8 +767,10 @@ class Adapters:
             self._save()
 
     async def _source(self, integration: str) -> tuple[str, str] | None:
-        """Where an integration comes from and its version, when it is one the site may be asked about: Home
-        Assistant's own, or one on the Marketplace's own list. Anything else may be a household's own work."""
+        """Where an integration's public source is and its version, when it is one the site may be asked about:
+        Home Assistant's own, or one on the Marketplace's own list. Anything else may be a household's own work.
+        The address is left empty when it isn't a plain https one of a named site, and the version when it isn't
+        letters, digits and .+_- (the site refuses a version of any other shape)."""
         if integration in NEVER or not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", integration):
             return None
         try:
@@ -723,13 +778,14 @@ class Adapters:
         except IntegrationNotFound:
             return None
         if found.is_built_in:
-            return "core", HA_VERSION
+            return "https://github.com/home-assistant/core", _version(HA_VERSION)
         from . import extras  # noqa: PLC0415 (it reads the Marketplace, which only some houses have)
 
         store = extras._store(self.hass)  # noqa: SLF001
         for repository in store.repositories.list_all if store is not None else ():
             if repository.data.domain == integration and store.repositories.is_default(repository.data.id):
-                return str(repository.data.full_name)[:100], str(found.version or "0")[:40]
+                source = f"https://github.com/{repository.data.full_name}"
+                return (source if _SOURCE_OK.fullmatch(source) and len(source) <= 300 else ""), _version(found.version)
         return None
 
     def _candidates(self) -> list[str]:
@@ -762,8 +818,12 @@ class Adapters:
             await self._get(integration, *source, why="proof_failed")
 
     async def _get(self, integration: str, source: str, version: str, why: str, tell: bool = False) -> None:
-        status, got = await self._site("GET", integration, query={"version": version, "format": str(FORMAT)})
-        record = got.get("adapter") if isinstance(got, dict) and isinstance(got.get("adapter"), dict) else got
+        """Ask the site for the adapter, and where it has none (or only the one that failed here), ask once for
+        this version of the integration that one be written. The site's answers (protocol/adapters.md):
+        202 it is asked for (or this house was added to one already written); 400 `schema`, 413 `too_big` and
+        409 `enough` it will never take this ask, so it isn't made again; 429 `too_many` nothing more is asked
+        to be written for an hour; anything else is tried another time."""
+        status, record = await self._site("GET", integration, query={"version": version, "format": str(FORMAT)})
         if status == 200 and record != self.fetched.get(integration):
             if (refused := self.add(record, integration)) is None:
                 if tell and self.state.get(integration) != OK:
@@ -775,17 +835,60 @@ class Adapters:
             return  # the site can't say right now: asked again another time
         before = self.asked.get(integration) or {}
         if before.get("version") == version and before.get("why") == why:
-            if tell and not before.get("tell"):
+            if tell and not before.get("tell") and before.get("again", 0) < len(AGAIN_S):
                 before["tell"] = True
                 self._save()
             return
-        body = {"integration": integration, "version": version, "home_assistant": HA_VERSION, "source": source, "why": why,
-                "packet": await self.packet(integration)}  # fmt: skip
-        status, _ = await self._site("POST", "jobs", body)
-        if 200 <= status < 500 and status != 429:  # it has it, or will never take this one: not asked again for this version
+        if time.monotonic() < self._hold:
+            return
+        body = {"integration": integration, "version": version, "home_assistant": _version(HA_VERSION)[:20] or "0"} | ({"source": source} if source else {})
+        status, _ = await self._site("POST", "jobs", body | {"why": why, "packet": await self.packet(integration)})
+        if status == 429:
+            self._hold = time.monotonic() + HOLD_S
+        elif status == 202:
             self.asked.pop(integration, None)
-            self.asked[integration] = {"version": version, "why": why} | ({"tell": True} if tell and status < 300 else {})
+            self.asked[integration] = {"version": version, "why": why, "again": 0} | ({"tell": True} if tell else {})
             self._save()
+            self._again.pop(integration, None)
+            self._again_later(integration)
+        elif status in (400, 409, 413):  # not asked again for this version, and not waited for
+            self.asked.pop(integration, None)
+            self.asked[integration] = {"version": version, "why": why, "again": len(AGAIN_S)}
+            self._save()
+
+    # --- asking again -----------------------------------------------------------------------------------------
+
+    @callback
+    def _again_later(self, integration: str | None = None) -> None:
+        """Set the clock for what was asked to be written and isn't here yet (AGAIN_S says when)."""
+        now = time.monotonic()
+        for name in [integration] if integration else list(self.asked):
+            tries = (self.asked.get(name) or {}).get("again", len(AGAIN_S))
+            if isinstance(tries, int) and 0 <= tries < len(AGAIN_S) and self.state.get(name) not in (OK, WAITING):
+                self._again.setdefault(name, now + AGAIN_S[tries])
+        if self._again_timer is None and self._again:
+            wait = max(1.0, min(self._again.values()) - now)
+            self._again_timer = async_call_later(self.hass, wait, HassJob(self._asking_again, "console adapters: asking again", cancel_on_shutdown=True))
+
+    @callback
+    def _asking_again(self, _now: Any = None) -> None:
+        self._again_timer = None
+        self.hass.async_create_task(self._ask_again(), "console adapters: asking again")
+
+    async def _ask_again(self) -> None:
+        now = time.monotonic()
+        for name in [name for name, at in self._again.items() if at <= now + 1][:PER_RUN]:
+            del self._again[name]
+            asked = self.asked.get(name)
+            if asked is None or self.state.get(name) in (OK, WAITING):
+                continue
+            if self._token() is None or (source := await self._source(name)) is None:
+                continue  # it can't be asked now: taken up again at the next handover
+            asked["again"] = asked.get("again", 0) + 1
+            self._save()
+            self._looked[name] = now
+            await self._get(name, *source, why=asked.get("why", "new"))
+        self._again_later()
 
     # --- the packet -------------------------------------------------------------------------------------------
 
@@ -802,20 +905,34 @@ class Adapters:
         seen: dict[str, dict[str, str | None]] = {}
         for _, of in self._things(integration):
             row = {key: of[key] for key in ("domain", "device_class", "translation_key", "entity_category", "unit")}
-            if not _problems({k: v for k, v in row.items() if v is not None}, _MATCH, "") and not any(_OF_A_HOUSE.search(str(v)) for v in row.values() if v):
-                seen.setdefault(json.dumps(row, sort_keys=True), row)
+            if not _problems({k: v for k, v in row.items() if v is not None}, _MATCH, "") and not any(of_a_house(v) for v in row.values()):
+                if all(v is None or len(v) <= most for v, most in zip(row.values(), (40, 40, 64, 20, 20), strict=True)):
+                    seen.setdefault(json.dumps(row, sort_keys=True), row)
         errors = sorted({
             text.strip()[:200] for key, text in words.items()
             if re.match(re.escape(start) + r"(config\.(error|abort)\.|exceptions\.)", key) and isinstance(text, str)
-            and text.strip() and not _OF_A_HOUSE.search(text)
+            and text.strip() and not of_a_house(text)
         })  # fmt: skip
-        services = sorted(f"{integration}.{name}" for name in self.hass.services.async_services_for_domain(integration) if _NAME_OK.fullmatch(name))
-        packet = {"setup_fields": list(fields.values())[:40], "entities": [seen[key] for key in sorted(seen)][:200],
-                  "services": services[:100], "errors": errors[:60]}  # fmt: skip
-        for part in ("errors", "entities", "services", "setup_fields"):  # whatever it takes to fit
-            while packet[part] and len(json.dumps(packet, ensure_ascii=False).encode()) > MAX_BYTES:
-                packet[part].pop()
+        services = sorted(f"{integration}.{name}" for name in self.hass.services.async_services_for_domain(integration)
+                          if _NAME_OK.fullmatch(name) and len(integration) + len(name) < 100 and not of_a_house(f"{integration}.{name}", entity_ids=False))  # fmt: skip
+        asks = [{"name": f["name"], "type": str(f["type"])[:40], "required": bool(f["required"])} for f in fields.values()
+                if not of_a_house(f["name"]) and not of_a_house(f["type"])]  # fmt: skip
+        packet = {"setup_fields": asks[:FIELDS], "entities": [seen[key] for key in sorted(seen)][:ENTITIES],
+                  "services": services[:SERVICES], "errors": errors[:ERRORS]}  # fmt: skip
+        def size(value: Any) -> int:
+            return len(json.dumps(value, separators=(",", ":"), ensure_ascii=False).encode())
+
+        while size(packet) > MAX_BYTES:  # whatever it takes to fit: one off the largest part at a time
+            packet[max(packet, key=lambda part: size(packet[part]))].pop()
         return packet
+
+
+_SOURCE_OK = re.compile(r"https://(?:[a-z0-9-]+\.)+[a-z]{2,}(?:/[A-Za-z0-9._~/-]*)?")
+
+
+def _version(version: Any) -> str:
+    """A version as the site takes one: at most 40 letters, digits and .+_-, or nothing."""
+    return text if re.fullmatch(r"[0-9A-Za-z.+_-]{0,40}", text := str(version or "")) else ""
 
 
 _NAME_OK = re.compile(r"[a-z][a-z0-9_]{0,63}")

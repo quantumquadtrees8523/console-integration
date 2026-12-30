@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 import json
 from pathlib import Path
 import random
+import re
 
 from jsonschema import Draft202012Validator
 import pytest
@@ -231,8 +232,17 @@ def test_what_a_box_declines_beyond_the_format(monkeypatch):
     big = adapter(actions=[{"id": f"a{i}", "say": "x" * 200, "service": "c.d", "data": {str(n): "y" * 150 for n in range(20)}} for i in range(12)])
     assert adapters.check(big) == [] and "larger" in adapters.declined(big)
     # Nothing shaped like something of a house, anywhere in it.
-    for text in ("http://192.168.7.23/api", "192.168.7.23", "a4:c1:38:0b:5e:9d", "asha@example.com", "two\x07lines"):
+    # What the site refuses (its privacy pattern) and a little more: the box checks again, whoever sent it.
+    for text in ("http://192.168.7.23/api", "192.168.7.23", "192.168.7.23:8123", "a4:c1:38:0b:5e:9d", "fe80:0:0:0:1c2d", "asha@example.com", "two\x07lines",
+                 "sn4471zx90ab12", "ab12cd34ef56", "Call 55512345", "quokka.local", "the light.kitchen lamp", "sensor.quokka_battery", 20261230):  # fmt: skip
         assert "address" in adapters.declined(adapter(setup={"asks": [{"field": "host", "how": "default", "default": text}]})), text
+    assert "address" in adapters.declined(adapter(actions=[{"id": "a", "say": "b", "service": "c.d", "data": {"light.kitchen": 1}}])), "a key, too"
+    assert "address" in adapters.declined(adapter(actions=[{"id": "a", "say": "b", "service": "c.d", "data": {"to": "media_player.den"}}]))
+    # A service and the site a key comes from are shaped like entity ids by nature, and may be; so are plain words and small numbers.
+    fine = adapter(setup={"asks": [{"field": "port", "how": "default", "default": 8123}, {"field": "mode", "how": "default", "default": "favorite_now_playing"}],
+                          "needs_key": {"say": "Make a key at the maker's site.", "site": "switch.example"}},
+                   actions=[{"id": "a", "say": "b", "service": "light.turn_on"}], proof=[{"has_service": "vacuum.send_command"}])  # fmt: skip
+    assert adapters.declined(fine) is None
     # An action never says which things it is for: Console does, from the device somebody named.
     for key in ("entity_id", "device_id", "area_id"):
         assert "names its own things" in adapters.declined(adapter(actions=[{"id": "a", "say": "b", "service": "c.d", "data": {key: "all"}}]))
@@ -458,7 +468,7 @@ async def test_where_the_site_has_none_one_is_asked_for_once_per_version(hass, c
     await console.adapters.look()
     (body, headers), = calls(aioclient_mock, "post", "/jobs")
     assert headers["Authorization"] == "Bearer ad1.x.y"
-    assert {k: v for k, v in body.items() if k != "packet"} == {"integration": "vacbot", "version": HA_VERSION, "home_assistant": HA_VERSION, "source": "core", "why": "new"}
+    assert {k: v for k, v in body.items() if k != "packet"} == {"integration": "vacbot", "version": HA_VERSION, "home_assistant": HA_VERSION, "source": "https://github.com/home-assistant/core", "why": "new"}
     assert set(body["packet"]) == {"setup_fields", "entities", "services", "errors"}
     # Asked again and again (a restart, the next handover, hours later): the site is asked whether it has one by now, never to write it twice.
     for _ in range(3):
@@ -477,7 +487,7 @@ async def test_where_the_site_has_none_one_is_asked_for_once_per_version(hass, c
 async def test_one_that_stops_fitting_is_reported_and_a_new_one_asked_for(hass, console, aioclient_mock):
     handed(console)
     await vacbot(hass)
-    aioclient_mock.get(f"{SITE}/_console/adapters/vacbot", json={"adapter": ADAPTER})  # in an envelope or bare: both are read
+    aioclient_mock.get(f"{SITE}/_console/adapters/vacbot", json=ADAPTER)
     aioclient_mock.post(f"{SITE}/_console/adapters/vacbot/proof", json={})
     aioclient_mock.post(f"{SITE}/_console/adapters/jobs", status=202, json={"job": "j2"})
     await console.adapters.look()
@@ -566,7 +576,7 @@ async def test_only_integrations_anyone_can_have_are_asked_about(hass, console, 
         patch.setattr(extras, "_store", lambda hass: store)
         await console.adapters.look()
     (body, _), = calls(aioclient_mock, "post", "/jobs")
-    assert (body["integration"], body["source"], body["version"]) == ("wyzeapi", "maker/ha-wyzeapi", "0.9.2")
+    assert (body["integration"], body["source"], body["version"]) == ("wyzeapi", "https://github.com/maker/ha-wyzeapi", "0.9.2")
     assert "our_shed" not in str(aioclient_mock.mock_calls) and "private" not in str(aioclient_mock.mock_calls)
     # Console, Sunrise and the Marketplace itself are never asked about; nor something with nothing of its own in the house.
     assert not {"console", "sunrise", "hacs"} & set(console.adapters._candidates())  # noqa: SLF001
@@ -608,13 +618,18 @@ async def test_nothing_of_the_house_is_in_the_packet(hass, console, monkeypatch)
             "component.vacbot.config.error.long": "x" * 500,
             "component.vacbot.exceptions.no_map.message": "The robot has no map of {room} yet.",
             "component.vacbot.config.step.user.description": "Sign in as asha@example.com",
+            "component.vacbot.config.error.serial": "Robot ab12cd34ef56gh didn't answer",
+            "component.vacbot.config.error.phone": "Call 5551234567 for help",
+            "component.vacbot.config.error.named": "Could not find quokka.local",
+            "component.vacbot.config.error.thing": "sensor.quokka_battery is not a vacuum",
             "component.other.config.error.nope": "Not this integration's",
         } if category in ("config", "exceptions") else {}  # fmt: skip
 
     monkeypatch.setattr(adapters, "async_get_translations", words)
+    async_mock_service(hass, "vacbot", "pair1234567890ab")  # the site drops a service shaped like a serial: it isn't sent
     packet = await console.adapters.packet("vacbot")
     sent = json.dumps(packet)
-    assert not [word for word in OF_THE_HOUSE if word in sent], "nothing of this house"
+    assert not [word for word in (*OF_THE_HOUSE, "ab12cd34ef56gh", "5551234567", ".local", "1234567890ab") if word in sent], "nothing of this house"
     assert not any(entry.entity_id in sent or entry.unique_id in sent or entry.id in sent for entry in entities.entities.values())
     assert packet["setup_fields"] == [
         {"name": "host", "type": "text", "required": True}, {"name": "username", "type": "text", "required": True},
@@ -639,8 +654,155 @@ async def test_a_packet_is_never_larger_than_one_may_be(hass, console, monkeypat
 
     monkeypatch.setattr(adapters, "async_get_translations", words)
     packet = await console.adapters.packet("vacbot")
-    assert len(json.dumps(packet).encode()) <= adapters.MAX_BYTES
+    assert len(json.dumps(packet, separators=(",", ":")).encode()) <= adapters.MAX_BYTES
     assert packet["setup_fields"] == [] and packet["services"] and packet["entities"] and all(len(text) <= 200 for text in packet["errors"])
+    # No more of anything than the site takes: one item too many and it refuses the whole ask.
+    assert len(packet["errors"]) == 20 and len(packet["entities"]) <= 400 and len(packet["services"]) <= 300
+
+
+async def test_a_packet_is_what_the_site_takes(hass, console, monkeypatch):
+    """The site reads a packet strictly (protocol/adapters.md of home-services): the lengths and kinds it names."""
+    await vacbot(hass)
+    entities = er.async_get(hass)
+    entities.async_get_or_create("sensor", "vacbot", "long", unit_of_measurement="a unit far longer than twenty")
+    console.adapters.saw("vacbot", [{"name": "host", "required": 1}, {"name": "mode"}], lambda row: "select " * 12)
+    packet = await console.adapters.packet("vacbot")
+    for field in packet["setup_fields"]:
+        assert 1 <= len(field["name"]) <= 64 and len(field["type"]) <= 40 and field["required"] in (True, False) and set(field) == {"name", "type", "required"}
+    assert [field["required"] for field in packet["setup_fields"]] == [True, False]
+    for row in packet["entities"]:
+        most = {"domain": 40, "device_class": 40, "translation_key": 64, "entity_category": 20, "unit": 20}
+        assert all(row[key] is None or (isinstance(row[key], str) and len(row[key]) <= most[key]) for key in most) and row["domain"]
+    assert "a unit far longer than twenty" not in json.dumps(packet)
+    assert all(re.fullmatch(r"[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*", name) and len(name) <= 100 for name in packet["services"])
+
+
+async def test_the_site_is_asked_again_sparingly_and_not_for_ever(hass, console, aioclient_mock, monkeypatch):
+    """The site never says when an adapter is written. The box asks: 3 minutes after, 15 minutes after that, an hour,
+    six hours, then once a day five times. Nine asks for one job, and then only when it looks at the integration anyway."""
+    from types import SimpleNamespace
+
+    clock = [1000.0]
+    monkeypatch.setattr(adapters, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    assert adapters.AGAIN_S == (180, 900, 3600, 21600, 86400, 86400, 86400, 86400, 86400)
+
+    async def later(seconds: float) -> None:
+        clock[0] += seconds
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=clock[0]))
+        await hass.async_block_till_done()
+
+    handed(console)
+    await vacbot(hass)
+    aioclient_mock.get(f"{SITE}/_console/adapters/vacbot", status=404, json={"ok": False, "reason": "none"})
+    aioclient_mock.post(f"{SITE}/_console/adapters/jobs", status=202, json={"job": "job_1"})
+    await console.adapters.look()
+    asked = lambda: len(calls(aioclient_mock, "get", "/vacbot"))  # noqa: E731
+    assert asked() == 1
+    await later(170)
+    assert asked() == 1, "not before its time"
+    for n, wait in enumerate(adapters.AGAIN_S):
+        await later(wait + 2 if n else 12)
+        assert asked() == 2 + n, (n, wait)
+    await later(30 * 86400)
+    assert asked() == 10 and len(calls(aioclient_mock, "post", "/jobs")) == 1, "nine times, and no more: and never asked to write it twice"
+    assert console.adapters.asked["vacbot"]["again"] == 9 and console.adapters._again_timer is None  # noqa: SLF001
+    # It is there when Console next looks at the integration anyway (here: a handover, later than six hours after).
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(f"{SITE}/_console/adapters/vacbot", json=ADAPTER)
+    aioclient_mock.post(f"{SITE}/_console/adapters/vacbot/proof", json={"ok": True})
+    console.adapters.handed_over()
+    await hass.async_block_till_done()
+    assert console.adapters.state["vacbot"] == adapters.OK
+
+
+async def test_asking_again_stops_when_the_adapter_is_there_and_goes_on_after_a_restart(hass, console, aioclient_mock, monkeypatch, hass_storage):
+    from types import SimpleNamespace
+
+    clock = [1000.0]
+    monkeypatch.setattr(adapters, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+
+    async def later(seconds: float) -> None:
+        clock[0] += seconds
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=clock[0]))
+        await hass.async_block_till_done()
+
+    handed(console)
+    await vacbot(hass)
+    aioclient_mock.get(f"{SITE}/_console/adapters/vacbot", status=404, json={"ok": False, "reason": "none"})
+    aioclient_mock.post(f"{SITE}/_console/adapters/jobs", status=202, json={"job": "job_1"})
+    await console.adapters.look()
+    await later(190)
+    await later(910)
+    assert console.adapters.asked["vacbot"] == {"version": HA_VERSION, "why": "new", "again": 2}
+    # A restart: what it was waiting for is still waited for, from where it had got to (the third wait is an hour).
+    await flush_store(console.adapters._store)  # noqa: SLF001
+    again = adapters.Adapters(hass, console)
+    await again.async_load()
+    stop = again.start()
+    assert again.asked["vacbot"]["again"] == 2 and round(again._again["vacbot"] - clock[0]) == 3600  # noqa: SLF001
+    stop()
+    # It arrives: the box hears on its next ask, and asks no more.
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(f"{SITE}/_console/adapters/vacbot", json=ADAPTER)
+    aioclient_mock.post(f"{SITE}/_console/adapters/vacbot/proof", json={"ok": True})
+    await later(3610)
+    assert console.adapters.state["vacbot"] == adapters.OK and len(calls(aioclient_mock, "get", "/vacbot")) == 1
+    await later(40 * 86400)
+    assert len(calls(aioclient_mock, "get", "/vacbot")) == 1 and console.adapters._again == {}  # noqa: SLF001
+
+
+@pytest.mark.parametrize(("status", "reason"), [(409, "enough"), (400, "schema"), (413, "too_big")])
+async def test_an_ask_the_site_will_never_take_is_not_made_again(hass, console, aioclient_mock, status, reason):
+    handed(console)
+    await vacbot(hass)
+    aioclient_mock.get(f"{SITE}/_console/adapters/vacbot", status=404, json={"ok": False, "reason": "none"})
+    aioclient_mock.post(f"{SITE}/_console/adapters/jobs", status=status, json={"ok": False, "reason": reason})
+    for _ in range(3):
+        console.adapters._looked.clear()  # noqa: SLF001
+        await console.adapters.look("vacbot", tell=True)
+    assert len(calls(aioclient_mock, "post", "/jobs")) == 1
+    assert console.adapters.asked["vacbot"] == {"version": HA_VERSION, "why": "new", "again": len(adapters.AGAIN_S)}, "and nobody is told one is coming"
+    assert console.adapters._again == {} and console.adapters._again_timer is None  # noqa: SLF001
+
+
+async def test_too_many_asks_and_the_box_holds_off_for_an_hour(hass, console, aioclient_mock, monkeypatch):
+    from types import SimpleNamespace
+
+    clock = [1000.0]
+    monkeypatch.setattr(adapters, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    handed(console)
+    await vacbot(hass)
+    aioclient_mock.get(f"{SITE}/_console/adapters/vacbot", status=404, json={"ok": False, "reason": "none"})
+    aioclient_mock.post(f"{SITE}/_console/adapters/jobs", status=429, json={"ok": False, "reason": "too_many"})
+    await console.adapters.look()
+    assert len(calls(aioclient_mock, "post", "/jobs")) == 1 and "vacbot" not in console.adapters.asked
+    clock[0] += 1800
+    await console.adapters.look("vacbot", tell=True)
+    assert len(calls(aioclient_mock, "post", "/jobs")) == 1, "nothing is asked to be written while it holds off"
+    assert len(calls(aioclient_mock, "get", "/vacbot")) == 2, "though it still asks whether one is there"
+    clock[0] += 1801
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(f"{SITE}/_console/adapters/vacbot", status=404, json={"ok": False, "reason": "none"})
+    aioclient_mock.post(f"{SITE}/_console/adapters/jobs", status=202, json={"job": "job_2"})
+    await console.adapters.look("vacbot", tell=True)
+    assert len(calls(aioclient_mock, "post", "/jobs")) == 1 and console.adapters.asked["vacbot"]["tell"] is True
+
+
+async def test_a_house_with_many_integrations_asks_about_ten_at_a_time(hass, console, aioclient_mock):
+    """The site takes 20 asks to write one from a house in an hour. A look asks about 10 integrations at most."""
+    handed(console)
+    names = [f"maker{n}" for n in range(14)]
+    for name in names:
+        mock_integration(hass, MockModule(name))
+        entry = MockConfigEntry(domain=name, state=ConfigEntryState.LOADED)
+        entry.add_to_hass(hass)
+        er.async_get(hass).async_get_or_create("sensor", name, "one", config_entry=entry)
+        aioclient_mock.get(f"{SITE}/_console/adapters/{name}", status=404, json={"ok": False, "reason": "none"})
+    aioclient_mock.post(f"{SITE}/_console/adapters/jobs", status=202, json={"job": "job_3"})
+    await console.adapters.look()
+    assert adapters.PER_RUN == 10 and len(calls(aioclient_mock, "post", "/jobs")) == 10
+    await console.adapters.look()
+    assert len(calls(aioclient_mock, "post", "/jobs")) == 14, "the rest at the next look"
 
 
 # --- a setup (installer.py) ---------------------------------------------------------------------------------------
