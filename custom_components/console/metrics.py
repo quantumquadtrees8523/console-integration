@@ -83,6 +83,7 @@ _SUNRISE_TOOLS = (
 )  # fmt: skip
 _CONSOLE_TOOLS = ("music", "dashboard", "about", "chat_history", "console_handoff", "console_escalate",
                   "settings", "connect", "timings", "more_tools", "browse")  # fmt: skip
+_CONSOLE_TOOLS += ("screen",)  # a settings screen in the chat (screens.py; owner, 2026-12-30)
 # Console's own tools that go by another name in the contract: the relay refuses a report with a name it doesn't know.
 COUNTED_AS = {"console_cannot": "console_handoff"}
 _SKILLS = (

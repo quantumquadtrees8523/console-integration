@@ -25,7 +25,12 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   card with `front: true`, alone on a panel view) and House (Console's own cards, for looking and quick
   taps), with Devices, Routines and Notifications a tap behind House. A new feature starts as something you
   can say; it gets a screen only when looking beats asking. The chat card shows one thing at a time there:
-  the greeting, one chat, or the list of earlier chats.
+  the greeting, one chat, or the list of earlier chats. When something needs a screen, it appears in the chat,
+  under the reply that brought it (owner, 2026-12-30; "A screen in the chat" below). The House cards never send
+  anyone to Home Assistant's settings (owner, 2026-12-30): a device opens Console's own screen for it, Add opens
+  the Add tab, and a routine is written or changed by asking Console (the chat opens with the first words in the
+  box). The Devices card shows the main control someone chose on a device's screen, and the House screens leave
+  out what was hidden there.
 - Three ways in, one microphone (`www/console-call.js`): type, speak into the box (`Dictation`: the words are
   written at each pause, to read over and send) or talk and hear the answer (`Call`). It's open only from a tap
   until it stops, and what's heard is never kept as sound.
@@ -61,6 +66,36 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   password, key, code or account. What a person types goes to Home Assistant's own setup and nowhere else.
   A setup can be taken out again from the same sheet. Admins only, over HTTP because some makers send the
   person back to the address they came from.
+  Owner, 2026-12-30: the questions are drawn by one sheet (`www/console-sheet.js`), for the Add tab and for the
+  chat. `connect` in Console's own chat puts the question under its reply as a screen (`_came_of`), with no link
+  and nothing sent to a phone; anywhere else it still gives the link. The same machinery changes what's already
+  here (`Installer.change`: an integration's options, signing in again, a new address); there every page is the
+  person's, with what's there now filled in, and no model has a say. It draws times, dates, durations, colours,
+  lists, sections and the house's own rooms, devices and things by name. A page with a required part that truly
+  can't be drawn (`setup_cant_draw`) stops in plain words with one button to Home Assistant's own window: that
+  button, and Advanced in Console settings, are the only ways from Console's screens to Home Assistant's.
+- **A screen in the chat** (owner, 2026-12-30; `screens.py`, `www/console-sheet.js`): the tool `screen` lets the
+  agent put one in front of the person: a `device` (found by room and name: its name, room, parts, main control,
+  More settings, Remove with a yes), an integration's `options`, a `secret` (one box for a key or password), or an
+  `app`'s settings (an adapter's `{match, say}` list over select, switch, number and text entities). Console
+  builds every screen on the box when the card opens it; what travels beside the reply (`Turn.screen`, as
+  `choices` do) only names it, and the tool's result tells the model that it's shown and nothing else. A model
+  never writes a field and never reads one: what's typed goes to Home Assistant's setup, to the registry through
+  Sunrise's `registry_edit` (so it's in its list of changes and can be undone), or to the house's keys. Only in
+  Console's own chat, only for administrators, one open at a time, and when it closes the card says in a line
+  what was done. Three small joins are the integrator's: `screens.connect_vault`, `screens.connect_apps`, and
+  `screens._by_hand`, which does enable, disable, hide and show until Sunrise's `registry_edit` has those ops.
+- **Console's own look** (owner, 2026-12-30: "they should be ours"; `www/console-shell.js`, loaded on every page):
+  Home Assistant's sidebar is hidden through its own always-hide setting, the sidebar lists Console's pages
+  only through each person's own sidebar setting, and the tab says Console. Nothing reaches into Home
+  Assistant's pages. Console settings, General, ends with Console's name and under it, smaller,
+  `wording.CREDIT`; for administrators, Advanced there is the one link to Home Assistant's own settings
+  (`tests/test_look.py` holds both). Household text says Console or "your house" wherever it meant the thing they
+  use; Home Assistant is named where that's the truth (the credit, its phone app, its own sign-in and restore).
+- **One person sets the house up at a time** (owner, 2026-12-30; `knows.onboarding`, `knows.hold_onboarding`):
+  `.storage/console` keeps who (`onboarding: {by, name, stage, at}`). The welcome is offered to administrators
+  only; another one sees "<name> is setting this house up" with Take over, which carries on from the stage
+  Sunrise's note has. A hold never ends by itself. Who holds it is never in what the relay is told.
 - **A request always ends** (`_enough` in `conversation.py`): one that goes in circles, takes too long or costs too
   much gets a last model call with no tools, to say what's done and what isn't. A tool that never comes back ends it
   too. Nobody waits on a spinner, and one request can't use up the month.

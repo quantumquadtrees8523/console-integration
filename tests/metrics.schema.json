@@ -235,6 +235,9 @@
             "browse": {
               "$ref": "#/$defs/cell"
             },
+            "screen": {
+              "$ref": "#/$defs/cell"
+            },
             "assist_intent": {
               "$ref": "#/$defs/cell"
             },
@@ -728,7 +731,8 @@
               "connect",
               "timings",
               "more_tools",
-              "browse"
+              "browse",
+              "screen"
             ]
           }
         },
@@ -1022,6 +1026,7 @@
                 "routines",
                 "rules",
                 "run",
+                "screen",
                 "screens",
                 "scripts",
                 "self",

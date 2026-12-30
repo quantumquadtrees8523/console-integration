@@ -197,7 +197,7 @@ def updated(by: str, updated: list[dict], failed: list[dict], restarting: bool, 
     said = f"{by} updated {', '.join(parts)}." if parts else f"{by} tried to update."
     if failed:
         said += " Not updated: " + ", ".join(f"{f['name']} ({f['why']})" for f in failed) + "."
-    return said + missed + (" Home Assistant restarted to load them." if restarting else "")
+    return said + missed + (" The house restarted to load them." if restarting else "")
 
 
 UPDATES_OFF = "Updates from Console's site are turned off for this house."
@@ -236,7 +236,7 @@ AGENT_OFF_REPLY = (
     "I couldn't do that one: Console's cloud agent is switched off under AI features, so I can only do plain "
     "commands like \u201cturn off the kitchen lights\u201d."
 )
-AI_OFF_TOOLS = "AI is turned off for this house, in Console settings in Home Assistant. No AI agent can use its tools until someone there turns it back on."
+AI_OFF_TOOLS = "AI is turned off for this house, in Console settings. No AI agent can use its tools until someone there turns it back on."
 
 
 _SECRET = re.compile(r"(eyJ[\w-]{8,}\.[\w-]+\.[\w-]+|sk-[\w-]{16,}|\b[A-Za-z0-9_-]{40,}\b)")
@@ -316,7 +316,7 @@ def kept(words: str) -> str:
     return f"That's one an administrator keeps for themselves here: “{words}”"
 
 
-TIMINGS_ADMIN = "Only a Home Assistant administrator can read how long things take."
+TIMINGS_ADMIN = "Only someone who manages this house can read how long things take."
 SETTINGS_ADMIN = "Only an administrator of this house can change that. Ask whoever set the house up."
 SETTINGS_LEVELS = "Thinking can be usual, more or most."
 SETTINGS_MODELS = "Console runs on DeepSeek or GLM. Say which one."
@@ -363,9 +363,9 @@ CONNECT_GIVES = {
     "roborock": "Your Roborock vacuums: start, dock, and clean one room.",
     "roomba": "Your Roomba or Braava: start, pause and send it home.",
     "smartthings": "Everything in your SmartThings account, from fridges to sensors.",
-    "matter": "Matter devices of any brand. It needs a Matter server running beside Home Assistant first.",
+    "matter": "Matter devices of any brand. It needs a Matter server running on this box first.",
     "homekit_controller": "Accessories made for Apple Home. Have the 8-digit code on the accessory ready.",
-    "homekit": "Puts this house into Apple Home. At the end, Home Assistant's notifications show a code for your iPhone to scan.",
+    "homekit": "Puts this house into Apple Home. At the end, Notifications shows a code for your iPhone to scan.",
     "zha": "Zigbee devices of any brand. It needs a Zigbee stick plugged into this box.",
     "mqtt": "Devices that speak MQTT. It needs an MQTT broker running in the house.",
     "music_assistant": "Music on the speakers in this house. It needs a Music Assistant server running first.",
@@ -393,7 +393,7 @@ def connect_unknown(what: str, near: list[str]) -> str:
 
 
 def connect_by_hand(name: str) -> str:
-    return f"{name} has no sign-in page. It has to be written into Home Assistant's own files, which I can't do yet."
+    return f"{name} has no sign-in page. It has to be written into this house's own files, which I can't do yet."
 
 
 def connect_needs_key(name: str) -> str:
@@ -417,7 +417,7 @@ HOW_LEAD = {
     "online": "It works online. If it has an account, you sign in once. I'll do the rest.",
     "key": "Its maker wants a key registered first. I'll show you where.",
     "hand": "This one can't be added with a tap yet. Ask me, and I'll tell you what it takes.",
-    "extra": "Home Assistant doesn't come with this one. Volunteers made an add-on for it.",
+    "extra": "This one doesn't come built in. Volunteers made an add-on for it.",
 }
 HOW = {
     "home": "Runs at home", "online": "Works online", "key": "Needs a key first", "hand": "Not one tap yet", "extra": "Made by volunteers",
@@ -474,7 +474,7 @@ EXTRA_PASSED = "There's nothing waiting for a yes any more. Tell me again what t
 def extra_what(name: str, by: str, people: int) -> str:
     many = f"{people - people % (100 if people < 1000 else 1000):,}"
     return (
-        f"There's an add-on for {name}, made by volunteers ({by} and others) and liked by more than {many} people. Home Assistant doesn't "
+        f"There's an add-on for {name}, made by volunteers ({by} and others) and liked by more than {many} people. Console doesn't "
         "check it, and it'll be able to see and control everything in this house."
     )
 
@@ -492,11 +492,11 @@ def extra_failed(name: str) -> str:
 
 
 def extra_by_hand(name: str) -> str:
-    return f"The add-on for {name} has to be written into Home Assistant's own files, which I can't do yet, so I took it out again."
+    return f"The add-on for {name} has to be written into this house's own files, which I can't do yet, so I took it out again."
 
 
 def extra_restart(name: str) -> str:
-    return f"The add-on for {name} is here, but Home Assistant has to restart once before it can be set up. After that, ask me for {name} again."
+    return f"The add-on for {name} is here, but the house has to restart once before it can be set up. After that, ask me for {name} again."
 
 
 def extra_agent_first(name: str) -> str:
@@ -525,7 +525,7 @@ def setup_no_stick(name: str) -> str:
 
 # Ones that talk to a server of their own beside Home Assistant, when this box hasn't got it.
 SETUP_SERVER = {
-    "matter": "Matter needs a small Matter server running beside this house's Home Assistant, and this box doesn't have one yet. "
+    "matter": "Matter needs a small Matter server running on this box, and it doesn't have one yet. "
     "Many Matter devices can be added through their maker's own name instead: search for the brand.",
 }
 
@@ -734,10 +734,6 @@ def setup_expired(name: str) -> str:
     return f"The setup for {name} waited too long and closed. Start it again and it goes straight to where you were."
 
 
-def setup_window(name: str) -> str:
-    return f"This page of {name}'s setup needs Home Assistant's own window. It's one tap, and it starts at the beginning."
-
-
 KINDS = {
     "light": ("light", "lights"), "switch": ("switch", "switches"), "media_player": ("speaker or TV", "speakers and TVs"), "camera": ("camera", "cameras"),
     "lock": ("lock", "locks"), "cover": ("shade or door", "shades and doors"), "climate": ("thermostat", "thermostats"), "fan": ("fan", "fans"),
@@ -757,7 +753,7 @@ def setup_done(name: str, devices: int, kinds: dict[str, int], working: bool) ->
 
 def connect_phone(site: str | None) -> list[str]:
     if not site:
-        return ["Link this house to Console first: the bell in Home Assistant has the link."]
+        return ["Link this house to Console first: Notifications has the link."]
     return [
         "Install the Home Assistant app from the App Store or Google Play.",
         f"In the app, add a server and type {site}",
@@ -903,7 +899,7 @@ VOICE_LINES = (
 )
 VOICE_TOO_SHORT = "I only caught a little of that. Read the whole line, a bit closer to the phone."
 VOICE_NOT_ALIKE = "That one sounded different from the others. Try it again somewhere quieter, with nobody else talking."
-VOICE_UNAVAILABLE = "This Home Assistant can't compare voices: a part it needs (numpy) isn't installed."
+VOICE_UNAVAILABLE = "This box can't compare voices: a part it needs (numpy) isn't installed."
 VOICE_CANT_CHECK = "I can't check whose voice that is right now, so I didn't listen to it."
 
 # What is running outside a chat, by name only (tasks.py).
@@ -936,7 +932,7 @@ FEATURES = {
     "agent": {
         "name": "Cloud agent in chat, voice and Assist",
         "what": (
-            "Answers what Home Assistant's own agent can't: questions about the house, requests that take several "
+            "Answers what the house's own agent can't: questions about the house, requests that take several "
             "steps, music, routines and dashboards. Plain commands like “turn off the kitchen lights” are tried at "
             "home first and cost nothing."
         ),
@@ -1149,11 +1145,11 @@ def box_backups(size: str) -> str:
 BOX_SAYS = {
     "disk": {
         "high": "The disk is filling up. There's time, but it's worth making some room.",
-        "full": "The disk is almost full. Home Assistant can stop saving history and backups, so make room soon.",
+        "full": "The disk is almost full. The house can stop saving history and backups, so make room soon.",
     },
     "memory": {
         "high": "Memory is running a little tight. The house works; it may feel slower when a lot happens at once.",
-        "full": "Memory is almost used up. If the house feels slow, restarting Home Assistant usually frees some.",
+        "full": "Memory is almost used up. If the house feels slow, restarting the box usually frees some.",
     },
     "temperature": {
         "high": "The box is running warm. Give it some air: nothing on top of it, and out of the sun.",
@@ -1319,3 +1315,170 @@ PROFILE_ROLES = {
     "guest": "You're here for a stay. You can use what's shared here, and routines you make go when you do.",
 }
 PROFILE_NO_DEVICE = "That device isn't signed in any more, or can't be signed out from here."
+
+
+# --- screens in the chat, Console's own look, and one person setting the house up (owner, 2026-12-30) -------------
+# One block: screens.py, www/console-sheet.js, www/console-shell.js, the welcome's hold (knows.py), installer.py's
+# changes to something already here.
+
+METRIC_NAMES["tools"]["screen"] = "A settings screen"
+
+# Console's name comes first; Home Assistant is credited under it, smaller (www/console-panel.js, General).
+CREDIT = "Built on Home Assistant, a project of the Open Home Foundation"
+ADVANCED = {
+    "title": "Advanced",
+    "says": (
+        "Console runs on Home Assistant, and everything Console does is also there in Home Assistant's own screens. "
+        "They're made for people who like to see every setting. Nothing in Console needs them."
+    ),
+    "open": "Open Home Assistant's own settings",
+    "back": "To come back, choose Console in its menu.",
+}
+
+# What a setup needs, when the question is shown under the reply in Console's own chat.
+SETUP_NEEDS_HERE = {
+    "start": "one tap to start it, on the screen Console shows under your reply",
+    "sign_in": "them to sign in on the maker's page; the screen under your reply opens it",
+    "fields": "something only they know (it's asked on the screen under your reply, which goes to the house's setup and never to you)",
+    "choose": "them to pick one of a few choices, on the screen under your reply",
+    "do": "them to do something at the device; the screen under your reply says what",
+    "wait": "a hand at the device; the screen under your reply says what",
+}
+SETUP_HERE = {
+    "start": "One tap below starts it.", "sign_in": "Now sign in on their page: it opens from here, below.",
+    "fields": "It needs something only you know. The question is right below, and what you type goes straight into your house's setup.",
+    "choose": "You have one thing to pick, right below.",
+    "do": "It needs a hand at the device. What to do is right below.", "wait": "It needs a hand at the device. What to do is right below.",
+}
+SCREEN_PARTS = {
+    "object": "a page of settings written out by hand", "action": "a list of actions", "target": "a pick of devices by hand",
+    "template": "a formula", "media": "a pick from a media library", "file": "a file to upload", "qr_code": "a code to scan",
+}
+
+
+def setup_cant_draw(name: str, part: str = "") -> str:
+    what = f" ({SCREEN_PARTS[part]})" if part in SCREEN_PARTS else ""
+    return (
+        f"One page of {name}'s setup has a part I can't show here yet{what}. The one way left is the setup window of Home Assistant, "
+        f"which Console is built on. The button opens it at {name}: finish that page there, then come back, and I'll find what it "
+        "added and put it in its room."
+    )
+
+
+def setup_open_window(name: str) -> str:
+    return f"Open {name} in Home Assistant"
+
+
+SCREEN_ADMIN = "Someone who manages this house can change that."
+SCREEN_GONE = "That isn't in this house any more."
+SCREEN_NO_VAULT = "This house can't keep keys and passwords yet. That part of Console isn't in this version."
+SCREEN_NO_APPS = "That app has no settings of its own here yet."
+SCREEN_SHOWN = "Console shows the screen under your reply. Say in one short sentence that it's there; never list its fields or ask for what it asks."
+SCREEN_KINDS = "A screen is device, options, secret or app."
+SCREEN_NOT_HERE = "Screens open in Console's own chat. Ask there, and it will be right under the reply."
+SCREEN_NO_CHANGE = "Nothing was changed."
+SCREEN_UNDONE = "Put back as it was."
+SCREEN_NOT_UNDONE = "That couldn't be put back."
+SCREEN_FAILED = "That didn't go through. Nothing was changed."
+SCREEN_SECRET_HELP = "It goes straight into this house's own keys. The AI never sees it."
+SCREEN_SECRET_EMPTY = "Type it first."
+SCREEN_WORDS = {
+    "name": "Name", "room": "Room", "no_room": "No room yet", "house": "Show it on the House screens", "parts": "What it has",
+    "main": "Main control", "in_use": "In use", "shown": "Shown", "more": "More settings", "sign_in": "Sign in again", "remove": "Remove",
+    "yes_remove": "Yes, remove it", "keep": "No, keep it", "close": "Close", "done": "Done", "undo": "Undo", "save": "Save",
+    "off": "Off", "on": "On", "none": "This one has nothing to change.", "open": "Open it again",
+}
+SCREEN_TITLES = {"options": "settings", "reauth": "sign-in", "reconfigure": "connection"}
+# How one of a device's parts is called when it has no name of its own.
+SCREEN_PART = {
+    "light": "Light", "switch": "Switch", "media_player": "Player", "climate": "Heating and cooling", "lock": "Lock", "cover": "Shade or door",
+    "fan": "Fan", "sensor": "Reading", "binary_sensor": "Sensor", "camera": "Camera", "button": "Button", "number": "Number", "select": "Choice",
+    "update": "Update", "vacuum": "Vacuum", "humidifier": "Humidifier", "siren": "Siren", "event": "Button press",
+}
+
+
+def screen_title(name: str, how: str = "") -> str:
+    return f"{name}: {SCREEN_TITLES[how]}" if how in SCREEN_TITLES else name
+
+
+def screen_unknown_device(name: str, near: list[str]) -> str:
+    return f"There's no device called {name} here." + (f" Did you mean {_or(near)}?" if near else "")
+
+
+def screen_which_device(name: str, rooms: list[str]) -> str:
+    return f"There's more than one {name}: in {_and(rooms)}. Ask which room they mean, then give room too."
+
+
+def screen_unknown_service(name: str, near: list[str]) -> str:
+    return f"Nothing called {name} is set up in this house." + (f" Did you mean {_or(near)}?" if near else "")
+
+
+def screen_which_entry(name: str, titles: list[str]) -> str:
+    return f"{name} is set up more than once here: {_and(titles)}. Ask which one they mean, then give that name."
+
+
+def screen_no_options(name: str, how: str) -> str:
+    what = {"options": "has no settings of its own to change", "reauth": "doesn't sign in anywhere",
+            "reconfigure": "can't be pointed somewhere else; take it out and add it again instead"}[how]
+    return f"{name} {what}."
+
+
+def screen_renamed(name: str) -> str:
+    return f"Renamed to {name}."
+
+
+def screen_moved(name: str, room: str) -> str:
+    return f"Moved {name} to {room}."
+
+
+def screen_house(name: str, on: bool) -> str:
+    return f"{name} is on the House screens." if on else f"{name} is off the House screens."
+
+
+def screen_part(name: str, op: str) -> str:
+    return f"{name}: " + {"enable": "in use again. It can take half a minute to come back.", "disable": "no longer in use.",
+                           "hide": "hidden.", "show": "shown again.", "main": "now the main control."}[op]
+
+
+def screen_ask_remove(name: str, whole: str = "") -> str:
+    if whole:
+        return f"Remove {name}? It's the only thing {whole} brought, so {whole} is taken out of this house with it. Routines that use it will stop working."
+    return f"Remove {name} from this house? Routines that use it will stop working."
+
+
+def screen_removed(name: str) -> str:
+    return f"Removed {name}."
+
+
+def screen_cant_remove(name: str) -> str:
+    return f"{name} can't be removed by itself: what brought it would only add it again. Hide it instead."
+
+
+def screen_changed(name: str, how: str) -> str:
+    return {"options": f"Saved {name}'s settings.", "reauth": f"{name} is signed in again.", "reconfigure": f"{name} is reconnected."}.get(how, "Saved.")
+
+
+def screen_secret_saved(label: str) -> str:
+    return f"Saved in this house's keys: {label}."
+
+
+def screen_set(say: str, value: str) -> str:
+    return f"{say}: {value}."
+
+
+# One person sets the house up at a time (knows.py, the chat card).
+def onboarding_held(name: str) -> str:
+    return f"{name} is setting this house up."
+
+
+ONBOARDING = {
+    "take_over": "Take over",
+    "took_over": "You're setting the house up now. It carries on from where it was.",
+    "admins": "The welcome is for the people who look after this house.",
+    "someone": "Someone",
+}
+
+
+def onboarding_resume(stage: int) -> str:
+    """What the chat sends for its person when they pick the welcome up: the welcome skill reads the rest from its own note."""
+    return f"Pick up the welcome where it stopped, after stage {stage}." if stage else "Show me around."
