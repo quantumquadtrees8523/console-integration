@@ -1464,3 +1464,21 @@ def screen_secret_saved(label: str) -> str:
 
 def screen_set(say: str, value: str) -> str:
     return f"{say}: {value}."
+
+
+# One person sets the house up at a time (knows.py, the chat card).
+def onboarding_held(name: str) -> str:
+    return f"{name} is setting this house up."
+
+
+ONBOARDING = {
+    "take_over": "Take over",
+    "took_over": "You're setting the house up now. It carries on from where it was.",
+    "admins": "The welcome is for the people who look after this house.",
+    "someone": "Someone",
+}
+
+
+def onboarding_resume(stage: int) -> str:
+    """What the chat sends for its person when they pick the welcome up: the welcome skill reads the rest from its own note."""
+    return f"Pick up the welcome where it stopped, after stage {stage}." if stage else "Show me around."

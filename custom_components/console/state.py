@@ -76,7 +76,7 @@ def _fresh() -> dict[str, Any]:
         "learned": [],
         "phrases": {},
         "support": {"on": False, "until": None, "log": []},
-        "onboarding": {"offered": False, "done": False},
+        "onboarding": {"offered": False, "done": False, "by": None, "name": "", "stage": 0, "at": None},
         "dashboard": {},
         "made": {},  # dashboards made through the agent's `dashboard` tool, by url path
         "linked_at": None,

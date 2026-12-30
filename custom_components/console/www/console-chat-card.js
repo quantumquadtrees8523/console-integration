@@ -650,27 +650,35 @@ class ConsoleChatCard extends HTMLElement {
     if (!this._hello.isConnected) return;
     this._hello.replaceChildren();
     const welcome = this._welcome || {};
-    if (this._front && !(welcome.available && !welcome.offered && !welcome.done)) return;   // the greeting says enough
-    if (welcome.available && !welcome.offered && !welcome.done) {
-      const offer = el("div", "msg", this._front ? "I'm Console, your home's assistant. Shall I show you around? It takes a few minutes, and you can stop any time."
+    const open = welcome.available && !welcome.done, theirs = open && welcome.by && !welcome.by.you;
+    if (this._front && !(open && (!welcome.offered || theirs))) return;   // the greeting says enough
+    const line = (text) => { const at = el("div", "msg", text); if (!this._front) at.style.cssText = "background: var(--secondary-background-color); color: var(--primary-text-color); margin-bottom: 10px;"; this._hello.appendChild(at); return at; };
+    if (theirs) {
+      // One person sets the house up at a time (knows.py). Someone else who looks after it can take it over.
+      line(welcome.said || `${welcome.by.name} is setting this house up.`).setAttribute("role", "status");
+    } else if (open && !welcome.offered) {
+      line(this._front ? "I'm Console, your home's assistant. Shall I show you around? It takes a few minutes, and you can stop any time."
         : "Welcome. I'm Console, this home's agent. Want me to show you around? I'll learn your rooms and devices, add anything that's waiting, and set up one routine with you. It takes a few minutes and you can stop any time.");
-      if (!this._front) offer.style.cssText = "background: var(--secondary-background-color); color: var(--primary-text-color); margin-bottom: 10px;";
-      this._hello.appendChild(offer);
     } else {
       this._hello.appendChild(el("div", "", "Ask for anything in your home: “turn off the kitchen lights”, “play jazz in the kitchen”, “add a dashboard for the kids' room”. Or tap a suggestion below."));
     }
-    if (!(welcome.available && !welcome.done)) return;
+    if (!open) return;
     const chips = el("div", "chips");
     chips.style.marginTop = "10px";
-    const offers = [[welcome.state === "started" ? "Pick up the welcome" : "Show me around", "Show me around."]];
-    if (!welcome.offered) offers.push(["Not now", null]);
-    for (const [label, text] of offers) {
+    const begin = async (take_over) => {
+      let held;
+      try { held = await this._ws({ type: "console/onboarding/hold", ...(take_over ? { take_over: true } : {}) }); } catch (e) { held = { ok: false }; }
+      welcome.offered = true;
+      if (held.ok) { welcome.by = { name: "", you: true }; welcome.said = ""; this._drawHello(); this._send(held.say || "Show me around."); return; }
+      if (held.by) { welcome.by = held.by; welcome.said = held.why; }   // someone began it meanwhile
+      this._drawHello();
+    };
+    const offers = theirs ? [["Take over", () => begin(true)]] : [[welcome.state === "started" ? "Pick up the welcome" : "Show me around", () => begin(false)]];
+    if (!welcome.offered && !theirs) offers.push(["Not now", () => { welcome.offered = true; this._ws({ type: "console/onboarding/offered" }).catch(() => {}); this._drawHello(); }]);
+    for (const [label, tapped] of offers) {
       const chip = el("button", "chip", label);
       chip.type = "button";
-      chip.addEventListener("click", () => {
-        if (!welcome.offered) { welcome.offered = true; this._ws({ type: "console/onboarding/offered" }).catch(() => {}); }
-        if (text) this._send(text); else this._drawHello();
-      });
+      chip.addEventListener("click", () => { for (const each of chips.children) each.disabled = true; tapped(); });
       chips.appendChild(chip);
     }
     this._hello.appendChild(chips);

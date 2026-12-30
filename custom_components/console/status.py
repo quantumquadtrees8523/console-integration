@@ -56,7 +56,7 @@ def status(hass: HomeAssistant, data: ConsoleData) -> dict[str, Any]:
         "agent": data.feature("agent"),
         "credits": {"used": credits(data.spend_usd), "allowed": credits(data.cap_usd)},
         "site": data.data.get("site"),
-        "onboarding": dict(data.data["onboarding"]),
+        "onboarding": {k: bool(data.data["onboarding"].get(k)) for k in ("offered", "done")},  # never who is setting it up
         "learned": len(data.data["learned"]),
         "dashboard": {"url": f"/{dashboard.URL_PATH}", "written": bool((data.data.get("dashboard") or {}).get("written"))},
     }
