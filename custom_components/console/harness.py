@@ -55,7 +55,7 @@ WHERE = "/_console/agent"
 OPEN_S = 4  # to open the socket and send the turn. Longer than this and the box asks the model itself
 REST_S = 60  # after a turn couldn't be opened, the box's own loop takes every request for this long without trying
 BEAT_S = 20  # a socket that doesn't answer a ping within this is a dropped one
-TOGETHER_S = 0.03  # calls the relay sends one after another are run together: this much quiet means it's waiting on them
+TOGETHER_S = 0.05  # calls the relay sends one after another are run together: this much quiet means it's waiting on them
 SETTLE_S = 3  # after `stop`, how long the relay has to say what the turn it cut off had cost
 FRAME_MOST = 1 << 20  # bytes in one frame from the relay
 FRAMES_MOST = 256  # frames waiting to be read, while tools run
@@ -81,12 +81,12 @@ class _Resting(_Unreached):
 
 def link(data: ConsoleData) -> tuple[str, str] | None:
     """Where a turn is opened and the token that opens it. None: this house's loop runs on the box, or the cloud can't
-    be used right now (cloud access or AI is off, there's no site, the token ran out)."""
+    be used right now (cloud access, AI or the cloud agent is off, there's no site, the token ran out)."""
     got, site = data.data.get("agent"), data.data.get("site")
     if data.data.get("harness") != CLOUD or not isinstance(got, dict) or not got.get("token") or not isinstance(site, str):
         return None
-    if not (data.switch("cloud") and data.switch("ai")):
-        return None
+    if not (data.switch("cloud") and data.switch("ai") and data.feature("agent")):
+        return None  # the relay doesn't hold the household's switches: the box does, here
     try:
         fresh = datetime.fromisoformat(got["expires_at"]) > data.now()
     except (KeyError, TypeError, ValueError):
@@ -146,7 +146,8 @@ class _Line:
         self.ws = ws
         self.heard = False  # a word or a call has come through it
         self.asked = 0  # how often it has answered with a step
-        self.waiting: list[str] = []  # the calls the relay is waiting on, by id
+        self.name = uuid.uuid4().hex  # the box's own name for this turn
+        self.waiting: dict[str, str] = {}  # the calls the relay is waiting on: this chat's id for each, by the relay's
         self._frames: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue(FRAMES_MOST)
         self.reader = hass.async_create_background_task(self._read(), "console: a turn in the cloud")
 
@@ -206,7 +207,7 @@ class Cloud:
         # Which model answers is the relay's to decide, so the box's own way of handing up isn't offered there.
         offered = [tool["function"] for tool in tools if tool["function"]["name"] != ESCALATE]
         thinking = effort != EFFORT_FAST or model in MUST_THINK
-        made_from = (model, thinking, tuple(tool["name"] for tool in offered))
+        made_from = (model, thinking, tuple(tool["function"]["name"] for tool in tools))
         self._model = self._model or model
         if self._line is not None and made_from != self._made_from:
             self._hang_up()  # the turn there was made from something else
@@ -234,15 +235,30 @@ class Cloud:
         where = link(self.data)
         if where is None or time.monotonic() < self.hass.data.get(RESTING, 0.0):
             raise _Resting("no turn can be opened right now")
-        model, thinking, _names = made_from
+        try:
+            async with asyncio.timeout(OPEN_S):
+                ws = await session.ws_connect(where[0], headers={"Authorization": f"Bearer {where[1]}"}, heartbeat=BEAT_S, max_msg_size=FRAME_MOST)
+                self._line, self._made_from = _Line(self.hass, ws), made_from
+                await self._line.send("turn", **self._turn(self._line, inference, made_from, messages, offered))
+        except (*_LOST, OSError) as error:
+            self._hang_up()
+            raise _Unreached(type(error).__name__) from error
+
+    def _turn(self, line: _Line, inference: dict[str, Any], made_from: tuple, messages: list[dict[str, Any]], offered: list[dict[str, Any]]) -> dict[str, Any]:
+        """What a turn there is made from. The stronger model is named only where the box's own loop would let the first
+        one hand a request up (it was given the tool for it): a first model that fails is always handed on from here."""
+        from .conversation import ESCALATE  # noqa: PLC0415 (conversation.py imports this file)
+
+        model, thinking, names = made_from
+        handing = ESCALATE in names and self.strong
         system = messages[0]["content"] if messages and messages[0].get("role") == "system" else ""
         rounds = MAX_TOOL_ROUNDS if self.turn.route == ROUTE_FAST else MAX_TOOL_ROUNDS_FULL
-        turn = {
+        return {
             "v": V,
-            "id": uuid.uuid4().hex,
+            "id": line.name,
             "key": inference["key"],
             "base_url": inference["base_url"],
-            "models": {"quick": model, "strong": self.strong or model},
+            "models": {"quick": model, "strong": self.strong if handing else model},
             "thinking": thinking,
             "system": system,
             "messages": messages[1:] if system else messages,
@@ -253,14 +269,6 @@ class Cloud:
                 "steps": max(1, rounds - self.turn.model_calls),
             },
         }
-        try:
-            async with asyncio.timeout(OPEN_S):
-                ws = await session.ws_connect(where[0], headers={"Authorization": f"Bearer {where[1]}"}, heartbeat=BEAT_S, max_msg_size=FRAME_MOST)
-                self._line, self._made_from = _Line(self.hass, ws), made_from
-                await self._line.send("turn", **turn)
-        except (*_LOST, OSError) as error:
-            self._hang_up()
-            raise _Unreached(type(error).__name__) from error
 
     async def _answer(self, messages: list[dict[str, Any]]) -> None:
         """Give the relay what its calls came to: what the loop put in the chat for each, as the model reads it. A call
@@ -272,12 +280,12 @@ class Cloud:
             if message.get("role") == "tool":
                 said[message.get("tool_call_id")] = message.get("content")
         try:
-            for call in line.waiting:
-                await line.send("result", id=call, content=said.get(call) or NOT_RUN)
+            for theirs, ours in line.waiting.items():
+                await line.send("result", id=theirs, content=said.get(ours) or NOT_RUN)
         except _LOST as error:
             self._hang_up(stop=False)
             raise Dropped(type(error).__name__) from error
-        line.waiting = []
+        line.waiting = {}
 
     async def _next(self, model: str, on_delta: openrouter.Delta | None) -> openrouter.Completion:
         """Read until the relay has said its words (`done`) or is waiting on the calls it sent."""
@@ -294,7 +302,7 @@ class Cloud:
                     raise _Unreached("the socket closed before anything came through it")
                 raise Dropped("the socket closed")
             kind = frame.get("type")
-            if kind in ("say", "call", "think") and first_ms is None:
+            if kind in ("say", "call") and first_ms is None:
                 first_ms = round((time.monotonic() - began) * 1000)
             if kind in ("say", "call") and not line.heard:
                 line.heard = True
@@ -312,15 +320,11 @@ class Cloud:
                     raise openrouter.ModelError("the cloud harness sent a call that can't be run")
                 if call in line.waiting:
                     continue  # the same call twice is one call
-                line.waiting.append(call)
-                calls.append({"id": call, "type": "function", "function": {"name": name, "arguments": json.dumps(args if isinstance(args, dict) else {})}})
+                # The relay's ids start again with every turn (c1, c2, ...), and a chat holds many: here each is its own.
+                ours = line.waiting[call] = f"{line.name[:12]}_{call}"[:64]
+                calls.append({"id": ours, "type": "function", "function": {"name": name, "arguments": json.dumps(args if isinstance(args, dict) else {})}})
                 if on_delta is not None:
                     on_delta("tool", name)  # what `console_ask` and `console_cannot` mean is heard at once
-            elif kind == "think" and isinstance(frame.get("text"), str) and on_delta is not None:
-                on_delta("thinking", frame["text"])  # not in the contract yet: shown if the relay sends it
-            elif kind == "reset":  # not in the contract yet: another model is starting the reply again
-                text, self.turn.words = "", ""
-                self.trail.reset()
             elif kind == "done":
                 usd = self._done(frame, model, line)
                 return self._step(model, text, calls, usd, began, first_ms)
@@ -354,16 +358,16 @@ class Cloud:
         return 0.0
 
     def _failed(self, frame: dict[str, Any], model: str, line: _Line) -> None:
-        """The turn ended there without an answer. The box's own loop goes on from where it stands, by its own rules:
-        the provider tells it itself if the key is spent or refused."""
+        """The turn ended there without an answer. Unless the month is spent, the box's own loop goes on from where it
+        stands, by its own rules: every tool that ran, ran here. The provider tells it itself if the key is refused."""
         why = frame.get("why") if frame.get("why") in WHYS else "unknown"
-        if usd := _usd(frame):  # not in the contract yet: counted if the relay says it
+        if usd := _usd(frame):
             self.turn.cost_usd += usd
             self.data.add_spend(usd, model=model)
         self._hang_up(stop=False)
         self._box = True
-        if why == "limit":
-            self.turn.until = 0.0  # the limits were this request's own (conversation._enough): whoever is asked next only wraps up
+        if why == "limit":  # the month is spent: what the provider would say to the box itself, and it ends the same way
+            raise openrouter.LimitReached("the relay says the key's allowance is used up")
         if why == "bad_turn" and not line.heard:
             _LOGGER.warning("Console: the relay couldn't read a turn this box sent (harness version %s)", V)
             raise _Unreached("the relay couldn't read the turn")

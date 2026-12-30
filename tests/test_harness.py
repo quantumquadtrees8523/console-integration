@@ -1,14 +1,20 @@
 """The agent's loop in the cloud (harness.py; console-home protocol/harness.md), against a stand-in for the relay's
-socket served from the test. No real relay and no real model is reached: what these hold is the box's half."""
+socket served from the test. No real relay and no real model is reached: what these hold is the box's half.
+
+`harness.schema.json` beside this file is the relay's own (console-home protocol/schemas/harness.schema.json, relay
+0.33.0), copied as it is. Every frame the box sends is checked against it, and so is every one the stand-in sends
+unless a test is about a relay that doesn't keep to it."""
 
 from __future__ import annotations
 
 import asyncio
 from datetime import UTC, datetime, timedelta
 import json
+from pathlib import Path
 
 from aiohttp import web
 from aiohttp.test_utils import TestServer
+import jsonschema
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_mock_service
 
@@ -28,6 +34,8 @@ from .test_kept import SUNRISE
 from .test_stop import Card
 
 act = test_instant.act  # a fixture: Sunrise's `act`, standing in
+SCHEMA = json.loads((Path(__file__).parent / "harness.schema.json").read_text())
+FRAME = jsonschema.Draft202012Validator(SCHEMA)
 LONG = "is anything odd going on in the garden tonight, and should I go and have a look at it"
 OFF = "assist__intent__HassTurnOff"
 
@@ -39,7 +47,11 @@ class Turn:
         self.ws, self.relay, self.asked = ws, relay, asked
 
     async def send(self, kind: str, **fields) -> None:
-        await self.ws.send_json({"type": kind, **fields})
+        frame = {"type": kind, **fields}
+        if self.relay.strict:
+            assert kind in ("say", "call", "done", "failed")
+            FRAME.validate(frame)
+        await self.ws.send_json(frame)
 
     async def say(self, text: str, pieces: int = 7) -> None:
         for start in range(0, len(text), pieces):
@@ -57,6 +69,8 @@ class Turn:
         if message.type is not web.WSMsgType.TEXT:
             return None
         frame = json.loads(message.data)
+        assert frame["type"] in ("result", "stop") and len(message.data.encode()) <= SCHEMA["x-max-bytes"]
+        FRAME.validate(frame)
         self.relay.heard.append(frame)
         return frame
 
@@ -83,6 +97,8 @@ class Relay:
         self.knocks = 0
         self.ended = 0
         self.refuse: int | None = None  # answer the socket's opening with this status instead
+        self.close_with: int | None = None  # take the socket and close it with this code, before reading anything
+        self.strict = True  # the stand-in itself keeps to the schema
         self.wrong: list[BaseException] = []  # what a script found wrong: a test fails on it, whatever the box made of it
         self.site = ""
 
@@ -96,7 +112,16 @@ class Relay:
             return web.Response(status=self.refuse)
         ws = web.WebSocketResponse()
         await ws.prepare(request)
-        asked = await ws.receive_json()
+        if self.close_with:
+            await ws.close(code=self.close_with)
+            return ws
+        said = await ws.receive_str()
+        asked = json.loads(said)
+        try:
+            assert asked["type"] == "turn" and len(said.encode()) <= SCHEMA["x-max-bytes"]
+            FRAME.validate(asked)
+        except Exception as err:  # noqa: BLE001
+            self.wrong.append(err)
         self.turns.append(asked)
         try:
             await self.scripts.pop(0)(Turn(ws, self, asked))
@@ -391,7 +416,7 @@ async def test_stop_in_the_middle_of_the_answer_stops_the_turn_there(hass, conso
     async def script(turn: Turn) -> None:
         await turn.say("The garden is quiet. The gate", pieces=100)
         assert await turn.hear() == {"type": "stop"}
-        await turn.send("failed", why="stopped", usd=0.003)  # `usd` here is more than the contract has: counted when it comes
+        await turn.send("failed", why="stopped", usd=0.003)
         await turn.rest()
 
     async def after(turn: Turn) -> None:
@@ -418,7 +443,7 @@ async def test_stop_in_the_middle_of_the_answer_stops_the_turn_there(hass, conso
 
 
 async def test_a_relay_that_says_nothing_after_stop_is_not_waited_for(hass, console, model, relay, hass_ws_client, monkeypatch):
-    """The contract's `failed` has no cost in it, and a relay may say nothing at all: the reply never waits on either."""
+    """The reply never waits on what a stopped turn had cost, and a relay that never says is given up on."""
     monkeypatch.setattr(harness, "SETTLE_S", 0.2)
     gone = asyncio.Event()
 
@@ -529,7 +554,7 @@ async def test_a_house_set_to_the_box_never_opens_a_socket(hass, console, model,
     assert relay.knocks == 0 and len(model.calls) == 3 and len(lights_off) == 1
 
 
-async def test_with_cloud_access_or_ai_off_or_no_good_token_no_socket_is_opened(hass, console, model, relay):
+async def test_with_cloud_access_ai_or_the_cloud_agent_off_or_no_good_token_no_socket_is_opened(hass, console, model, relay):
     console.set_switch("cloud", False)
     assert harness.link(console) is None
     assert await ask(hass, "which lights did we leave on downstairs and should I worry") == wording.CLOUD_OFF_REPLY
@@ -538,6 +563,11 @@ async def test_with_cloud_access_or_ai_off_or_no_good_token_no_socket_is_opened(
     assert harness.link(console) is None
     assert await ask(hass, "which lights did we leave on downstairs and should I worry") == wording.AI_OFF_REPLY
     console.set_switch("ai", True)
+    features.set_on(console, features.AGENT, False)  # AI features > Cloud agent: the relay doesn't hold this, the box does
+    assert harness.link(console) is None
+    assert await ask(hass, "which lights did we leave on downstairs and should I worry") == wording.AGENT_OFF_REPLY
+    features.set_on(console, features.AGENT, True)
+    assert harness.link(console) is not None
     for stale in ({"minutes": -1}, {"agent": None}, {"agent": {"token": "agent-token"}}, {"agent": {"token": "", "expires_at": "2099-01-01T00:00:00+00:00"}}):
         hand_over(console, relay, **stale)
         model.say("Two lights are on. [[status]]")
@@ -557,27 +587,35 @@ async def test_when_the_models_fail_there_the_boxes_own_loop_goes_on(hass, conso
     assert "Handed to the stronger model" in steps(events)
 
 
-async def test_when_the_turn_runs_into_its_limits_there_the_box_wraps_it_up(hass, console, model, relay, hass_ws_client, lights_off):
-    """The limits a turn is sent are this request's own, so it ends as it does here: one last call, with no tools."""
-    from custom_components.console import conversation
+async def test_when_the_month_is_spent_the_request_ends_as_it_does_when_the_provider_tells_the_box(hass, console, model, relay, hass_ws_client):
+    """`failed {limit}` is the provider saying the key's allowance is used up. It is not a turn's own limits: those end
+    a turn in words, there (`done`) as here."""
 
     async def script(turn: Turn) -> None:
-        await turn.call("c1", OFF, name="Kitchen light")
-        await turn.results(1)
-        await turn.send("failed", why="limit")
+        await turn.send("failed", why="limit", usd=0.0)
 
     relay.play(script)
-    model.say("The kitchen light is off. I stopped there. [[control]]")
-    _, events = await chat(hass, hass_ws_client, "could you make the kitchen dark for the movie and then keep an eye on it")
-    assert events[-1]["reply"] == "The kitchen light is off. I stopped there." and len(lights_off) == 1
-    assert len(model.calls) == 1 and model.calls[0]["tools"] == [] and model.calls[0]["messages"][-1]["content"] == conversation.WRAP_UP
-    assert paired(model.calls[0]["messages"][:-1]) and "Stopped there" in steps(events)
+    _, events = await chat(hass, hass_ws_client, "which lights did we leave on downstairs and should I worry")
+    assert events[-1]["reply"] == wording.OVER_LIMIT_REPLY and model.calls == []
+    assert console.cloud_state() == "over_limit" and "The cloud agent stopped" in steps(events)
+
+
+@pytest.mark.parametrize("code", [4401, 4403, 4429, 1011])
+async def test_a_socket_the_relay_will_not_serve_is_the_boxes_turn(hass, console, model, relay, hass_ws_client, code):
+    """A wrong or run-out token, a house the relay has as `box`, eight turns already running there, or a relay that
+    couldn't look: it takes the socket and closes it before reading anything."""
+    relay.close_with = code
+    model.say("Two lights are on. [[status]]")
+    _, events = await chat(hass, hass_ws_client, "which lights did we leave on downstairs and should I worry")
+    assert events[-1]["reply"] == "Two lights are on." and events[-1]["error"] is False
+    assert steps(events) == ["Tried at home first", "Sent to the cloud agent"]
+    assert relay.knocks == 1 and relay.turns == [] and len(model.calls) == 1
 
 
 async def test_what_the_relay_sends_is_not_trusted(hass, console, model, relay, hass_ws_client):
     """Frames that aren't the contract's are passed over, a number that can't be a cost isn't counted as one, and a
     tool the house doesn't have is answered as it is for a model that makes one up."""
-    seen = {}
+    seen, relay.strict = {}, False
 
     async def script(turn: Turn) -> None:
         await turn.ws.send_str("not json")
@@ -585,7 +623,7 @@ async def test_what_the_relay_sends_is_not_trusted(hass, console, model, relay, 
         await turn.ws.send_bytes(b"\x00\x01")
         await turn.send("whatever", text="ignored")
         await turn.send("say", text=7)
-        await turn.send("think", text="Looking at the lights.")  # more than the contract has: shown as thinking when it comes
+        await turn.send("think", text="Looking at the lights.")  # a kind of frame this box doesn't know
         await turn.send("call", id="c1", name="console__no_such_tool", args="not a dict")
         await turn.send("call", id="c1", name="console__no_such_tool", args={})
         seen.update(await turn.results(1))
@@ -595,12 +633,14 @@ async def test_what_the_relay_sends_is_not_trusted(hass, console, model, relay, 
     relay.play(script)
     _, events = await chat(hass, hass_ws_client, "is there anything at all that I should know about this evening")
     assert events[-1]["reply"] == "Nothing to report." and model.calls == []
-    assert "".join(e["text"] for e in events if e["kind"] == "thinking") == "Looking at the lights."
+    assert "Looking at the lights." not in json.dumps(events)
     assert "error" in seen["c1"] and "not found" in json.dumps(seen["c1"]).lower()
     assert console.summary()["spend_usd"] == harness.USD_MOST == 1.0 and console.summary()["by_route"]["flash"] == 1
 
 
 async def test_a_call_that_cannot_be_run_hands_the_request_to_the_box(hass, console, model, relay):
+    relay.strict = False
+
     async def script(turn: Turn) -> None:
         await turn.send("call", name="console__settings", args={})  # no id: there would be nothing to answer it by
         assert await turn.hear() == {"type": "stop"}
@@ -623,15 +663,19 @@ async def test_a_turn_the_relay_cannot_read_is_the_boxes_from_the_start(hass, co
 
 
 async def test_the_stronger_model_finishing_it_there_is_counted_as_that(hass, console, model, relay, hass_ws_client):
+    """A hand-up there is nothing but `done.route`. Words the first model had begun stay in the reply, a blank line
+    before the stronger one's: the relay says so, and nothing on the wire marks where they stop."""
+
     async def script(turn: Turn) -> None:
+        assert turn.asked["models"] == {"quick": MODEL_FLASH, "strong": MODEL_PRO}
         await turn.say("I'll hand this")
-        await turn.send("reset")  # more than the contract has: what the first model wrote is void
+        await turn.say("\n\n")
         await turn.say("Here's the plan. [[customization]]")
         await turn.done(route="strong", usd=0.02, calls=3)
 
     relay.play(script)
     _, events = await chat(hass, hass_ws_client, "design a full set of routines for a week away and explain each one")
-    assert events[-1]["reply"] == "Here's the plan." and "reset" in [e["kind"] for e in events]
+    assert events[-1]["reply"] == "I'll hand this\n\nHere's the plan."
     assert "Handed to the stronger model" in steps(events)
     meta = [e for e in events if e["kind"] == "meta"][0]
     assert (meta["route"], meta["cost_usd"], meta["model_calls"]) == ("pro", 0.02, 3)
@@ -657,6 +701,8 @@ async def test_a_plain_command_runs_with_thinking_off_and_ends_at_done_from_the_
 
     async def script(turn: Turn) -> None:
         assert turn.asked["thinking"] is False and turn.asked["limits"]["steps"] == 8
+        # A plain command isn't handed up for being hard, here or there. If its model fails, the box hands it on itself.
+        assert turn.asked["models"] == {"quick": MODEL_FLASH, "strong": MODEL_FLASH}
         offered = [tool for tool in turn.asked["tools"] if tool["name"] == "console__act"][0]
         assert offered["parameters"]["properties"]["finishes"]["type"] == "boolean"
         await turn.call("c1", "console__act", action="turn_on", entity_ids=["switch.fountain"], finishes=True)
@@ -683,13 +729,30 @@ async def test_when_the_request_takes_other_tools_a_new_turn_is_opened_with_them
         sent = turn.asked["messages"]
         assert paired(sent) and [m["role"] for m in sent] == ["user", "assistant", "tool"] and "dashboard" in sent[2]["content"]
         assert turn.asked["limits"]["steps"] == 23
+        await turn.call("c1", "console__settings", op="list")  # the relay's ids start again with each turn
+        seen.update(await turn.results(1))
         await turn.say("Here it is. [[customization]]")
-        await turn.done(usd=0.001)
+        await turn.done(usd=0.001, calls=2)
 
+    seen = {}
     relay.play(first)
     relay.play(second)
-    _, events = await chat(hass, hass_ws_client, "can you make me something nice to look at for the evenings")
-    assert events[-1]["reply"] == "Here it is." and model.calls == [] and len(relay.turns) == 2
+    card = Card(await hass_ws_client(hass))
+    await card.say("can you make me something nice to look at for the evenings")
+    assert (await card.until("done"))["reply"] == "Here it is." and model.calls == [] and len(relay.turns) == 2
+    events = card.events
+    assert "settings" in seen["c1"]["data"] and "dashboard" not in json.dumps(seen)  # each c1 got its own answer
+    assert relay.turns[0]["id"] != relay.turns[1]["id"]
+
+    async def third(turn: Turn) -> None:
+        ids = [call["id"] for m in turn.asked["messages"] for call in m.get("tool_calls") or []]
+        assert len(ids) == 2 == len(set(ids)) and paired(turn.asked["messages"])  # in the chat each call has an id of its own
+        await turn.say("Yes. [[other]]")
+        await turn.done()
+
+    relay.play(third)
+    await card.say("and is that the one you just made for me a moment ago, or another one")
+    assert (await card.until("done"))["reply"] == "Yes."
     assert steps(events).count(wording.HARNESS_STEP[0]) == 1
 
 
