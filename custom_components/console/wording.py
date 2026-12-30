@@ -197,7 +197,7 @@ def updated(by: str, updated: list[dict], failed: list[dict], restarting: bool, 
     said = f"{by} updated {', '.join(parts)}." if parts else f"{by} tried to update."
     if failed:
         said += " Not updated: " + ", ".join(f"{f['name']} ({f['why']})" for f in failed) + "."
-    return said + missed + (" Home Assistant restarted to load them." if restarting else "")
+    return said + missed + (" The house restarted to load them." if restarting else "")
 
 
 UPDATES_OFF = "Updates from Console's site are turned off for this house."
@@ -236,7 +236,7 @@ AGENT_OFF_REPLY = (
     "I couldn't do that one: Console's cloud agent is switched off under AI features, so I can only do plain "
     "commands like \u201cturn off the kitchen lights\u201d."
 )
-AI_OFF_TOOLS = "AI is turned off for this house, in Console settings in Home Assistant. No AI agent can use its tools until someone there turns it back on."
+AI_OFF_TOOLS = "AI is turned off for this house, in Console settings. No AI agent can use its tools until someone there turns it back on."
 
 
 _SECRET = re.compile(r"(eyJ[\w-]{8,}\.[\w-]+\.[\w-]+|sk-[\w-]{16,}|\b[A-Za-z0-9_-]{40,}\b)")
@@ -316,7 +316,7 @@ def kept(words: str) -> str:
     return f"That's one an administrator keeps for themselves here: “{words}”"
 
 
-TIMINGS_ADMIN = "Only a Home Assistant administrator can read how long things take."
+TIMINGS_ADMIN = "Only someone who manages this house can read how long things take."
 SETTINGS_ADMIN = "Only an administrator of this house can change that. Ask whoever set the house up."
 SETTINGS_LEVELS = "Thinking can be usual, more or most."
 SETTINGS_MODELS = "Console runs on DeepSeek or GLM. Say which one."
@@ -363,9 +363,9 @@ CONNECT_GIVES = {
     "roborock": "Your Roborock vacuums: start, dock, and clean one room.",
     "roomba": "Your Roomba or Braava: start, pause and send it home.",
     "smartthings": "Everything in your SmartThings account, from fridges to sensors.",
-    "matter": "Matter devices of any brand. It needs a Matter server running beside Home Assistant first.",
+    "matter": "Matter devices of any brand. It needs a Matter server running on this box first.",
     "homekit_controller": "Accessories made for Apple Home. Have the 8-digit code on the accessory ready.",
-    "homekit": "Puts this house into Apple Home. At the end, Home Assistant's notifications show a code for your iPhone to scan.",
+    "homekit": "Puts this house into Apple Home. At the end, Notifications shows a code for your iPhone to scan.",
     "zha": "Zigbee devices of any brand. It needs a Zigbee stick plugged into this box.",
     "mqtt": "Devices that speak MQTT. It needs an MQTT broker running in the house.",
     "music_assistant": "Music on the speakers in this house. It needs a Music Assistant server running first.",
@@ -393,7 +393,7 @@ def connect_unknown(what: str, near: list[str]) -> str:
 
 
 def connect_by_hand(name: str) -> str:
-    return f"{name} has no sign-in page. It has to be written into Home Assistant's own files, which I can't do yet."
+    return f"{name} has no sign-in page. It has to be written into this house's own files, which I can't do yet."
 
 
 def connect_needs_key(name: str) -> str:
@@ -417,7 +417,7 @@ HOW_LEAD = {
     "online": "It works online. If it has an account, you sign in once. I'll do the rest.",
     "key": "Its maker wants a key registered first. I'll show you where.",
     "hand": "This one can't be added with a tap yet. Ask me, and I'll tell you what it takes.",
-    "extra": "Home Assistant doesn't come with this one. Volunteers made an add-on for it.",
+    "extra": "This one doesn't come built in. Volunteers made an add-on for it.",
 }
 HOW = {
     "home": "Runs at home", "online": "Works online", "key": "Needs a key first", "hand": "Not one tap yet", "extra": "Made by volunteers",
@@ -474,7 +474,7 @@ EXTRA_PASSED = "There's nothing waiting for a yes any more. Tell me again what t
 def extra_what(name: str, by: str, people: int) -> str:
     many = f"{people - people % (100 if people < 1000 else 1000):,}"
     return (
-        f"There's an add-on for {name}, made by volunteers ({by} and others) and liked by more than {many} people. Home Assistant doesn't "
+        f"There's an add-on for {name}, made by volunteers ({by} and others) and liked by more than {many} people. Console doesn't "
         "check it, and it'll be able to see and control everything in this house."
     )
 
@@ -492,11 +492,11 @@ def extra_failed(name: str) -> str:
 
 
 def extra_by_hand(name: str) -> str:
-    return f"The add-on for {name} has to be written into Home Assistant's own files, which I can't do yet, so I took it out again."
+    return f"The add-on for {name} has to be written into this house's own files, which I can't do yet, so I took it out again."
 
 
 def extra_restart(name: str) -> str:
-    return f"The add-on for {name} is here, but Home Assistant has to restart once before it can be set up. After that, ask me for {name} again."
+    return f"The add-on for {name} is here, but the house has to restart once before it can be set up. After that, ask me for {name} again."
 
 
 def extra_agent_first(name: str) -> str:
@@ -525,7 +525,7 @@ def setup_no_stick(name: str) -> str:
 
 # Ones that talk to a server of their own beside Home Assistant, when this box hasn't got it.
 SETUP_SERVER = {
-    "matter": "Matter needs a small Matter server running beside this house's Home Assistant, and this box doesn't have one yet. "
+    "matter": "Matter needs a small Matter server running on this box, and it doesn't have one yet. "
     "Many Matter devices can be added through their maker's own name instead: search for the brand.",
 }
 
@@ -753,7 +753,7 @@ def setup_done(name: str, devices: int, kinds: dict[str, int], working: bool) ->
 
 def connect_phone(site: str | None) -> list[str]:
     if not site:
-        return ["Link this house to Console first: the bell in Home Assistant has the link."]
+        return ["Link this house to Console first: Notifications has the link."]
     return [
         "Install the Home Assistant app from the App Store or Google Play.",
         f"In the app, add a server and type {site}",
@@ -899,7 +899,7 @@ VOICE_LINES = (
 )
 VOICE_TOO_SHORT = "I only caught a little of that. Read the whole line, a bit closer to the phone."
 VOICE_NOT_ALIKE = "That one sounded different from the others. Try it again somewhere quieter, with nobody else talking."
-VOICE_UNAVAILABLE = "This Home Assistant can't compare voices: a part it needs (numpy) isn't installed."
+VOICE_UNAVAILABLE = "This box can't compare voices: a part it needs (numpy) isn't installed."
 VOICE_CANT_CHECK = "I can't check whose voice that is right now, so I didn't listen to it."
 
 # What is running outside a chat, by name only (tasks.py).
@@ -932,7 +932,7 @@ FEATURES = {
     "agent": {
         "name": "Cloud agent in chat, voice and Assist",
         "what": (
-            "Answers what Home Assistant's own agent can't: questions about the house, requests that take several "
+            "Answers what the house's own agent can't: questions about the house, requests that take several "
             "steps, music, routines and dashboards. Plain commands like “turn off the kitchen lights” are tried at "
             "home first and cost nothing."
         ),
@@ -1145,11 +1145,11 @@ def box_backups(size: str) -> str:
 BOX_SAYS = {
     "disk": {
         "high": "The disk is filling up. There's time, but it's worth making some room.",
-        "full": "The disk is almost full. Home Assistant can stop saving history and backups, so make room soon.",
+        "full": "The disk is almost full. The house can stop saving history and backups, so make room soon.",
     },
     "memory": {
         "high": "Memory is running a little tight. The house works; it may feel slower when a lot happens at once.",
-        "full": "Memory is almost used up. If the house feels slow, restarting Home Assistant usually frees some.",
+        "full": "Memory is almost used up. If the house feels slow, restarting the box usually frees some.",
     },
     "temperature": {
         "high": "The box is running warm. Give it some air: nothing on top of it, and out of the sun.",
@@ -1322,6 +1322,18 @@ PROFILE_NO_DEVICE = "That device isn't signed in any more, or can't be signed ou
 # changes to something already here.
 
 METRIC_NAMES["tools"]["screen"] = "A settings screen"
+
+# Console's name comes first; Home Assistant is credited under it, smaller (www/console-panel.js, General).
+CREDIT = "Built on Home Assistant, a project of the Open Home Foundation"
+ADVANCED = {
+    "title": "Advanced",
+    "says": (
+        "Console runs on Home Assistant, and everything Console does is also there in Home Assistant's own screens. "
+        "They're made for people who like to see every setting. Nothing in Console needs them."
+    ),
+    "open": "Open Home Assistant's own settings",
+    "back": "To come back, choose Console in its menu.",
+}
 
 # What a setup needs, when the question is shown under the reply in Console's own chat.
 SETUP_NEEDS_HERE = {

@@ -86,6 +86,8 @@ async def ws_status(hass: HomeAssistant, connection: websocket_api.ActiveConnect
     data = hass.data[DOMAIN]
     answer = status(hass, data) | {"is_admin": connection.user.is_admin}
     answer["onboarding"] = await knows.onboarding(hass, data)
+    # Console's own look (owner, 2026-12-30): what it's built on, and for someone who manages the house the way to its screens.
+    answer["about"] = {"credit": wording.CREDIT, "advanced": wording.ADVANCED if connection.user.is_admin else None}
     connection.send_result(msg["id"], answer)
 
 

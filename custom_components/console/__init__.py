@@ -135,6 +135,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         setup_api.async_setup(hass)
         # Screens in the chat, and Console's own look on every page (owner, 2026-12-30), one block.
         screens.async_setup(hass)
+        frontend.add_extra_js_url(hass, f"{served}/console-shell.js")
 
     served = hass.data[SERVED]
     if PANEL_URL not in hass.data.get(frontend.DATA_PANELS, {}):
