@@ -18,6 +18,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import llm
 
 from . import browse, connect, dashboard, kept, music, preferences, toolbox, wording
+from . import screens  # a screen in the chat (owner, 2026-12-30)
 from .const import DOMAIN, NAME, PATH_CHAT
 from .state import CHAT, PATH
 from .stop import Stop, Stopped
@@ -206,7 +207,7 @@ class ConnectTool(llm.Tool):
         "Set something up in the house: a service, an account, a brand of device, or the person's own phone (\"connect "
         "Ring\", \"add my Hue lights\", \"connect my iPhone\"). what is its name as they said it. This does the setup itself, "
         "as far as it can. status=done: say what it brought. status=needs_person: say in one sentence what is needed "
-        "(needs); Console shows the button under your reply and has sent it to the phones in sent_to, so never write a "
+        "(needs); Console shows it under your reply (the question itself, or a button also sent to the phones in sent_to), so never write a "
         "link yourself. ok=false says why in words: pass that on, with the closest names if there are some. "
         "needs_key means the maker wants a key first: say so. status=ask_first: Console "
         "asks them itself, so add nothing. Say what_it_gives "
@@ -333,6 +334,50 @@ class ChatHistoryTool(llm.Tool):
         )
 
 
+# --- a screen in the chat (screens.py; owner, 2026-12-30), one block ----------------------------------
+
+
+class ScreenTool(llm.Tool):
+    """Which screen to put under the reply. Console builds it; the agent never writes a field or reads what's typed."""
+
+    integration = DOMAIN
+    name = "screen"
+    title = "Show a settings screen"
+    description = (
+        "Put a screen under your reply for something the person changes or types themselves. Console builds the screen; "
+        "you only say which one, by name. show=device: one device's own settings (its name, its room, whether it's on the "
+        "House screens, each thing it has, removing it): name is the device as they call it, room its room when two "
+        "share a name; never an id. show=options: what something connected here lets them change (name is the service "
+        "or brand; change=settings, or sign_in when its sign-in stopped working, or connection when it moved to a new "
+        "address). show=secret: one box for a password or key the house needs (name says what it's for, like \"Spotify "
+        "password\"; kind=password or key; site and username if you know them). It goes from their hands to the "
+        "house's keys and never to you, so never ask for one in the chat. show=app: an app's own settings (name is the "
+        "app). ok=true: the screen is under your reply; say so in one short sentence and stop. Never list what's on it. "
+        "ok=false says why in words: pass that on."
+    )
+    parameters = vol.Schema(
+        {
+            vol.Required("show", description="device, options, secret or app"): str,
+            vol.Required("name", description="the device, the service, what the secret is for, or the app, by name"): str,
+            vol.Optional("room", description="device: its room, when two share a name"): str,
+            vol.Optional("change", description="options: settings, sign_in or connection"): str,
+            vol.Optional("kind", description="secret: password or key"): str,
+            vol.Optional("site", description="secret: the website or service it's for"): str,
+            vol.Optional("username", description="secret: the account name it goes with, if known"): str,
+            vol.Optional("page", description="app: which of its screens, when it has several"): str,
+        }
+    )
+    annotations = llm.ToolAnnotations(read_only=True, destructive=False, idempotent=True, open_world=False)
+
+    async def async_call(self, hass: HomeAssistant, tool_input: llm.ToolInput, llm_context: llm.LLMContext) -> llm.ToolResult:
+        if not await _admin(hass, llm_context):
+            return llm.ToolResult(data={"ok": False, "why": wording.SCREEN_ADMIN}, error=False)
+        return llm.ToolResult(data=await screens.pick(hass, dict(tool_input.tool_args or {})), error=False)
+
+
+# --- end of the block ----------------------------------------------------------------------------------
+
+
 def _when(at: Any) -> datetime:
     try:
         when = datetime.fromisoformat(str(at))
@@ -359,4 +404,6 @@ class ConsoleAPI(llm.API):
         user_id = llm_context.context.user_id if llm_context.context else None
         if llm_context.platform == DOMAIN and PATH.get() == PATH_CHAT and await self.hass.data[DOMAIN].browsers.why_not(user_id) is None:
             tools.append(BrowseTool())
+        if llm_context.platform == DOMAIN and PATH.get() == PATH_CHAT:  # a screen needs the chat to be shown in (owner, 2026-12-30)
+            tools.append(ScreenTool())
         return llm.APIInstance(api=self, api_prompt=PROMPT, llm_context=llm_context, tools=tools)

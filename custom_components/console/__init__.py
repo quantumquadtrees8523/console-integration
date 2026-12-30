@@ -21,6 +21,7 @@ from homeassistant.helpers import llm as ha_llm  # this folder has an llm.py of 
 
 from . import dashboard, music_app, relay_api, setup_api, theme, tools, voice, websocket_api, wording
 from .const import DOMAIN, PANEL_URL, STATIC_URL
+from . import screens  # screens in the chat (owner, 2026-12-30)
 from .alerts import UsageAlerts
 from .box import Box
 from .browse import Browsers
@@ -132,6 +133,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             hass.http.register_view(view())
         websocket_api.async_setup(hass)
         setup_api.async_setup(hass)
+        # Screens in the chat, and Console's own look on every page (owner, 2026-12-30), one block.
+        screens.async_setup(hass)
 
     served = hass.data[SERVED]
     if PANEL_URL not in hass.data.get(frontend.DATA_PANELS, {}):

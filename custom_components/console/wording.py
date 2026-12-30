@@ -734,10 +734,6 @@ def setup_expired(name: str) -> str:
     return f"The setup for {name} waited too long and closed. Start it again and it goes straight to where you were."
 
 
-def setup_window(name: str) -> str:
-    return f"This page of {name}'s setup needs Home Assistant's own window. It's one tap, and it starts at the beginning."
-
-
 KINDS = {
     "light": ("light", "lights"), "switch": ("switch", "switches"), "media_player": ("speaker or TV", "speakers and TVs"), "camera": ("camera", "cameras"),
     "lock": ("lock", "locks"), "cover": ("shade or door", "shades and doors"), "climate": ("thermostat", "thermostats"), "fan": ("fan", "fans"),
@@ -1319,3 +1315,140 @@ PROFILE_ROLES = {
     "guest": "You're here for a stay. You can use what's shared here, and routines you make go when you do.",
 }
 PROFILE_NO_DEVICE = "That device isn't signed in any more, or can't be signed out from here."
+
+
+# --- screens in the chat, Console's own look, and one person setting the house up (owner, 2026-12-30) -------------
+# One block: screens.py, www/console-sheet.js, www/console-shell.js, the welcome's hold (knows.py), installer.py's
+# changes to something already here.
+
+METRIC_NAMES["tools"]["screen"] = "A settings screen"
+
+# What a setup needs, when the question is shown under the reply in Console's own chat.
+SETUP_NEEDS_HERE = {
+    "start": "one tap to start it, on the screen Console shows under your reply",
+    "sign_in": "them to sign in on the maker's page; the screen under your reply opens it",
+    "fields": "something only they know (it's asked on the screen under your reply, which goes to the house's setup and never to you)",
+    "choose": "them to pick one of a few choices, on the screen under your reply",
+    "do": "them to do something at the device; the screen under your reply says what",
+    "wait": "a hand at the device; the screen under your reply says what",
+}
+SETUP_HERE = {
+    "start": "One tap below starts it.", "sign_in": "Now sign in on their page: it opens from here, below.",
+    "fields": "It needs something only you know. The question is right below, and what you type goes straight into your house's setup.",
+    "choose": "You have one thing to pick, right below.",
+    "do": "It needs a hand at the device. What to do is right below.", "wait": "It needs a hand at the device. What to do is right below.",
+}
+SCREEN_PARTS = {
+    "object": "a page of settings written out by hand", "action": "a list of actions", "target": "a pick of devices by hand",
+    "template": "a formula", "media": "a pick from a media library", "file": "a file to upload", "qr_code": "a code to scan",
+}
+
+
+def setup_cant_draw(name: str, part: str = "") -> str:
+    what = f" ({SCREEN_PARTS[part]})" if part in SCREEN_PARTS else ""
+    return (
+        f"One page of {name}'s setup has a part I can't show here yet{what}. The one way left is the setup window of Home Assistant, "
+        f"which Console is built on. The button opens it at {name}: finish that page there, then come back, and I'll find what it "
+        "added and put it in its room."
+    )
+
+
+def setup_open_window(name: str) -> str:
+    return f"Open {name} in Home Assistant"
+
+
+SCREEN_ADMIN = "Someone who manages this house can change that."
+SCREEN_GONE = "That isn't in this house any more."
+SCREEN_NO_VAULT = "This house can't keep keys and passwords yet. That part of Console isn't in this version."
+SCREEN_NO_APPS = "That app has no settings of its own here yet."
+SCREEN_SHOWN = "Console shows the screen under your reply. Say in one short sentence that it's there; never list its fields or ask for what it asks."
+SCREEN_KINDS = "A screen is device, options, secret or app."
+SCREEN_NOT_HERE = "Screens open in Console's own chat. Ask there, and it will be right under the reply."
+SCREEN_NO_CHANGE = "Nothing was changed."
+SCREEN_UNDONE = "Put back as it was."
+SCREEN_NOT_UNDONE = "That couldn't be put back."
+SCREEN_FAILED = "That didn't go through. Nothing was changed."
+SCREEN_SECRET_HELP = "It goes straight into this house's own keys. The AI never sees it."
+SCREEN_SECRET_EMPTY = "Type it first."
+SCREEN_WORDS = {
+    "name": "Name", "room": "Room", "no_room": "No room yet", "house": "Show it on the House screens", "parts": "What it has",
+    "main": "Main control", "in_use": "In use", "shown": "Shown", "more": "More settings", "sign_in": "Sign in again", "remove": "Remove",
+    "yes_remove": "Yes, remove it", "keep": "No, keep it", "close": "Close", "done": "Done", "undo": "Undo", "save": "Save",
+    "off": "Off", "on": "On", "none": "This one has nothing to change.", "open": "Open it again",
+}
+SCREEN_TITLES = {"options": "settings", "reauth": "sign-in", "reconfigure": "connection"}
+# How one of a device's parts is called when it has no name of its own.
+SCREEN_PART = {
+    "light": "Light", "switch": "Switch", "media_player": "Player", "climate": "Heating and cooling", "lock": "Lock", "cover": "Shade or door",
+    "fan": "Fan", "sensor": "Reading", "binary_sensor": "Sensor", "camera": "Camera", "button": "Button", "number": "Number", "select": "Choice",
+    "update": "Update", "vacuum": "Vacuum", "humidifier": "Humidifier", "siren": "Siren", "event": "Button press",
+}
+
+
+def screen_title(name: str, how: str = "") -> str:
+    return f"{name}: {SCREEN_TITLES[how]}" if how in SCREEN_TITLES else name
+
+
+def screen_unknown_device(name: str, near: list[str]) -> str:
+    return f"There's no device called {name} here." + (f" Did you mean {_or(near)}?" if near else "")
+
+
+def screen_which_device(name: str, rooms: list[str]) -> str:
+    return f"There's more than one {name}: in {_and(rooms)}. Ask which room they mean, then give room too."
+
+
+def screen_unknown_service(name: str, near: list[str]) -> str:
+    return f"Nothing called {name} is set up in this house." + (f" Did you mean {_or(near)}?" if near else "")
+
+
+def screen_which_entry(name: str, titles: list[str]) -> str:
+    return f"{name} is set up more than once here: {_and(titles)}. Ask which one they mean, then give that name."
+
+
+def screen_no_options(name: str, how: str) -> str:
+    what = {"options": "has no settings of its own to change", "reauth": "doesn't sign in anywhere",
+            "reconfigure": "can't be pointed somewhere else; take it out and add it again instead"}[how]
+    return f"{name} {what}."
+
+
+def screen_renamed(name: str) -> str:
+    return f"Renamed to {name}."
+
+
+def screen_moved(name: str, room: str) -> str:
+    return f"Moved {name} to {room}."
+
+
+def screen_house(name: str, on: bool) -> str:
+    return f"{name} is on the House screens." if on else f"{name} is off the House screens."
+
+
+def screen_part(name: str, op: str) -> str:
+    return f"{name}: " + {"enable": "in use again. It can take half a minute to come back.", "disable": "no longer in use.",
+                           "hide": "hidden.", "show": "shown again.", "main": "now the main control."}[op]
+
+
+def screen_ask_remove(name: str, whole: str = "") -> str:
+    if whole:
+        return f"Remove {name}? It's the only thing {whole} brought, so {whole} is taken out of this house with it. Routines that use it will stop working."
+    return f"Remove {name} from this house? Routines that use it will stop working."
+
+
+def screen_removed(name: str) -> str:
+    return f"Removed {name}."
+
+
+def screen_cant_remove(name: str) -> str:
+    return f"{name} can't be removed by itself: what brought it would only add it again. Hide it instead."
+
+
+def screen_changed(name: str, how: str) -> str:
+    return {"options": f"Saved {name}'s settings.", "reauth": f"{name} is signed in again.", "reconfigure": f"{name} is reconnected."}.get(how, "Saved.")
+
+
+def screen_secret_saved(label: str) -> str:
+    return f"Saved in this house's keys: {label}."
+
+
+def screen_set(say: str, value: str) -> str:
+    return f"{say}: {value}."
