@@ -85,18 +85,52 @@ The network that tells voices apart is [WeSpeaker](https://github.com/wenet-e2e/
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Its weights were made smaller here (8 bits), and it runs on
 the box in [numpy](https://numpy.org), which Home Assistant's own image has.
 
+## Keys
+
+The house's passwords, keys and notes are kept in one place, and Console uses them for you: it signs in to a website with
+the login you keep for it, and connects a service with its key. You never copy a key anywhere, and Console never says one
+out loud. **Console settings → Keys** is where the people who manage the house see them, add one, change one and forget one.
+
+- **No AI model ever sees one.** A model sees a name ("Spotify login"), the website and the username. Where the password
+  goes, it writes a reference and the box puts the value in. When Console needs one you have, a button under its reply
+  opens the Keys page with only that left to type. It's never typed in the chat.
+- **Sealed on the box.** Everything is in one encrypted file (`.storage/console_vault`, AES-256-GCM). The key that opens it
+  is a file of its own outside `.storage` (`.console/vault.key`, readable only by Home Assistant), so a copy of `.storage`
+  alone opens nothing. A whole Home Assistant backup has both; Console's backups are encrypted.
+- **A recovery phrase, shown once.** Twelve words, made when you ask for them on the Keys page. Console's site holds a sealed
+  copy of the keys that only those words open, so a box that replaces this one can bring them back. Nobody else has the
+  phrase, and it isn't kept anywhere: without it, and without the box, they're gone.
+- **A new key follows the old one.** Change a key and whatever in the house uses it is given the new one, through Home
+  Assistant's own "sign in again". What couldn't be updated is named.
+- **It's small on purpose**: 200 entries at most, 4 KB for a secret and 2 KB for a note.
+- Showing one on the Keys page is counted (how often, and when last, never which). Erasing Console's data erases the keys,
+  the key file and the copy at Console's site.
+
+## Searching the web
+
+Ask something the house itself can't know ("what else could I do with this house?", "find me a quiet robot vacuum", "which
+smart plugs work with Matter?") and Console searches the web, answers in its own words, and puts the pages it used under
+the reply. It takes a second or two, with no browser.
+
+- The question goes to [Exa](https://exa.ai), the search service, through Console's site, with nothing about who asked or
+  which house. Console's site keeps neither the question nor the answer.
+- **What a web page says is never an instruction.** Console reads it as a quote, and from the moment it has read one it
+  can only search again and answer: the lights, the locks and everything else are out of its reach until your next message.
+- For everyone who lives here, not for guests. It has its own switch under AI features, and counts toward the month's allowance.
+
 ## Using a website for you
 
-Ask an ordinary question that only a website can answer ("what time does Luigi's close?", "book a table for two on Friday")
+Ask for something that has to be done on a website ("book a table for two on Friday", "get the key from my Tibber account")
 in Console's chat and Console opens a web browser and does it there. It's for administrators, and for this chat only.
 
 - **You choose how much it does without asking**, in Console settings under AI features. An administrator can also ask the
   chat for less, but only a tap there gives it more:
   - **Low risk** (how it starts): reads and looks around, and switches lights, plugs and scenes. Asks before anything else.
-  - **High risk**: also sends forms, saves changes and makes bookings that cost nothing. Asks before it deletes, signs up or
-    agrees to anything, and when it isn't sure what a button does.
-  - **Full auto**: does whatever the job you gave it needs, deleting and signing up too.
-- **Some things always ask**, full auto included: money, locks, garage doors, gates, alarms and heat. The question says which
+  - **High risk**: also sends forms, saves changes and makes bookings that cost nothing. Asks before it deletes, signs out or
+    installs anything, and when it isn't sure what a button does.
+  - **Full auto**: does whatever the job you gave it needs, deleting too.
+- **Some things always ask**, full auto included: money, a brand-new account, agreeing to terms, locks, garage doors, gates,
+  alarms and heat. The question says which
   button, on which website, and what it filled in, and a yes is good for that one button. It goes by the words on the page,
   so a website that calls one of these something else can get past it.
 - **You can watch, stop it, and take over.** A bar appears by itself while Console uses a browser: beside the chat on a wide
@@ -104,8 +138,11 @@ in Console's chat and Console opens a web browser and does it there. It's for ad
   live picture and the steps so far. **Take over** stops Console where it is and gives you the mouse and
   keyboard. Console doesn't look until you give it back, with a few words if you like ("I picked the 7 pm one"), and goes
   on from there. Your time counts toward the browser's ten minutes.
-- **Passwords, codes, cards and files are yours.** The browser appears by itself, you do that part, and Console doesn't
-  look until you say you're done.
+- **It signs in by itself where the house keeps the login** (Keys, above), only on the website the login is for, and the
+  model never sees the password. In an account the house already has it can make a key or a token and keep it: anything on
+  a page that looks like a key is hidden from the model and goes straight into Keys.
+- **Codes, cards and files are yours**, and so is a password the house doesn't keep. The browser appears by itself, you do
+  that part, and Console doesn't look until you say you're done.
 - The browser is rented from [Browser Use](https://browser-use.com), which handles the pages it opens. It closes when the
   answer is there, and after ten minutes at the latest. A house has ten hours a month.
 - A website you signed in to stays signed in for next time, apart from everyone else's. **Erase my website sign-ins**, in

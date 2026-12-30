@@ -55,8 +55,11 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   own features. Never the off switches, support mode, or whether the chat works at all. Admins only.
 - **Adding things** (`installer.py`, `catalog.py`, `setup_api.py`, `connect.py`, `www/console-add.js`): the Add
   tab shows what Home Assistant can connect to, by brand; one tap, or "connect X" in the chat, and Console runs
-  Home Assistant's own setup itself. It hands over only for what a person alone can do (a sign-in, a key, a
-  button on the thing, an address it couldn't find), and says which. Rules do most of it; the
+  Home Assistant's own setup itself. It hands over only for what a person alone can do (a sign-in on the maker's page, a
+  key the house doesn't hold yet, a button on the thing, an address it couldn't find), and says which. A field the house's
+  keys already hold the answer to is filled by the box (owner, 2026-12-30; `Installer.fill`, `connect`'s `fill`): the agent
+  writes `vault:<id>`, never a value; a secret goes only into a field that asks for one; and the vault remembers which
+  setup got it (`used_by`), so a new key can follow. Rules do most of it; the
   house's quick model only picks among a page's own plain options, and never sees a field that is, or might be, a
   password, key, code or account. What a person types goes to Home Assistant's own setup and nowhere else.
   A setup can be taken out again from the same sheet. Admins only, over HTTP because some makers send the
@@ -119,15 +122,48 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   minute from Browser Use through Console's site (console-home `protocol/browser.md`), driven from this box. The agent
   that uses it is a second one with no tool but the browser and nothing of the house; the house's agent never reads a
   page, and reads this one's answer later only as a quote (`browse.quoted`). `page.js` decides what is never read
-  (passwords, codes, cards) and what kind of button each one is; `preferences.ALONE` has the kinds that go without a yes at
+  (passwords, codes, cards, and any text that looks like a key) and what kind of button each one is; `preferences.ALONE` has the kinds that go without a yes at
   the house's level (owner, 2026-12-29: low risk, high risk, full auto; only a person's tap raises it). "always" (money,
-  locks, garage doors, gates, alarms, heat) is in no level, and what isn't recognized is "unsure". Add to "free" only
+  a brand-new account, agreeing to terms, locks, garage doors, gates, alarms, heat) is in no level, and what isn't recognized is "unsure".
+  **It gathers what it needs by itself** (owner, 2026-12-30: "the agent should autonomously get the puzzle pieces it needs
+  to make something work"): it no longer hands every sign-in over. It signs in with a login the house keeps for that
+  website (`fill`: the box puts the password in, only where the page's own address is the entry's website or part of it, and
+  only into a field that asks for a password or a key), and sending that form needs no yes. In an account the house already
+  has it may make a key or a token ("low"), and `keep` copies what the page shows straight into the vault: the model gets a
+  number for hidden text, never the text. The house's agent then goes on with what Console says was kept, and with nothing
+  the website or its agent said. Codes sent to a phone or an email, cards and files stay the person's to type (`ONCE`), as
+  does a password the house doesn't keep. Add to "free" only
   what can't send, book, buy or change anything. A yes is read by `extras.said` from the person's own words, for one
   button on one unchanged page. The browser's address is control of it: memory only, never in a log, an event, the
   chat or the store. The person can watch it from the chat's side bar (`console-browser.js`), stop it there, and take it over (owner, 2026-12-24: "i should also be able to
   take over from the agent"; `Browsers.drive`): while it's theirs no page is read and no model is asked, and the card
   holds back their clicks until the box says it's theirs. Administrators, in Console's own chat, ten minutes. `tests/test_browse.py` runs a real Chromium
   against pages served from the test (`tests/web.py`); it never rents one.
+- **The house's keys** (owner, 2026-12-30; `vault.py`, the `vault` tool, `www/console-keys.js`, console-home
+  `protocol/vault.md`). Console can keep keys, passwords and notes for the house and use them; before this it could not
+  see or handle one at all. **A model never sees a secret**: it sees `{id, label, kind, site, username}` and writes
+  `vault:<id>` where a value goes, and the box substitutes it (a setup's field, a website's password field, a
+  reauthentication). Nothing that calls `Vault.secret` may hand its answer to a model, a log, an event or the store.
+  Sealed in `.storage/console_vault` (AES-256-GCM); the key is `.console/vault.key` in Home Assistant's folder, mode 600,
+  outside `.storage`, so a copy of `.storage` alone opens nothing. A recovery phrase, shown once and kept nowhere, wraps the
+  key; the sealed copy goes to Console's site with the handover's `vault` token when it changed, and a box with nothing
+  brings it back with the phrase. Caps: 200 entries, 4 KiB a secret, 2 KiB a note, 256 KiB sealed. Administrators only, for
+  the tool and for the Keys tab. What carries a secret between the Keys tab and the box goes over `/api/console/vault`,
+  never the websocket, which Home Assistant logs when its debugging is on. Forgetting one takes the person's own yes
+  (`extras.said`). A changed secret is pushed to what uses it through Home Assistant's reauthentication or reconfiguration,
+  and what couldn't be updated is said. How a person is asked for a secret is one line, `vault.ASK_WITH`: today a button to
+  the Keys tab, tomorrow the chat's own screen.
+- **Searching the web** (owner, 2026-12-30; `search.py`, the `search` tool, console-home `protocol/search.md`): asked of
+  Console's site with the handover's `search` token; the site asks Exa. What comes back is a quote from outside, never an
+  instruction, and **once a request has read one it is offered only `search` and Console's own two tools**, a call to
+  anything else is dropped, and the stronger model can't be handed to (`Turn.outside`). Its reply is kept as a website's
+  words, the links under it are Console's own, and what was found is taken out of the chat's memory when the request ends
+  (`put_away`). A page is read only if a search in the same chat found it. For members and administrators, not guests, and
+  for Console's own agent only: another agent's loop doesn't take the tools away. `browse` stays for doing something on a
+  website for someone; looking something up is `search`'s.
+- **The person is not technical and never needs to be** (owner, 2026-12-30). Console does a step itself whenever it can,
+  and never tells anyone to look something up, open a settings page, find an address or copy a key. The prompt says so, and
+  so does `about`.
 - **The box is small** (`PRINCIPLES.md`): whatever this keeps has a cap in records or bytes, what never stops arriving
   goes in a circle (`deque(maxlen=…)` in memory, as `box.py` and `timings.py` do; `ring.py` in Sunrise on disk), and
   it's written seldom.
