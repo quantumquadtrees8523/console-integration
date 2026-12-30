@@ -235,6 +235,9 @@
             "browse": {
               "$ref": "#/$defs/cell"
             },
+            "app": {
+              "$ref": "#/$defs/cell"
+            },
             "assist_intent": {
               "$ref": "#/$defs/cell"
             },
@@ -728,7 +731,8 @@
               "connect",
               "timings",
               "more_tools",
-              "browse"
+              "browse",
+              "app"
             ]
           }
         },
@@ -914,6 +918,7 @@
               "pattern": "^[A-Za-z0-9 '.,:()\\-]*$",
               "x-story-words": [
                 "a",
+                "ability",
                 "about",
                 "actions",
                 "add",
@@ -921,9 +926,11 @@
                 "agent",
                 "agents",
                 "ai",
+                "an",
                 "and",
                 "answered",
                 "app",
+                "app's",
                 "asked",
                 "asking",
                 "assist",

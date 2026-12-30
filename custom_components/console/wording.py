@@ -1214,6 +1214,7 @@ METRIC_NAMES = {
         "timings": "how long things take",
         "more_tools": "getting more tools out",
         "browse": "the browser",
+        "app": "An app's own ability",  # adapters.py, app.py
         "assist_intent": "Home Assistant's own tools",
         "other": "other tools",
         "unregistered": "unregistered tools",
