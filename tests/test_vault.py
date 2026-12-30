@@ -308,6 +308,22 @@ async def test_erasing_console_data_erases_the_keys_here_and_at_the_site(hass, c
 # --- the agent: labels and ids, never a value -----------------------------------------------------------------------
 
 
+async def test_console_says_of_itself_that_it_keeps_keys_and_never_says_one(hass, console, admin):
+    """Owner, 2026-12-30: the person is not technical and never needs to be; nobody is told to look something up or copy a key."""
+    from custom_components.console import about
+    from custom_components.console import conversation as own
+
+    facts = await about.facts(hass, admin.id)
+    assert any("(vault)" in line and "without ever seeing it" in line for line in facts["this_chat_can"])
+    assert any("(search)" in line for line in facts["this_chat_can"])
+    assert not any("signs in themselves" in line or "see or handle" in line for line in facts["this_chat_cannot"])
+    assert "sealed copy" in facts["what_is_kept"] and "Exa" in facts["what_is_kept"]
+    for said in ("not technical and never needs to be", "never tell anyone to\nlook something up, open a settings page, find an address or copy a key",
+                 "you never see one and never say one", "search the web first"):
+        assert said in own.PROMPT, said
+    assert len(own.PROMPT) < 2600, "and the prompt stays short: every request reads all of it"
+
+
 async def test_the_agent_sees_what_is_kept_and_never_a_secret(hass, console, model, admin, hass_storage, caplog):
     caplog.set_level(logging.DEBUG)
     handed(console)
