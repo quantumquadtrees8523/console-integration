@@ -322,6 +322,21 @@ async def test_what_was_kept_is_there_after_a_restart_and_checked_again(hass, ha
     assert kept.fetched == {"vacbot": ADAPTER} and kept.told == {"vacbot": [3, True]} and kept.asked["vacbot"]["version"] == "1.4.0"
 
 
+async def test_erasing_consoles_data_erases_what_came_from_the_site(hass, console, hass_storage):
+    from custom_components.console import wipe
+
+    await vacbot(hass)
+    assert console.adapters.add(ADAPTER, "vacbot") is None
+    console.adapters.asked["hue"] = {"version": "1", "why": "new", "again": 0}
+    await flush_store(console.adapters._store)  # noqa: SLF001
+    assert "console_adapters" in hass_storage and adapters.role(hass, "sensor.quokka_rssi") == "hide"
+    await wipe.erase_data(hass, wipe.WORDS_DATA)
+    await hass.async_block_till_done()
+    assert "console_adapters" not in hass_storage
+    assert (console.adapters.fetched, console.adapters.asked, console.adapters.told) == ({}, {}, {})
+    assert adapters.role(hass, "sensor.quokka_rssi") is None and "music_assistant" in console.adapters.vetted, "what Console ships stays"
+
+
 # --- matching and proof ---------------------------------------------------------------------------------------
 
 

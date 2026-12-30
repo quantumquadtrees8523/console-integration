@@ -50,6 +50,8 @@ async def erase_data(hass: HomeAssistant, confirm: str) -> dict:
     await data.browsers.close_all()
     for user_id in list(data.data.get("browser_people") or {}):
         await data.browsers.forget(user_id)  # what can't be reached now, the site erases when it hears of this
+    if getattr(data, "adapters", None) is not None:
+        await data.adapters.async_erase()  # the adapters that came from the site, and what it was asked to write
     await data.async_erase()
     data.data["unlinked"] = True
     data.changed()
