@@ -100,6 +100,7 @@ def _fresh() -> dict[str, Any]:
         "browser": None,  # browse.py: what opens a web browser at Console's site, handed over like the key
         "browser_people": {},  # user id -> True: whose website sign-ins may be saved, until they're erased
         "browser_owed": [],  # user ids whose saved sign-ins are still to be erased
+        "adapters": None,  # adapters.py: what reaches the adapters at Console's site, handed over like the key
         "metrics": metrics.fresh(),  # metrics.py: counts by day of what was used, from fixed lists only
     }
 
@@ -377,6 +378,10 @@ class ConsoleData:
         if "inference" in config:
             self.data["inference"] = config["inference"]
         self.data["browser"] = config.get("browser") if isinstance(config.get("browser"), dict) else None
+        # adapters.py: the token for the adapters at the site, and a good moment to look for one that's missing.
+        self.data["adapters"] = config.get("adapters") if isinstance(config.get("adapters"), dict) else None
+        if (adapters := getattr(self, "adapters", None)) is not None:
+            adapters.handed_over()
         if config.get("plan"):
             self.data["plan"] = DEFAULT_PLAN | config["plan"]
         if config.get("spend"):

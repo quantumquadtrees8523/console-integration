@@ -108,6 +108,9 @@ async def update_all(hass: HomeAssistant, data, by: str, restart: bool = True) -
     if restarting:
         hass.loop.call_later(RESTART_AFTER_S, lambda: hass.async_create_task(
             hass.services.async_call("homeassistant", "restart", {}, context=Context())))
+    # adapters.py: an update can change what an adapter was written for. After a restart they are proved at start.
+    if not restarting and (adapters := getattr(data, "adapters", None)) is not None:
+        adapters.prove_soon()
     return {"ok": not failed, "updated": updated, "failed": failed,
             "up_to_date": [r["name"] for r in hacs_updates(hass)
                            if not r["waiting"] and r["name"] not in {u["name"] for u in updated} | set(unchecked)],

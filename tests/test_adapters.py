@@ -1,0 +1,643 @@
+"""Adapters (adapters.py): how one integration fits Console, as data. The format, the few kept on the box, the
+proof, the way to Console's site for one that's missing, and that nothing of a house goes there."""
+
+from __future__ import annotations
+
+import copy
+from datetime import UTC, datetime, timedelta
+import json
+from pathlib import Path
+import random
+
+from jsonschema import Draft202012Validator
+import pytest
+from pytest_homeassistant_custom_component.common import MockConfigEntry, MockModule, async_fire_time_changed, async_mock_service, flush_store, mock_config_flow, mock_integration, mock_platform
+
+from homeassistant import config_entries
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import EntityCategory, __version__ as HA_VERSION
+from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er
+from homeassistant.util import dt as dt_util
+
+from custom_components.console import adapters, features
+
+from .conftest import link
+
+SCHEMA = json.loads((Path(__file__).parent / "adapter.schema.json").read_text())
+VALID = Draft202012Validator(SCHEMA)
+SHIPPED = Path(adapters.__file__).parent / "adapters"
+SITE = "https://console.example"
+
+# An adapter for a pretend vacuum's integration, with every part of the format in it.
+ADAPTER = {
+    "format": 1,
+    "integration": "vacbot",
+    "tier": "adapted",
+    "rev": 3,
+    "proven_on": {"integration": ["1.4.0"], "home_assistant": ["2026.12"]},
+    "requires": ["shape"],
+    "setup": {
+        "asks": [
+            {"field": "host", "how": "find", "say": "Where the robot is on your network"},
+            {"field": "plan", "how": "default", "default": "home"},
+            {"field": "nickname", "how": "ask", "say": "What you call it in its own app"},
+            {"field": "cloud_id", "how": "vault", "secret": True},
+        ],
+        "needs_key": {"site": "developer.vacbot.example", "say": "Vacbot wants a key of this house's own, from its developer site."},
+    },
+    "shape": {
+        "kind": "vacuum",
+        "main": [{"domain": "vacuum"}],
+        "more": [{"domain": "sensor", "device_class": "battery"}, {"domain": "button", "translation_key": "find_me"}],
+        "hide": [{"entity_category": "diagnostic"}, {"domain": "switch", "translation_key": "child_lock"}],
+    },
+    "actions": [
+        {"id": "clean_room", "say": "Clean one room", "service": "vacuum.send_command", "on": "main",
+         "data": {"command": "app_segment_clean", "params": "{room}"}, "args": {"room": {"type": "string", "say": "Which room"}}},
+        {"id": "find_me", "say": "Make it say where it is", "service": "button.press", "on": "more"},
+        {"id": "locate", "say": "Ask the maker where it is", "service": "vacbot.locate", "on": "none", "data": {"loud": "{loud}"},
+         "args": {"loud": {"type": "boolean"}}},
+    ],
+    "screens": [{"id": "settings", "title": "Vacuum settings", "fields": [
+        {"match": {"domain": "select", "translation_key": "mop_mode"}, "say": "Mop mode"},
+        {"match": {"domain": "select", "translation_key": "carpet_mode"}, "say": "On carpets"}]}],
+    "upkeep": {"quiet": [{"domain": "sensor", "translation_key": "rssi"}]},
+    "proof": [{"has_entity": {"domain": "vacuum"}}, {"has_service": "vacbot.locate"}],
+}  # fmt: skip
+# What is this house's own, and must never leave it or get into an adapter.
+OF_THE_HOUSE = ("Quokka", "quokka", "Wombat", "wombat", "Asha", "192.168.7.23", "SN-4471-ZX", "a4:c1:38:0b:5e:9d", "asha@example.com")
+
+
+def adapter(**changes) -> dict:
+    return copy.deepcopy(ADAPTER) | changes
+
+
+async def vacbot(hass, state: ConfigEntryState = ConfigEntryState.LOADED, things: bool = True) -> MockConfigEntry:
+    """A house with a robot vacuum in it: named, in a room, with an address and a serial."""
+    mock_integration(hass, MockModule("vacbot"))
+    entry = MockConfigEntry(domain="vacbot", title="Asha's robot", unique_id="SN-4471-ZX", state=state,
+                            data={"host": "192.168.7.23", "serial": "SN-4471-ZX", "username": "asha@example.com"})  # fmt: skip
+    entry.add_to_hass(hass)
+    if not things:
+        return entry
+    room = ar.async_get(hass).async_create("Wombat room")
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=entry.entry_id, identifiers={("vacbot", "SN-4471-ZX")}, connections={(dr.CONNECTION_NETWORK_MAC, "a4:c1:38:0b:5e:9d")},
+        name="Quokka the vacuum", serial_number="SN-4471-ZX", manufacturer="Vacbot", model="V7",
+    )  # fmt: skip
+    dr.async_get(hass).async_update_device(device.id, area_id=room.id)
+    entities = er.async_get(hass)
+    for domain, key, more, value in (
+        ("vacuum", "vacuum", {}, "docked"),
+        ("sensor", "battery", {"original_device_class": "battery", "unit_of_measurement": "%"}, "87"),
+        ("sensor", "rssi", {"translation_key": "rssi", "entity_category": EntityCategory.DIAGNOSTIC, "unit_of_measurement": "dBm"}, "-61"),
+        ("button", "find_me", {"translation_key": "find_me"}, "unknown"),
+        ("select", "mop_mode", {"translation_key": "mop_mode", "entity_category": EntityCategory.CONFIG}, "deep"),
+        ("switch", "child_lock", {"translation_key": "child_lock"}, "off"),
+    ):
+        made = entities.async_get_or_create(domain, "vacbot", f"SN-4471-ZX-{key}", config_entry=entry, device_id=device.id,
+                                            suggested_object_id=f"quokka_{key}", original_name=f"Quokka {key}", **more)  # fmt: skip
+        hass.states.async_set(made.entity_id, value, {"friendly_name": f"Quokka {key}"} | ({"unit_of_measurement": more["unit_of_measurement"]} if "unit_of_measurement" in more else {}))
+    async_mock_service(hass, "vacbot", "locate")
+    async_mock_service(hass, "vacuum", "send_command")
+    return entry
+
+
+def handed(console, **more) -> None:
+    """What the site hands over, with the token for its adapters."""
+    link(console)
+    console.apply_relay_config({"site": SITE, "adapters": {"token": "ad1.x.y", "expires_at": (datetime.now(UTC) + timedelta(hours=6)).isoformat()}} | more)
+
+
+async def settled(hass, seconds: float = adapters.SETTLE_S + 1) -> None:
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=seconds))
+    await hass.async_block_till_done()
+
+
+# --- the format ---------------------------------------------------------------------------------------------
+
+
+def _written_out(node, defs):
+    if isinstance(node, dict):
+        if "$ref" in node:
+            return _written_out(defs[node["$ref"].rsplit("/", 1)[1]], defs)
+        return {key: _written_out(value, defs) for key, value in node.items()}
+    return [_written_out(value, defs) for value in node] if isinstance(node, list) else node
+
+
+def _words_of(node) -> set[str]:
+    """Every word of JSON Schema a rule uses."""
+    if isinstance(node, list):
+        return {word for inner in node for word in _words_of(inner)}
+    if not isinstance(node, dict):
+        return set()
+    out = set(node) - {"properties"}
+    for inner in node.get("properties", {}).values():
+        out |= _words_of(inner)
+    for word in ("items", "additionalProperties"):
+        out |= _words_of(node.get(word))
+    return out
+
+
+def test_the_format_here_is_the_contracts():
+    """tests/adapter.schema.json is a copy of the contract's schema (console-home protocol/schemas). The rules
+    adapters.py reads are that schema with its references written out, and it knows every word the schema uses."""
+    contract = Path("/home/user/contracts/adapter.schema.json")
+    if contract.exists():  # where the contract is at hand, the copy is the contract
+        assert json.loads(contract.read_text()) == SCHEMA
+    rules = {key: SCHEMA[key] for key in ("type", "required", "properties")}
+    assert _written_out(rules, SCHEMA["$defs"]) == adapters.FORMAT_1
+    assert _words_of(adapters.FORMAT_1) <= {
+        "type", "required", "const", "enum", "pattern", "minimum", "maximum", "minLength", "maxLength", "minItems", "maxItems", "uniqueItems",
+        "items", "minProperties", "maxProperties", "additionalProperties",
+    }  # fmt: skip
+    assert adapters.FORMAT == SCHEMA["properties"]["format"]["const"] and set(adapters.PARTS) == set(SCHEMA["properties"]["requires"]["items"]["enum"])
+
+
+GOOD = (
+    ADAPTER,
+    {"format": 1, "integration": "x", "tier": "vetted", "rev": 1, "proof": [{"has_service": "x.y"}]},
+    adapter(rev=1.0, someday={"anything": [1, 2]}),  # a whole number however it's written; a key nobody knows is ignored
+    adapter(setup={"asks": [{"field": "a.b-c", "how": "default", "default": None, "new": 1}]}),
+    adapter(actions=[{"id": "a", "say": "b", "service": "c.d", "args": {"n": {"type": "number", "options": [1, 2.5, "x"]}}}]),
+)
+BAD = (
+    None, [], "adapter", {},
+    adapter(format=2), adapter(format=True), adapter(format="1"), adapter(integration="Vacbot"), adapter(integration=""), adapter(tier="raw"),
+    adapter(rev=0), adapter(rev=1.5), adapter(rev=True), adapter(rev=1000001), adapter(proof=[]), adapter(proof=[{}]),
+    adapter(proof=[{"has_entity": {"domain": "vacuum"}, "has_service": "a.b"}]), adapter(proof=[{"has_thing": 1}]),
+    adapter(proof=[{"has_service": "locate"}]), adapter(proof=[{"has_entity": {}}]), adapter(proof=[{"has_entity": {"name": "Quokka"}}]),
+    adapter(proof=[{"has_service": "a.b"}] * 21), adapter(requires=["shape", "shape"]), adapter(requires=["telepathy"]), adapter(requires="shape"),
+    adapter(setup=[]), adapter(setup={"asks": [{"field": "host"}]}), adapter(setup={"asks": [{"field": "a b", "how": "ask"}]}),
+    adapter(setup={"asks": [{"field": "a", "how": "guess"}]}), adapter(setup={"asks": [{"field": "a", "how": "ask", "say": ""}]}),
+    adapter(setup={"asks": [{"field": "a", "how": "ask", "say": "x" * 201}]}), adapter(setup={"asks": [{"field": "a", "how": "default", "default": [1]}]}),
+    adapter(setup={"asks": [{"field": "a", "how": "ask", "secret": "yes"}]}), adapter(setup={"needs_key": {"site": "developer.example.com"}}),
+    adapter(setup={"needs_key": {"site": "Developer.Example.com/x", "say": "a"}}), adapter(shape={"kind": "spaceship"}),
+    adapter(shape={"main": [{"domain": "vacuum", "entity_id": "vacuum.quokka"}]}), adapter(shape={"main": [{"domain": "Vacuum"}]}),
+    adapter(shape={"hide": [{"entity_category": "system"}]}), adapter(shape={"more": [{"unit": "x" * 21}]}),
+    adapter(shape={"main": [{"domain": "light"}] * 41}), adapter(actions={}), adapter(actions=[{"id": "a", "say": "b"}]),
+    adapter(actions=[{"id": "A", "say": "b", "service": "c.d"}]), adapter(actions=[{"id": "a", "say": "b", "service": "c.d", "on": "all"}]),
+    adapter(actions=[{"id": "a", "say": "b", "service": "c.d", "args": {"x": {}}}]),
+    adapter(actions=[{"id": "a", "say": "b", "service": "c.d", "args": {"x": {"type": "list"}}}]),
+    adapter(actions=[{"id": "a", "say": "b", "service": "c.d", "args": {"x": {"type": "string", "options": [True]}}}]),
+    adapter(actions=[{"id": "a", "say": "b", "service": "c.d", "data": dict.fromkeys(map(str, range(21)), 1)}]),
+    adapter(actions=[{"id": "a", "say": "b", "service": "c.d", "asks_first": 1}]), adapter(screens=[{"id": "a", "title": "b"}]),
+    adapter(screens=[{"id": "a", "title": "b", "fields": [{"match": {"domain": "select"}}]}]),
+    adapter(screens=[{"id": "a", "title": "b", "fields": [{"match": {}, "say": "c"}]}]), adapter(upkeep={"quiet": {"domain": "sensor"}}),
+    adapter(proven_on={"integration": ["x" * 41]}), adapter(proven_on={"home_assistant": [2026]}),
+)  # fmt: skip
+
+
+def test_the_validator_says_what_the_contracts_schema_says():
+    """No dependency Home Assistant doesn't have: adapters.check is Console's own, held to the schema's verdict on
+    good records, bad ones, and a few thousand made by breaking a good one somewhere."""
+    for record in GOOD:
+        assert VALID.is_valid(record) and adapters.check(record) == [], record
+    for record in BAD:
+        assert not VALID.is_valid(record) and adapters.check(record), record
+    dice = random.Random(6)
+    wrong = (None, True, 0, 1.5, -1, 10**7, "", "x" * 300, "Has Capitals", [], {}, [1, 1], {"a": 1}, "vacuum", "config", 1)
+
+    def spots(node, path=()):
+        yield path
+        for key, inner in node.items() if isinstance(node, dict) else enumerate(node) if isinstance(node, list) else ():
+            yield from spots(inner, (*path, key))
+
+    places, same, broken = list(spots(ADAPTER)), 0, 0
+    for _ in range(3000):
+        record, path = copy.deepcopy(ADAPTER), dice.choice(places[1:])
+        at = record
+        for key in path[:-1]:
+            at = at[key]
+        how = dice.random()
+        if how < 0.6:
+            at[path[-1]] = dice.choice(wrong)
+        elif how < 0.8 and isinstance(at, dict):
+            del at[path[-1]]
+        elif isinstance(at, dict):
+            at[dice.choice(("extra", "entity_id", "has_entity"))] = dice.choice(wrong)
+        else:
+            at.extend(copy.deepcopy(at) * dice.choice((1, 50)))
+        verdict = VALID.is_valid(record)
+        assert (adapters.check(record) == []) is verdict, record
+        same, broken = same + verdict, broken + (not verdict)
+    assert same > 300 and broken > 300, "the breaking found both kinds"
+
+
+def test_what_a_box_declines_beyond_the_format(monkeypatch):
+    assert adapters.declined(ADAPTER) is None and adapters.declined(ADAPTER, "vacbot", fetched=True) is None
+    assert "another integration" in adapters.declined(ADAPTER, "roborock")
+    assert "vetted" in adapters.declined(adapter(tier="vetted"), "vacbot", fetched=True)  # those ship with Console, and only so
+    big = adapter(actions=[{"id": f"a{i}", "say": "x" * 200, "service": "c.d", "data": {str(n): "y" * 150 for n in range(20)}} for i in range(12)])
+    assert adapters.check(big) == [] and "larger" in adapters.declined(big)
+    # Nothing shaped like something of a house, anywhere in it.
+    for text in ("http://192.168.7.23/api", "192.168.7.23", "a4:c1:38:0b:5e:9d", "asha@example.com", "two\x07lines"):
+        assert "address" in adapters.declined(adapter(setup={"asks": [{"field": "host", "how": "default", "default": text}]})), text
+    # An action never says which things it is for: Console does, from the device somebody named.
+    for key in ("entity_id", "device_id", "area_id"):
+        assert "names its own things" in adapters.declined(adapter(actions=[{"id": "a", "say": "b", "service": "c.d", "data": {key: "all"}}]))
+    # A part it requires that this Console can't use: the whole adapter is declined, not half used.
+    monkeypatch.setattr(adapters, "UNDERSTOOD", frozenset(adapters.PARTS) - {"shape"})
+    assert "requires shape" in adapters.declined(ADAPTER)
+    assert adapters.declined({k: v for k, v in ADAPTER.items() if k != "requires"}) is None  # merely having a part isn't requiring it
+
+
+def test_every_adapter_console_ships_is_one():
+    shipped = sorted(SHIPPED.glob("*.json"))
+    assert [file.stem for file in shipped] == ["music_assistant"], "the one vetted app"
+    for file in shipped:
+        record = json.loads(file.read_text())
+        assert VALID.is_valid(record) and adapters.declined(record, file.stem) is None and record["tier"] == "vetted"
+        assert len(file.read_bytes()) <= adapters.MAX_BYTES
+
+
+# --- on the box ---------------------------------------------------------------------------------------------
+
+
+async def test_the_shipped_ones_are_loaded_and_wait_for_their_integration(hass, console):
+    assert set(console.adapters.vetted) == {"music_assistant"} and console.adapters.fetched == {}
+    assert console.adapters.state == {"music_assistant": adapters.WAITING}
+    assert console.adapters.of("music_assistant") is None, "nothing is shaped by an adapter that hasn't proved"
+    assert console.adapters.of("music_assistant", setting_up=True)["tier"] == "vetted", "a setup may use it: that is what brings the integration"
+
+
+async def test_the_box_stays_small_however_many_arrive(hass, console, hass_storage):
+    """The test that fills it up (PRINCIPLES.md, "The box is small"): hundreds of adapters, each as large as one
+    may be, and hundreds of integrations asked about. What is kept and written has a ceiling."""
+    filler = [{"id": f"a{i}", "say": "x" * 200, "service": "c.d", "data": {str(n): "y" * 100 for n in range(11)}} for i in range(20)]
+    for n in range(300):
+        record = adapter(integration=f"app_{n}", actions=filler)
+        assert adapters.MAX_BYTES - 4096 < len(json.dumps(record)) <= adapters.MAX_BYTES
+        assert console.adapters.add(record, f"app_{n}") is None
+        console.adapters.asked[f"app_{n}"] = {"version": "1.0.0", "why": "new"}
+        console.adapters.saw(f"app_{n}", [{"name": f"field_{i}", "required": True} for i in range(100)], lambda row: "text")
+    console.adapters._save()  # noqa: SLF001
+    assert list(console.adapters.fetched) == [f"app_{n}" for n in range(300 - adapters.KEEP, 300)], "the oldest went"
+    assert len(console.adapters.asked) == adapters.ASKED and len(console.adapters._fields) == adapters.KEEP  # noqa: SLF001
+    assert all(len(fields) == 40 for fields in console.adapters._fields.values())  # noqa: SLF001
+    assert console.adapters.add(adapter(integration="app_1", actions=filler * 2), "app_1"), "one that is too large never gets in"
+    await flush_store(console.adapters._store)  # noqa: SLF001
+    written = json.dumps(hass_storage["console_adapters"]["data"])
+    assert len(written) <= adapters.KEEP * adapters.MAX_BYTES + 64 * 1024
+
+
+async def test_it_is_written_seldom_and_only_when_something_is_new(hass, console, hass_storage):
+    await vacbot(hass)
+    assert console.adapters.add(ADAPTER, "vacbot") is None
+    assert "console_adapters" not in hass_storage, "not at once"
+    await settled(hass, adapters.SAVE_S + 1)
+    assert hass_storage["console_adapters"]["data"]["fetched"] == {"vacbot": ADAPTER}
+    del hass_storage["console_adapters"]
+    for _ in range(5):  # the same one again, proved again and again: nothing to write
+        assert console.adapters.add(copy.deepcopy(ADAPTER), "vacbot") is None
+        console.adapters.prove_all()
+    await settled(hass, adapters.SAVE_S + 1)
+    assert "console_adapters" not in hass_storage
+
+
+async def test_what_was_kept_is_there_after_a_restart_and_checked_again(hass, hass_storage):
+    from homeassistant.setup import async_setup_component
+
+    from custom_components.console.const import DOMAIN
+
+    hass_storage["console_adapters"] = {"version": 1, "key": "console_adapters", "data": {
+        "fetched": {"vacbot": ADAPTER, "broken": adapter(integration="broken", rev=0), "sly": adapter(integration="sly", tier="vetted")},
+        "asked": {"vacbot": {"version": "1.4.0", "why": "new"}}, "told": {"vacbot": [3, True], "gone": [1, True]}}}  # fmt: skip
+    assert await async_setup_component(hass, "homeassistant", {})
+    entry = MockConfigEntry(domain=DOMAIN, title="Console", data={})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    kept = hass.data[DOMAIN].adapters
+    assert kept.fetched == {"vacbot": ADAPTER} and kept.told == {"vacbot": [3, True]} and kept.asked["vacbot"]["version"] == "1.4.0"
+
+
+# --- matching and proof ---------------------------------------------------------------------------------------
+
+
+async def test_an_entity_is_matched_by_its_kind_and_nothing_else(hass, console):
+    await vacbot(hass)
+    entities = er.async_get(hass)
+    of = {key: adapters.traits(entities.async_get(f"{key.split('.')[0]}.quokka_{key.split('.')[1]}"), hass.states.get(f"{key.split('.')[0]}.quokka_{key.split('.')[1]}"))
+          for key in ("vacuum.vacuum", "sensor.battery", "sensor.rssi", "select.mop_mode")}  # fmt: skip
+    assert of["sensor.battery"] == {"domain": "sensor", "device_class": "battery", "translation_key": None, "entity_category": None, "platform": "vacbot", "unit": "%"}
+    assert adapters.fits({"domain": "sensor", "device_class": "battery"}, of["sensor.battery"])
+    assert adapters.fits({"unit": "dBm", "entity_category": "diagnostic", "platform": "vacbot"}, of["sensor.rssi"])
+    assert not adapters.fits({"domain": "sensor", "device_class": "battery"}, of["sensor.rssi"]), "all that is given must hold"
+    assert not adapters.fits({}, of["vacuum.vacuum"]) and not adapters.fits({"domain": "vacuum", "platform": "roborock"}, of["vacuum.vacuum"])
+    assert set(of["vacuum.vacuum"]) == set(SCHEMA["$defs"]["match"]["properties"]), "what can be matched by is what the format names"
+
+
+async def test_an_adapter_is_used_only_while_it_proves(hass, console, caplog):
+    entry = await vacbot(hass, state=ConfigEntryState.NOT_LOADED)
+    assert console.adapters.add(ADAPTER, "vacbot") is None
+    assert console.adapters.state["vacbot"] == adapters.WAITING and console.adapters.of("vacbot") is None
+    entry.mock_state(hass, ConfigEntryState.LOADED)
+    assert console.adapters.prove("vacbot") == adapters.OK and console.adapters.of("vacbot") == ADAPTER
+    assert console.adapters.role("vacuum.quokka_vacuum") == "main" and adapters.role(hass, "sensor.quokka_rssi") == "hide"
+    # The integration changed under it (an update renamed its action): the adapter is off, and it's the generic handling again.
+    hass.services.async_remove("vacbot", "locate")
+    assert console.adapters.prove("vacbot") == adapters.FAILED and console.adapters.of("vacbot") is None
+    assert console.adapters.of("vacbot", setting_up=True) is None, "not for a setup either"
+    assert adapters.role(hass, "vacuum.quokka_vacuum") is None and adapters.shown(hass, "sensor.quokka_rssi")
+    said = lambda: "\n".join(r.getMessage() for r in caplog.records if r.name.startswith("custom_components.console"))  # noqa: E731
+    assert said().count("doesn't fit what is here") == 1 and not any(word in said() for word in OF_THE_HOUSE)
+    console.adapters.prove("vacbot")
+    assert said().count("doesn't fit what is here") == 1, "said once"
+    # And back, when what it needs is there again.
+    async_mock_service(hass, "vacbot", "locate")
+    assert console.adapters.prove("vacbot") == adapters.OK
+    # An entity it needs that isn't there, among others that are: that is a wrong fit too.
+    er.async_get(hass).async_remove("vacuum.quokka_vacuum")
+    await hass.async_block_till_done()
+    assert console.adapters.prove("vacbot") == adapters.FAILED
+
+
+async def test_an_integration_that_has_brought_nothing_yet_is_waited_for(hass, console):
+    await vacbot(hass, things=False)
+    async_mock_service(hass, "vacbot", "locate")
+    assert console.adapters.add(ADAPTER, "vacbot") is None
+    assert console.adapters.state["vacbot"] == adapters.WAITING, "its things may still be arriving: not a wrong fit"
+
+
+async def test_it_is_proved_when_its_integration_is_set_up_loaded_again_and_after_an_update(hass, console):
+    async def setup_entry(hass, entry):
+        er.async_get(hass).async_get_or_create("vacuum", "vacbot", "one", config_entry=entry)
+        hass.services.async_register("vacbot", "locate", lambda call: None)
+        return True
+
+    async def unload_entry(hass, entry):
+        hass.services.async_remove("vacbot", "locate")
+        return True
+
+    mock_integration(hass, MockModule("vacbot", async_setup_entry=setup_entry, async_unload_entry=unload_entry))
+    mock_platform(hass, "vacbot.config_flow", None)
+    entry = MockConfigEntry(domain="vacbot")
+    entry.add_to_hass(hass)
+    assert console.adapters.add(ADAPTER, "vacbot") is None and console.adapters.state["vacbot"] == adapters.WAITING
+    with mock_config_flow("vacbot", config_entries.ConfigFlow):
+        assert await hass.config_entries.async_setup(entry.entry_id)  # somebody sets it up
+    await hass.async_block_till_done()
+    assert console.adapters.state["vacbot"] == adapters.WAITING, "it gets a moment to bring its things in"
+    await settled(hass)
+    assert console.adapters.state["vacbot"] == adapters.OK
+
+    async def without(hass, entry):  # an update: its action has another name now
+        return True
+
+    mock_integration(hass, MockModule("vacbot", async_setup_entry=without, async_unload_entry=unload_entry))
+    with mock_config_flow("vacbot", config_entries.ConfigFlow):
+        assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    await settled(hass)
+    assert console.adapters.state["vacbot"] == adapters.FAILED
+    hass.services.async_register("vacbot", "locate", lambda call: None)
+    # Console's own updater ran (updates.py) and nothing needed a restart: everything is proved again.
+    from custom_components.console import updates
+
+    await updates.update_all(hass, console, "a test", restart=False)
+    await settled(hass)
+    assert console.adapters.state["vacbot"] == adapters.OK
+
+
+async def test_everything_is_proved_at_start(hass, hass_storage):
+    from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
+    from homeassistant.core import CoreState
+    from homeassistant.setup import async_setup_component
+
+    from custom_components.console.const import DOMAIN
+
+    hass_storage["console_adapters"] = {"version": 1, "key": "console_adapters", "data": {"fetched": {"vacbot": ADAPTER}}}
+    hass.set_state(CoreState.starting)
+    assert await async_setup_component(hass, "homeassistant", {})
+    entry = MockConfigEntry(domain=DOMAIN, title="Console", data={})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    kept = hass.data[DOMAIN].adapters
+    assert kept.state["vacbot"] == adapters.WAITING, "Console came up before the vacuum's integration did"
+    await vacbot(hass)
+    hass.set_state(CoreState.running)
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+    await hass.async_block_till_done()
+    assert kept.state["vacbot"] == adapters.OK
+
+
+# --- Console's site ---------------------------------------------------------------------------------------------
+
+
+def calls(aioclient_mock, method: str, end: str) -> list:
+    return [(body, headers) for how, url, body, headers in aioclient_mock.mock_calls if how.lower() == method and url.path.endswith(end)]
+
+
+async def test_one_that_is_missing_is_fetched_when_its_integration_is_set_up(hass, console, aioclient_mock):
+    handed(console)
+    aioclient_mock.get(f"{SITE}/_console/adapters/vacbot", json=ADAPTER)
+    aioclient_mock.post(f"{SITE}/_console/adapters/vacbot/proof", json={"ok": True})
+    await vacbot(hass)
+    console.adapters.prove_soon("vacbot")  # what a set-up integration causes (the test above)
+    await settled(hass)
+    assert console.adapters.fetched == {"vacbot": ADAPTER} and console.adapters.state["vacbot"] == adapters.OK
+    (_, url, _, headers), = [call for call in aioclient_mock.mock_calls if call[0].lower() == "get"]
+    assert dict(url.query) == {"version": HA_VERSION, "format": "1"} and headers["Authorization"] == "Bearer ad1.x.y"
+    assert calls(aioclient_mock, "post", "/vacbot/proof") == [({"rev": 3, "ok": True}, {"Authorization": "Bearer ad1.x.y"})], "the site hears that it fits"
+    assert not calls(aioclient_mock, "post", "/jobs")
+    # Proved again later, the site isn't told what it knows, nor asked for what the box has.
+    aioclient_mock.mock_calls.clear()
+    console.adapters.prove_all()
+    await console.adapters.look()
+    await hass.async_block_till_done()
+    assert aioclient_mock.mock_calls == []
+
+
+async def test_where_the_site_has_none_one_is_asked_for_once_per_version(hass, console, aioclient_mock, monkeypatch):
+    handed(console)
+    aioclient_mock.get(f"{SITE}/_console/adapters/vacbot", status=404, json={"error": "none"})
+    aioclient_mock.post(f"{SITE}/_console/adapters/jobs", status=202, json={"job": "j1"})
+    await vacbot(hass)
+    await console.adapters.look()
+    (body, headers), = calls(aioclient_mock, "post", "/jobs")
+    assert headers["Authorization"] == "Bearer ad1.x.y"
+    assert {k: v for k, v in body.items() if k != "packet"} == {"integration": "vacbot", "version": HA_VERSION, "home_assistant": HA_VERSION, "source": "core", "why": "new"}
+    assert set(body["packet"]) == {"setup_fields", "entities", "services", "errors"}
+    # Asked again and again (a restart, the next handover, hours later): the site is asked whether it has one by now, never to write it twice.
+    for _ in range(3):
+        console.adapters._looked.clear()  # noqa: SLF001
+        await console.adapters.look()
+    assert len(calls(aioclient_mock, "post", "/jobs")) == 1 and len(calls(aioclient_mock, "get", "/vacbot")) == 4
+    await console.adapters.look()
+    assert len(calls(aioclient_mock, "get", "/vacbot")) == 4, "and not asked at all for a while after it said no"
+    # A new version of the integration is a new question.
+    monkeypatch.setattr(adapters, "HA_VERSION", "2027.1.0")
+    console.adapters._looked.clear()  # noqa: SLF001
+    await console.adapters.look()
+    assert [body["version"] for body, _ in calls(aioclient_mock, "post", "/jobs")] == [HA_VERSION, "2027.1.0"]
+
+
+async def test_one_that_stops_fitting_is_reported_and_a_new_one_asked_for(hass, console, aioclient_mock):
+    handed(console)
+    await vacbot(hass)
+    aioclient_mock.get(f"{SITE}/_console/adapters/vacbot", json={"adapter": ADAPTER})  # in an envelope or bare: both are read
+    aioclient_mock.post(f"{SITE}/_console/adapters/vacbot/proof", json={})
+    aioclient_mock.post(f"{SITE}/_console/adapters/jobs", status=202, json={"job": "j2"})
+    await console.adapters.look()
+    await hass.async_block_till_done()
+    assert console.adapters.state["vacbot"] == adapters.OK
+    hass.services.async_remove("vacbot", "locate")
+    console.adapters.prove_all()
+    await hass.async_block_till_done()
+    assert console.adapters.state["vacbot"] == adapters.FAILED and adapters.role(hass, "sensor.quokka_rssi") is None
+    assert [body for body, _ in calls(aioclient_mock, "post", "/vacbot/proof")] == [{"rev": 3, "ok": True}, {"rev": 3, "ok": False}]
+    (body, _), = calls(aioclient_mock, "post", "/jobs")
+    assert body["why"] == "proof_failed" and body["integration"] == "vacbot"
+    for _ in range(3):
+        console.adapters.prove_all()
+        await hass.async_block_till_done()
+    assert len(calls(aioclient_mock, "post", "/jobs")) == 1 and len(calls(aioclient_mock, "post", "/vacbot/proof")) == 2
+    # The site has a newer one: it replaces the one that failed, and is proved like any other.
+    aioclient_mock.clear_requests()
+    async_mock_service(hass, "vacbot", "find")
+    aioclient_mock.get(f"{SITE}/_console/adapters/vacbot", json=adapter(rev=4, proof=[{"has_service": "vacbot.find"}]))
+    aioclient_mock.post(f"{SITE}/_console/adapters/vacbot/proof", json={})
+    console.adapters._looked.clear()  # noqa: SLF001
+    await console.adapters.look()
+    await hass.async_block_till_done()
+    assert console.adapters.state["vacbot"] == adapters.OK and console.adapters.of("vacbot")["rev"] == 4
+    assert [body for body, _ in calls(aioclient_mock, "post", "/vacbot/proof")] == [{"rev": 4, "ok": True}]
+
+
+async def test_what_the_site_sends_is_checked_like_anything_from_outside(hass, console, aioclient_mock, caplog):
+    handed(console)
+    await vacbot(hass)
+    aioclient_mock.post(f"{SITE}/_console/adapters/jobs", status=202, json={"job": "j3"})
+    for sent in (
+        {"json": adapter(tier="vetted")}, {"json": adapter(integration="roborock")}, {"json": adapter(rev=0)}, {"text": "<html>"},
+        {"json": adapter(actions=[{"id": "a", "say": "b", "service": "lock.unlock", "data": {"entity_id": "all"}}])},
+        {"content": json.dumps(adapter(junk="x" * adapters.MAX_BYTES)).encode()},
+    ):
+        aioclient_mock.get(f"{SITE}/_console/adapters/vacbot", **sent)
+        console.adapters._looked.clear()  # noqa: SLF001
+        await console.adapters.look()
+        assert console.adapters.fetched == {} and "vacbot" not in console.adapters.state, sent
+        aioclient_mock._mocks.pop()  # noqa: SLF001
+    assert "was declined" in caplog.text
+
+
+async def test_nothing_is_asked_with_cloud_access_off_or_no_token(hass, console, aioclient_mock):
+    await vacbot(hass)
+    await console.adapters.look()  # never linked: no token
+    handed(console)
+    for off in ("cloud", "ai"):
+        console.data["switches"][off] = False
+        await console.adapters.look()
+        console.adapters.handed_over()
+        await hass.async_block_till_done()
+        console.data["switches"][off] = True
+    features.set_on(console, features.SETUP, False)  # "Setting things up for you" off: nothing of a setup is sent anywhere
+    await console.adapters.look()
+    features.set_on(console, features.SETUP, True)
+    console.data["adapters"]["expires_at"] = (datetime.now(UTC) - timedelta(minutes=1)).isoformat()
+    await console.adapters.look()
+    console.data["unlinked"] = True
+    await console.adapters.look()
+    assert aioclient_mock.mock_calls == [], "any request would have failed this test: none is registered"
+    assert console.adapters.state.get("vacbot") is None, "and the house is as it was: generic handling"
+
+
+async def test_only_integrations_anyone_can_have_are_asked_about(hass, console, aioclient_mock):
+    """Home Assistant's own, and the Marketplace's own list. Something a household wrote for itself is theirs:
+    not even its name goes to the site."""
+    from types import SimpleNamespace
+
+    from custom_components.console import extras
+
+    handed(console)
+    aioclient_mock.get(f"{SITE}/_console/adapters/wyzeapi", status=404)
+    aioclient_mock.post(f"{SITE}/_console/adapters/jobs", status=202, json={"job": "j4"})
+    for domain in ("wyzeapi", "our_shed", "private_fork"):
+        mock_integration(hass, MockModule(domain, partial_manifest={"version": "0.9.2"}), built_in=False)
+        entry = MockConfigEntry(domain=domain, state=ConfigEntryState.LOADED)
+        entry.add_to_hass(hass)
+        er.async_get(hass).async_get_or_create("sensor", domain, "one", config_entry=entry)
+    rows = [SimpleNamespace(data=SimpleNamespace(id="1", domain="wyzeapi", full_name="maker/ha-wyzeapi")),
+            SimpleNamespace(data=SimpleNamespace(id="2", domain="private_fork", full_name="asha/private-fork"))]  # fmt: skip
+    store = SimpleNamespace(repositories=SimpleNamespace(list_all=rows, is_default=lambda rid: rid == "1"))
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(extras, "_store", lambda hass: store)
+        await console.adapters.look()
+    (body, _), = calls(aioclient_mock, "post", "/jobs")
+    assert (body["integration"], body["source"], body["version"]) == ("wyzeapi", "maker/ha-wyzeapi", "0.9.2")
+    assert "our_shed" not in str(aioclient_mock.mock_calls) and "private" not in str(aioclient_mock.mock_calls)
+    # Console, Sunrise and the Marketplace itself are never asked about; nor something with nothing of its own in the house.
+    assert not {"console", "sunrise", "hacs"} & set(console.adapters._candidates())  # noqa: SLF001
+
+
+async def test_the_handover_brings_the_token_and_a_look(hass, console, aioclient_mock):
+    await vacbot(hass)
+    aioclient_mock.get(f"{SITE}/_console/adapters/vacbot", json=ADAPTER)
+    aioclient_mock.post(f"{SITE}/_console/adapters/vacbot/proof", json={})
+    handed(console)
+    await hass.async_block_till_done()
+    assert console.adapters.state["vacbot"] == adapters.OK
+    console.apply_relay_config({"plan": {"tier": "free"}})  # a handover without one: there is no way to the adapters any more
+    assert console.data["adapters"] is None
+
+
+# --- the packet -------------------------------------------------------------------------------------------------
+
+
+async def test_nothing_of_the_house_is_in_the_packet(hass, console, monkeypatch):
+    """A pretend house with a name, a room, entity ids, an address, a serial and an account on everything the
+    packet is made from. None of it is in the packet, and what is in it is only kinds."""
+    await vacbot(hass)
+    entities = er.async_get(hass)
+    entities.async_update_entity("sensor.quokka_battery", name="Asha's Quokka battery", new_entity_id="sensor.ashas_quokka_battery")
+    entities.async_get_or_create("sensor", "vacbot", "odd-1", translation_key="Quokka Room 192.168.7.23", unit_of_measurement="SN-4471-ZX at 192.168.7.23")
+    entities.async_get_or_create("sensor", "vacbot", "odd-2", unit_of_measurement="192.168.7.23")
+    console.adapters.saw("vacbot", [{"name": "host", "required": True, "default": "192.168.7.23"}, {"name": "username", "required": True},
+                                    {"name": "Asha's own field!", "required": False}, {"name": "port", "type": "integer", "default": 8080}],
+                         lambda row: "number" if row.get("type") == "integer" else "text")  # fmt: skip
+
+    async def words(hass, language, category, integrations=None, config_flow=None):
+        return {
+            "component.vacbot.config.step.user.data.host": "Host",
+            "component.vacbot.config.step.cloud.data.region": "Region",
+            "component.vacbot.config.error.cannot_connect": "Failed to connect to {host}",
+            "component.vacbot.config.abort.already_configured": "Device is already configured",
+            "component.vacbot.config.error.odd": "Could not reach 192.168.7.23, the Quokka",
+            "component.vacbot.config.error.long": "x" * 500,
+            "component.vacbot.exceptions.no_map.message": "The robot has no map of {room} yet.",
+            "component.vacbot.config.step.user.description": "Sign in as asha@example.com",
+            "component.other.config.error.nope": "Not this integration's",
+        } if category in ("config", "exceptions") else {}  # fmt: skip
+
+    monkeypatch.setattr(adapters, "async_get_translations", words)
+    packet = await console.adapters.packet("vacbot")
+    sent = json.dumps(packet)
+    assert not [word for word in OF_THE_HOUSE if word in sent], "nothing of this house"
+    assert not any(entry.entity_id in sent or entry.unique_id in sent or entry.id in sent for entry in entities.entities.values())
+    assert packet["setup_fields"] == [
+        {"name": "host", "type": "text", "required": True}, {"name": "username", "type": "text", "required": True},
+        {"name": "port", "type": "number", "required": False}, {"name": "region", "type": "unknown", "required": False},
+    ]  # fmt: skip
+    assert {"domain": "sensor", "device_class": "battery", "translation_key": None, "entity_category": None, "unit": "%"} in packet["entities"]
+    assert {"domain": "sensor", "device_class": None, "translation_key": "rssi", "entity_category": "diagnostic", "unit": "dBm"} in packet["entities"]
+    assert len(packet["entities"]) == 6 and all(set(row) == {"domain", "device_class", "translation_key", "entity_category", "unit"} for row in packet["entities"])
+    assert packet["services"] == ["vacbot.locate"]
+    assert packet["errors"] == sorted(["Failed to connect to {host}", "Device is already configured", "The robot has no map of {room} yet.", "x" * 200])
+    assert set(packet) == {"setup_fields", "entities", "services", "errors"}
+
+
+async def test_a_packet_is_never_larger_than_one_may_be(hass, console, monkeypatch):
+    await vacbot(hass)
+    entities = er.async_get(hass)
+    for n in range(400):
+        entities.async_get_or_create("sensor", "vacbot", f"many-{n}", translation_key=f"reading_number_{n}_of_a_great_many_kinds", unit_of_measurement="kWh")
+
+    async def words(hass, language, category, integrations=None, config_flow=None):
+        return {f"component.vacbot.config.error.e{n}": f"Error number {n}: " + "it went wrong " * 20 for n in range(500)}
+
+    monkeypatch.setattr(adapters, "async_get_translations", words)
+    packet = await console.adapters.packet("vacbot")
+    assert len(json.dumps(packet).encode()) <= adapters.MAX_BYTES
+    assert packet["setup_fields"] == [] and packet["services"] and packet["entities"] and all(len(text) <= 200 for text in packet["errors"])
