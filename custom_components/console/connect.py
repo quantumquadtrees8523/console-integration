@@ -28,8 +28,6 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-ADD = "/config/integrations/dashboard/add?domain="  # Home Assistant's own setup window
-ENTRY = "/config/integrations/integration/"  # and its own page of one thing that's already here
 SCREEN = "/console-home/add?setup="  # Console's: it only opens a setup that's already going, or offers to start one
 CREDENTIALS = "application_credentials"  # where Home Assistant keeps the keys somebody saved
 PROVIDER_S = 5  # how long Home Assistant's cloud has to say which services it signs in to
