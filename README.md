@@ -161,6 +161,21 @@ in Console's chat and Console opens a web browser and does it there. It's for ad
 - The agent that uses the website knows only what you asked for. It can't see or touch the house.
 - It has a switch of its own under AI features.
 
+
+## Using a maker's app for you
+
+Some things in a house can only be done in their maker's app. In a house that has a phone of its own for that (an Android
+phone made of software, which isn't part of a normal install yet), an administrator can ask Console to use one.
+
+- **You see it.** The phone is in the bar at the side of the chat, with what Console is doing on it. **Stop** ends it.
+  **Take over** gives it to you: tap and type on the picture, and Console neither looks nor touches until you give it back.
+- **You sign in once.** The first time an app wants a password you type it on the phone yourself. When you're in, Console
+  keeps that password in the house's keys, unread, and signs in there by itself next time. Untick **Keep a password I type
+  in the house's keys** if you'd rather it didn't. It tells you what it kept, and you can remove it under **Keys**.
+- **It doesn't keep** a password the app was still asking for, one it can't be sure of all of, one for Wi-Fi, or one typed
+  in a web browser on the phone.
+- It asks before the same things as on a website: money, a new account, terms, locks, garage doors, alarms and heat.
+
 ## What only an administrator may do
 
 An administrator says it in the chat ("only I change the heating") and Sunrise keeps it as a house rule: everyone

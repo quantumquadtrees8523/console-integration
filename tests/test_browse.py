@@ -638,6 +638,37 @@ async def test_the_side_bar_opens_hands_over_and_stops(page, site):
     assert "drive-back stop" in await shows("stop")
 
 
+async def test_the_side_bar_shows_the_phone_and_takes_what_is_done_on_it(page, site):
+    """Owner, 2026-12-31: "this android use should be shown in chat"."""
+
+    async def shows(words: str) -> str:
+        async with asyncio.timeout(10):
+            while words not in (text := (await page.read())["text"]):
+                await asyncio.sleep(0.1)
+        return text
+
+    await page.go(f"{site.address}/phone-bar")
+    closed = await shows("Opening Lights")
+    assert "“Stop Console and put the phone down”" in closed and "picture" not in closed
+    await page.press(number(closed, "Watch"))
+    assert "“Type on the phone”" not in await shows("picture")
+    await page.press(number(await shows("“Take over”"), "Take over"))
+    theirs = await shows("It's yours. Console isn't looking.")
+    assert "“Type on the phone”" in theirs and "Keep a password I type in the house's keys" in theirs and "Open it on its own" not in theirs
+    await page.fill(number(theirs, "Type on the phone"), "hunter-seven")
+    await page.press(number(theirs, "Send"))
+    await shows('{"text":"hunter-seven"}+keep')
+    await page.press(number(await shows("Keep a password"), "Keep a password I type in the house's keys"))
+    await shows("{}+drop")
+    await page._ask("Runtime.evaluate", {"expression": "tap(.5,.25);tap(.5,.8,.5,.2)"})
+    text = await shows('"to_x"')
+    assert re.search(r'\{"x":1(79|80|81),"y":1(79|80|81)\}\+drop', text)
+    await page.press(number(text, "Back"))
+    await page.press(number(await shows('{"key":"back"}'), "Give it back"))
+    await page.press(number(await shows("Console is using it."), "Stop Console and put the phone down"))
+    assert "drive-back" in await shows("stop")
+
+
 async def test_stop_beside_the_browser_ends_it_whoever_has_it(hass, house, script, monkeypatch):
     asking, browser = await taken_over(hass, house, script, monkeypatch)
     await house.browsers.halt("somebody-else", browser.id)

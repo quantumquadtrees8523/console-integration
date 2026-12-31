@@ -45,8 +45,9 @@ from .voices import Voices
 from .style import Style
 from .suggestions import Suggestions
 from .support import Support
-from . import vault
+from . import phone, vault
 from .search import Search
+from .phone import Phones
 from .vault import Vault
 
 _LOGGER = logging.getLogger(__name__)
@@ -125,6 +126,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     entry.async_on_unload(async_at_started(hass, warm_up))
     data.browsers = Browsers(hass, data)
+    data.phones = Phones(hass, data)  # the house's own phone, for makers' apps (phone.py)
     # The house's keys and web search (vault.py, search.py): owner, 2026-12-30.
     data.vault = Vault(hass, data)
     await data.vault.async_load()
@@ -177,6 +179,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             hass.http.register_view(view())
         websocket_api.async_setup(hass)
         vault.async_setup(hass)
+        phone.async_setup(hass)
         desktop.async_setup(hass)
         setup_api.async_setup(hass)
         # Screens in the chat, and Console's own look on every page (owner, 2026-12-30), one block.
@@ -262,11 +265,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     async def person_gone(event) -> None:
         await data.voices.forget(event.data["user_id"])
         await data.browsers.forget(event.data["user_id"])  # and the websites it was signed in to
+        await data.phones.forget(event.data["user_id"])
 
     entry.async_on_unload(hass.bus.async_listen(EVENT_USER_REMOVED, person_gone))
 
     async def shutting_down(_event) -> None:
         await data.browsers.close_all()
+        await data.phones.close_all()
 
     hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, shutting_down)
     for event in (EVENT_USER_ADDED, EVENT_USER_UPDATED, EVENT_USER_REMOVED):
@@ -299,6 +304,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         data.nudges.stop()
         data.box.stop()
         await data.browsers.close_all()
+        await data.phones.close_all()
         hass.services.async_remove(DOMAIN, "rebuild_dashboard")
         frontend.async_remove_panel(hass, PANEL_URL)
         if music_app.PANEL_URL in hass.data.get(frontend.DATA_PANELS, {}):

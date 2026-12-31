@@ -14,6 +14,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 
 from . import backups, dashboard, devices, features, knows, metrics, overlap, preferences, suggestions, voice, wipe, wording
+from .browse import Browsers
 from .const import DOMAIN, PATH_CHAT, ROUTE_LOCAL
 from .history import new_id
 from .status import status
@@ -699,26 +700,33 @@ async def ws_update_now(hass: HomeAssistant, connection: websocket_api.ActiveCon
     connection.send_result(msg["id"], done)
 
 
+def _in_use(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> Browsers:
+    """Which of the two this person's side bar shows: the house's phone, or a web browser."""
+    data = hass.data[DOMAIN]
+    return data.phones if data.phones.has(connection.user.id, msg["browser"]) else data.browsers
+
+
 @websocket_api.websocket_command({vol.Required("type"): "console/browser/view", vol.Required("browser"): str})
 @callback
 def ws_browser_view(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """The web browser Console is using for this person (browse.py), to watch or use in the chat. Its address is control
-    of it, so only they get it, only while it's open, and nothing here keeps it."""
-    connection.send_result(msg["id"], hass.data[DOMAIN].browsers.view(connection.user.id, msg["browser"]))
+    of it, so only they get it, only while it's open, and nothing here keeps it. Or the house's phone (phone.py), whose
+    pictures and touches go another way."""
+    connection.send_result(msg["id"], _in_use(hass, connection, msg).view(connection.user.id, msg["browser"]))
 
 
 @websocket_api.websocket_command({vol.Required("type"): "console/browser/drive", vol.Required("browser"): str, vol.Required("mine"): bool, vol.Optional("note", default=""): str})
 @callback
 def ws_browser_drive(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """Take that browser over from the agent (`mine`), or give it back, with a few words for it if there are any."""
-    connection.send_result(msg["id"], hass.data[DOMAIN].browsers.drive(connection.user.id, msg["browser"], msg["mine"], msg["note"]))
+    connection.send_result(msg["id"], _in_use(hass, connection, msg).drive(connection.user.id, msg["browser"], msg["mine"], msg["note"]))
 
 
 @websocket_api.websocket_command({vol.Required("type"): "console/browser/stop", vol.Required("browser"): str})
 @websocket_api.async_response
 async def ws_browser_stop(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """Stop, from beside the browser itself: whatever Console is doing in it ends, and it closes."""
-    await hass.data[DOMAIN].browsers.halt(connection.user.id, msg["browser"])
+    await _in_use(hass, connection, msg).halt(connection.user.id, msg["browser"])
     connection.send_result(msg["id"], {"open": False})
 
 

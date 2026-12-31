@@ -17,6 +17,7 @@ from .state import next_reset
 async def facts(hass: HomeAssistant, user_id: str | None = None) -> dict[str, Any]:
     data = hass.data[DOMAIN]
     no_browser = await data.browsers.why_not(user_id)
+    no_phone = await data.phones.why_not(user_id)
     no_search = await data.search.why_not(user_id)
     user = await hass.auth.async_get_user(user_id) if user_id else None
     sunrise = hass.data.get("integrations", {}).get("sunrise")
@@ -96,6 +97,7 @@ async def facts(hass: HomeAssistant, user_id: str | None = None) -> dict[str, An
             "keep house rules: what an administrator says only administrators may do here is refused to everyone else (house_rules)",
             "make routines for anyone signed in, from the things they can switch by asking; only an administrator can make any other",
             *(["use a website for an administrator, in this chat: fill in forms, do something in an account. It signs in with a login the house keeps for that website, and can make a key in an account the house has and keep it. How much it does without asking is the acting setting, and it always asks before money, a new account, agreeing to terms, locks, garage doors, alarms and heat. They can watch the browser in the bar at the side, stop it and take it over (browse)"] if not no_browser else []),
+            *(["use a maker's app for an administrator, in this chat, on a phone of the house's own: get it from the store, sign in and do something in it. They see the phone in the bar at the side and can stop it or take it over. A first sign-in is theirs to do, and the password they type goes to the house's keys, unread. It always asks before money, a new account, terms, locks, garage doors, alarms and heat (phone)"] if not no_phone else []),
             *(["search the web for anything the house itself can't answer, and say which website a fact is from (search)"] if not no_search else []),
             *(["keep the house's keys, passwords and notes, sealed on this box, and use them for an administrator: to connect a service, or to sign in to a website. It uses one without ever seeing it or saying it. Administrators see, add and change them in Console settings, under Keys (vault)"] if user and user.is_admin else []),
             "connect a service or a phone, doing every step it can itself: what only the person can give (a sign-in on the maker's page, a key the house doesn't hold yet) is asked for with a button, never in words (connect)",
@@ -108,6 +110,7 @@ async def facts(hass: HomeAssistant, user_id: str | None = None) -> dict[str, An
             "open the router's pages",
             "type a code that was sent to someone's phone or email, a card number, or a password the house doesn't keep: the person types those themselves",
             *([f"use a website: {no_browser}"] if no_browser else []),
+            *([f"use a maker's app: {no_phone}"] if no_phone and data.data.get("phone") else []),
             *([f"search the web: {no_search}"] if no_search else []),
             "run commands on the box or install software",
             "read a password, key or token, or say one out loud: the box puts it where it goes, and only an administrator sees one, in Console settings",

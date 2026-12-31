@@ -88,10 +88,10 @@ async def test_with_suggestions_in_chat_off_the_card_gets_none(hass, console, ha
 
 
 async def test_erasing_data_never_turns_a_feature_back_on(hass, console):
-    for key in (features.AGENT, features.PRO, features.WEEKLY, features.STYLE, features.SETUP, features.CHIPS, features.BROWSER, features.SEARCH):
+    for key in (features.AGENT, features.PRO, features.WEEKLY, features.STYLE, features.SETUP, features.CHIPS, features.BROWSER, features.SEARCH, features.PHONE):
         features.set_on(console, key, False)
     await console.async_erase()
-    assert [console.feature(k) for k in features.BY_KEY] == [False] * 8
+    assert [console.feature(k) for k in features.BY_KEY] == [False] * 9
 
 
 async def test_the_page_is_called_console_settings_and_has_an_ai_features_tab(hass, console, hass_client):

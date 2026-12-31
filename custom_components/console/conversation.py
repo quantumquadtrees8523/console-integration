@@ -76,6 +76,7 @@ from .stop import GRACE_S, Stop, Stopped
 from .trail import LabelGate, Trail, tool_step
 
 _LOGGER = logging.getLogger(__name__)
+USING = ("browse", "phone")  # tools that hand the job to an agent of its own, and end the request with what it says
 WEBSITE = "website"  # marks a reply in the chat log that a website had a hand in (browse.quoted)
 TRAIL: ContextVar[Trail | None] = ContextVar("console_trail", default=None)  # the running request's, for what is said without one
 
@@ -529,9 +530,10 @@ class ConsoleAgent(conversation.ConversationEntity):
                 return self._stopped(user_input, chat_log, trail, stop, Turn(ROUTE_LOCAL), len(chat_log.content))
         if (forgot := await self.data.vault.answered(user_id, user_input.text)) is not None:  # a yes or no to forgetting a key
             return self._say(user_input, chat_log, forgot, ROUTE_LOCAL, "setup", True)
-        if PATH.get() == PATH_CHAT and (what := self.data.browsers.answered(user_id, chat_log.conversation_id, user_input.text)):
+        using, what = self._waiting(user_id, chat_log.conversation_id, user_input.text) if PATH.get() == PATH_CHAT else (None, None)
+        if using is not None:
             try:
-                came = await self.data.browsers.answer(user_id, what, user_input.text, stop, trail)
+                came = await using.answer(user_id, what, user_input.text, stop, trail)
             except Stopped:
                 return self._stopped(user_input, chat_log, trail, stop, Turn(ROUTE_FULL), len(chat_log.content))
             turn = Turn(ROUTE_FULL if came.cost_usd else ROUTE_LOCAL, choices=came.choices, website=True, view=came.view, cost_usd=came.cost_usd)
@@ -922,6 +924,13 @@ class ConsoleAgent(conversation.ConversationEntity):
             trail.meta(route=route, cost_usd=turn.cost_usd, model_calls=turn.model_calls, **({"choices": turn.choices} if turn.choices else {}), **({"browser": turn.view} if turn.view else {}), **({"screen": turn.screen} if turn.screen else {}), **({"website": True} if turn.website else {}), **({"model": turn.model} if turn.model else {}))
         return conversation.ConversationResult(response=response, conversation_id=chat_log.conversation_id)
 
+    def _waiting(self, user_id: str | None, chat: str, text: str) -> tuple[browse.Browsers | None, str | None]:
+        """What a message means to the website or the app that waits for this person in this chat: which of the two, and
+        what it is to it. The one that asked last is asked first, so a yes never goes to an older question."""
+        both = sorted((self.data.browsers, self.data.phones), key=lambda using: using.asked_at(user_id), reverse=True)
+        found = [(using, what) for using in both if (what := using.answered(user_id, chat, text))]
+        return next((one for one in found if one[1] != "gone"), found[0] if found else (None, None))
+
     async def _run(
         self,
         chat_log: conversation.ChatLog,
@@ -1036,7 +1045,7 @@ class ConsoleAgent(conversation.ConversationEntity):
                 return
             if text:
                 trail.said(router.split_label(text)[0])
-            browsing = [call for call in calls if _bare(call.tool_name) == "browse"]
+            browsing = [call for call in calls if _bare(call.tool_name) in USING]
             if browsing:  # it ends the request, so whatever else was wanted comes first, by itself
                 calls = [call for call in calls if call not in browsing] or browsing[:1]
             keys = [trail.begin(*tool_step(_bare(call.tool_name), call.tool_args)) for call in calls]

@@ -117,7 +117,8 @@ class Trail:
             self._emit({"kind": "outcome", "outcome": how})
 
     def browser(self, id: str, state: str) -> None:
-        """The web browser that's open for this person (browse.py), and who has it now. Never its address."""
+        """The web browser (browse.py) or the house's phone (phone.py) that's in use for this person, and who has it now.
+        Never its address."""
         self._emit({"kind": "browser", "id": id, "state": state})
 
     def meta(self, **facts: Any) -> None:
@@ -148,6 +149,7 @@ class LabelGate:
 
 _TITLES = {
     "browse": "Using a website",
+    "phone": "Using an app",
     "house_map": "Looked at the house",
     "audit": "Checked the house for problems",
     "changes": "Looked at recent changes",

@@ -413,7 +413,7 @@ class ConsoleChatCard extends HTMLElement {
       </ha-card>`;
     if (this._config.title) root.querySelector("ha-card").setAttribute("header", this._config.title);
     this._log = root.querySelector(".log");
-    this._web = new Screen({ host: root.querySelector("ha-card"), ws: (message) => this._ws(message), failed: (text) => this._note(text) });
+    this._web = new Screen({ host: root.querySelector("ha-card"), ws: (message) => this._ws(message), ask: (path, init) => this._hass.fetchWithAuth(path, init), failed: (text) => this._note(text) });
     this._top = root.querySelector(".top");
     this._hello = root.querySelector(".hello");
     this._suggestedRow = root.querySelector(".strip.suggested");

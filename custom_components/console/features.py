@@ -30,6 +30,7 @@ class Feature:
 
 
 AGENT, PRO, WEEKLY, STYLE, SETUP, CHIPS, BROWSER = "agent", "pro", "suggestions", "style", "setup", "chips", "browser"
+PHONE = "phone"  # using an app on the house's phone (phone.py). The site's list has no name for it yet.
 SEARCH = "search"  # searching the web (search.py). Its use is counted as the tool `search`, which the site's list has.
 FEATURES = (
     Feature(AGENT, True, "low", (PATH_CHAT, PATH_VOICE, PATH_ASSIST, PATH_AUTOMATIONS)),
@@ -40,6 +41,7 @@ FEATURES = (
     Feature(CHIPS, True, "none", (PATH_TAPS,)),
     Feature(BROWSER, True, "medium"),
     Feature(SEARCH, True, "low", counted=False),
+    Feature(PHONE, True, "medium", counted=False),
 )
 BY_KEY = {feature.key: feature for feature in FEATURES}
 # Requests that are a feature of their own: the cloud-agent switch doesn't stop them, their own does.
@@ -65,6 +67,8 @@ def set_on(data, key: str, on: bool) -> bool:
         data.changed()
         if key == BROWSER:
             data.browsers.switched()
+        elif key == PHONE:
+            data.phones.switched()
     return is_on(data, key)
 
 
@@ -74,7 +78,7 @@ def _spent(data, feature: Feature) -> dict[str, Any]:
     if feature.key == PRO:
         requests = int(month["by_route"].get(ROUTE_PRO) or 0)
         usd = sum(float(((month.get("by_model") or {}).get(model) or {}).get("spend_usd") or 0.0) for model in (MODEL_PRO, GLM_PRO))
-    elif feature.key in (BROWSER, SEARCH):
+    elif feature.key in (BROWSER, SEARCH, PHONE):
         row = month.get(feature.key) or {}
         requests, usd = int(row.get("turns") or 0), float(row.get("spend_usd") or 0.0)
     else:
@@ -89,6 +93,8 @@ def listing(hass: HomeAssistant, data) -> dict[str, Any]:
 
     rows = []
     for feature in FEATURES:
+        if feature.key == PHONE and not data.data.get("phone"):
+            continue  # this house has no phone for it: there is nothing to switch
         words = wording.FEATURES[feature.key]
         row = {"key": feature.key, "on": is_on(data, feature.key), "default": feature.default, "level": feature.level,
                "level_name": wording.COST_LEVELS[feature.level], "this_month": _spent(data, feature)} | words

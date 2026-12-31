@@ -49,6 +49,7 @@ async def erase_data(hass: HomeAssistant, confirm: str) -> dict:
     await data.timings.async_erase()
     voices = await data.voices.async_erase()
     await data.browsers.close_all()
+    await data.phones.close_all()
     for user_id in list(data.data.get("browser_people") or {}):
         await data.browsers.forget(user_id)  # what can't be reached now, the site erases when it hears of this
     keys = await data.vault.async_erase()  # before the store goes: the site's sealed copy is erased with the token in it

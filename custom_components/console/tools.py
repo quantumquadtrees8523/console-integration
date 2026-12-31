@@ -263,8 +263,6 @@ class BrowseTool(llm.Tool):
     annotations = llm.ToolAnnotations(read_only=False, destructive=True, idempotent=False, open_world=True)
 
     async def async_call(self, hass: HomeAssistant, tool_input: llm.ToolInput, llm_context: llm.LLMContext) -> llm.ToolResult:
-        from .conversation import TRAIL  # noqa: PLC0415 (it imports this file)
-
         args, context = dict(tool_input.tool_args or {}), llm_context.context
         data = hass.data[DOMAIN]
         user_id = context.user_id if context else None
@@ -273,14 +271,44 @@ class BrowseTool(llm.Tool):
                 return llm.ToolResult(data={"ok": True, "says": wording.BROWSER_NOTHING_SAVED}, error=False)
             gone = await data.browsers.forget(user_id)
             return llm.ToolResult(data={"ok": gone, "says": wording.BROWSER_FORGOTTEN if gone else wording.BROWSER_NOT_FORGOTTEN}, error=False)
-        task = str(args.get("task") or "").strip()[:2000]
-        if not task:
-            return llm.ToolResult(data={"error": "Say what to do in task."}, error=False)
-        try:
-            came = await data.browsers.start(user_id, CHAT.get() or "", task, data.stops.get(context.id) or Stop(), TRAIL.get() or Trail(None))
-        except Stopped:
-            return llm.ToolResult(data={"ok": False, "closed": "the person pressed Stop, and the browser is closed"}, error=False)
-        return llm.ToolResult(data={"how": came.how, "say": came.words, "choices": came.choices, "view": came.view, "cost_usd": came.cost_usd, "kept": came.kept}, error=False)
+        return await _use(data, "browsers", str(args.get("task") or ""), llm_context)
+
+
+class PhoneTool(llm.Tool):
+    """Using a maker's app, on the house's own phone (phone.py). Only Console's own chat has this one, in a house with a phone."""
+
+    integration = DOMAIN
+    name = "phone"
+    title = "Use an app"
+    description = (
+        "Use a maker's app for the person, on an Android phone that belongs to the house: get an app from the store, sign in "
+        "with what the house keeps for it, and do or look up something in it that this house's own tools can't. An agent of its own does it and "
+        "knows nothing but `task`, so put everything it needs there in one to four sentences: which app or maker, what to do "
+        "or find out, and the details they gave you, with the names the app itself would use. Leave out anything about the "
+        "house or its people that the app doesn't need, and never put a password or code in it. The person sees the phone in "
+        "the chat and does a first sign-in on it themselves. It asks them itself where this house wants to be asked, and always "
+        "before a new account, terms, money, locks, garage doors, alarms and heat. Your turn ends with its answer, so do the "
+        "rest of the request first. If the phone is already waiting for them, this goes on with it."
+    )
+    parameters = vol.Schema({vol.Required("task", description="the whole job, for someone who has seen nothing of this chat"): str})
+    annotations = llm.ToolAnnotations(read_only=False, destructive=True, idempotent=False, open_world=True)
+
+    async def async_call(self, hass: HomeAssistant, tool_input: llm.ToolInput, llm_context: llm.LLMContext) -> llm.ToolResult:
+        return await _use(hass.data[DOMAIN], "phones", str(tool_input.tool_args.get("task") or ""), llm_context)
+
+
+async def _use(data, which: str, task: str, llm_context: llm.LLMContext) -> llm.ToolResult:
+    """Hand a job to the agent of a website or of an app, and bring back what it says."""
+    from .conversation import TRAIL  # noqa: PLC0415 (it imports this file)
+
+    context, task = llm_context.context, task.strip()[:2000]
+    if not task:
+        return llm.ToolResult(data={"error": "Say what to do in task."}, error=False)
+    try:
+        came = await getattr(data, which).start(context.user_id if context else None, CHAT.get() or "", task, data.stops.get(context.id) or Stop(), TRAIL.get() or Trail(None))
+    except Stopped:
+        return llm.ToolResult(data={"ok": False, "closed": f"the person pressed Stop, and the {'browser is closed' if which == 'browsers' else 'phone is put down'}"}, error=False)
+    return llm.ToolResult(data={"how": came.how, "say": came.words, "choices": came.choices, "view": came.view, "cost_usd": came.cost_usd, "kept": came.kept}, error=False)
 
 
 class MoreTools(llm.Tool):
@@ -297,11 +325,17 @@ class MoreTools(llm.Tool):
         "administrators may do here), websites (use a website for them: fill in forms, do something in an account), "
         "search (look something up on the web), keys (the house's keys and passwords: keep, use and replace them)."
     )
-    parameters = vol.Schema({vol.Required("kind", description="which kind of tools"): vol.In(list(toolbox.GROUPS))})
+    kinds = [kind for kind in toolbox.GROUPS if kind != "apps"]
+    parameters = vol.Schema({vol.Required("kind", description="which kind of tools"): vol.In(kinds)})
     annotations = llm.ToolAnnotations(read_only=True, destructive=False, idempotent=True, open_world=False)
 
     async def async_call(self, hass: HomeAssistant, tool_input: llm.ToolInput, llm_context: llm.LLMContext) -> llm.ToolResult:
         kind = tool_input.tool_args["kind"]
+        if kind == "apps":
+            user_id = llm_context.context.user_id if llm_context.context else None
+            why = await hass.data[DOMAIN].phones.why_not(user_id) if PATH.get() == PATH_CHAT else wording.PHONE_CHAT_ONLY
+            if why:
+                return llm.ToolResult(data={"ready": [], "why": why}, error=False)
         if kind == "websites":
             user_id = llm_context.context.user_id if llm_context.context else None
             why = await hass.data[DOMAIN].browsers.why_not(user_id) if PATH.get() == PATH_CHAT else wording.BROWSER_CHAT_ONLY
@@ -312,6 +346,13 @@ class MoreTools(llm.Tool):
         if kind == "keys" and not await _admin(hass, llm_context):
             return llm.ToolResult(data={"ready": [], "why": wording.VAULT_ADMINS}, error=False)
         return llm.ToolResult(data={"ready": list(toolbox.GROUPS[kind])}, error=False)
+
+
+class MoreToolsWithApps(MoreTools):
+    """The same, in a house that has a phone for makers' apps."""
+
+    description = MoreTools.description.removesuffix(".") + ", apps (use a maker's app, on the house's own phone)."
+    parameters = vol.Schema({vol.Required("kind", description="which kind of tools"): vol.In(list(toolbox.GROUPS))})
 
 
 HISTORY_MAX = 200
@@ -419,11 +460,13 @@ class ConsoleAPI(llm.API):
         super().__init__(hass=hass, id=API_ID, name=NAME)
 
     async def async_get_api_instance(self, llm_context: llm.LLMContext) -> llm.APIInstance:
-        tools: list[llm.Tool] = [MusicTool(), DashboardTool(), AboutTool(), ChatHistoryTool(), SettingsTool(), ConnectTool(), MoreTools()]
+        tools: list[llm.Tool] = [MusicTool(), DashboardTool(), AboutTool(), ChatHistoryTool(), SettingsTool(), ConnectTool(), MoreToolsWithApps() if self.hass.data[DOMAIN].data.get("phone") else MoreTools()]
         # A web browser needs a person with a screen in front of them, so it's for Console's own chat, and no other agent.
         user_id = llm_context.context.user_id if llm_context.context else None
         if llm_context.platform == DOMAIN and PATH.get() == PATH_CHAT and await self.hass.data[DOMAIN].browsers.why_not(user_id) is None:
             tools.append(BrowseTool())
+        if llm_context.platform == DOMAIN and PATH.get() == PATH_CHAT and await self.hass.data[DOMAIN].phones.why_not(user_id) is None:
+            tools.append(PhoneTool())
         # What an app can do beyond the generic (app.py): where an adapter in use names anything, or one can be asked for.
         if self.hass.data[DOMAIN].apps.offered_now():
             tools.append(app.AppTool())
