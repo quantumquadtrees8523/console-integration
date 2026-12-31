@@ -107,6 +107,9 @@ to press **Hand over a fresh key** for this household on the relay's admin page.
 
 ## Step 6: Music Assistant (optional, Container installs)
 
+**Only for a box the operator set up by hand.** A box that came with Music Assistant already running needs
+none of this step: Console finds it, links it and shows the Music page by itself, and nobody types an address.
+
 If the owner wants music and Music Assistant isn't running yet, follow
 https://www.music-assistant.io/installation/ : one container, host networking, a data volume.
 

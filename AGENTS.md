@@ -132,6 +132,30 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   front), then on into the setup in the same chat. Only sentences that are about nothing else are taken. What can
   be tapped under a reply (`choices`) is made by Console and sent beside the words; nothing in a reply's own words
   can become a button.
+- **Music needs nothing set up** (owner, 2026-12-30: "i should have it pre-installed on the box and all i need to do
+  is connect my spotify account to it. one step. dead simple"; `music_setup.py`, `music_spotify.py`, `music_app.py`).
+  A box comes with a Music Assistant server beside Home Assistant, and Console links it by itself when it starts,
+  when a person is added and when music is asked for: its first account for the house's owner, its Home Assistant
+  login, Home Assistant's own entry at the box's own address, and the Music page with no restart. Nobody is ever
+  asked for an address, a port or a token, and no name, password or token is logged. A Music Assistant that already
+  has an account is left alone (a first account can be made only once) and keeps the one-time button on its page.
+  Music Assistant takes a first account only in its first 15 minutes, and a house can be claimed later than that. So
+  a box's starting `configuration.yaml` has the line `console:`, which loads Console before it is set up
+  (`async_setup`): only that account is made then, as the house's own, and the rest follows the claim. Without the
+  line Console waits for the next start (`state` is `closed`), or for whatever starts Music Assistant again to ask
+  for another look at `/api/console/music/setup`.
+  The Music page is reached from the House screen (`music_app.home_button`, admins only, because the sidebar is
+  hidden) and left with its own back button; music somebody took out again stays out until they add it.
+  "Connect Spotify" is one of the installer's setups, walked by `music_spotify.Connect`, so in the chat it is a
+  screen under the reply like any other, and "Take it out again" takes the account out of Music Assistant. Say
+  honestly what is left to the person, never "one step": they sign in at home, say yes to Spotify's player, give its key
+  (`music_spotify.player_key` is where the agent's browser and the vault take that over) and choose "Music Assistant
+  Pairing" in their Spotify app. A page nobody read is never guessed at: the setup stops and its button opens the
+  Music page. Words about music name no server, address, port, provider or container
+  (`test_nothing_a_household_reads_about_music_is_technical`). All of it was read from Music Assistant 2.11.3's
+  source (`music_setup.READ_FROM`) and run against a stand-in (`tests/music_server.py`), never a real server or a real
+  Spotify account. When that version moves, read `controllers/webserver/controller.py` (`/setup`, `/info`),
+  `providers/hass/setup_flow.py` and `providers/spotify/setup_flow.py` again, and change the stand-in with the code.
 - **Everything can be stopped** (`stop.py`; owner, 2026-12-23: "all chats should be cancelable"): the Stop button,
   "stop" typed or said, and Escape. The model's answer is cut off, no new tool starts, and a tool already running
   gets a moment to answer. It stops everything running in that chat; when

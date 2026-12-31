@@ -183,6 +183,12 @@ async def start(hass: HomeAssistant, what: str, user_id: str | None, agent: bool
         out["what_it_gives"] = wording.CONNECT_GIVES[service.domain]
     if have := [entry.title for entry in hass.config_entries.async_entries(service.domain)]:
         out["already_connected"] = have
+    # --- the house's own music (music_spotify.py): there, Spotify is a sign-in, and no key of anyone's to register ---
+    from . import music_spotify  # noqa: PLC0415 (it reads the installer, which reads this file)
+
+    if await music_spotify.takes(hass, service.domain):
+        setup = await hass.data[DOMAIN].installer.start(service.domain, user_id, hass.config.language)
+        return await _came_of(hass, setup, out | {"what_it_gives": wording.MUSIC_SPOTIFY_GIVES}, SOON_S, agent)
     if await needs_key(hass, service.domain):
         why, link = adapters.key_from(hass, service.domain, service.name)  # the app's own record may say where its key comes from
         return out | {"ok": False, "needs_key": True, "why": why, "link": link, "label": wording.connect_key_label(service.name)}
