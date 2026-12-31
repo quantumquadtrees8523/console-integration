@@ -51,6 +51,7 @@ class Server:
     def __init__(self, aioclient_mock, *, at: str = HERE, users: dict[str, str] | None = None, window: bool = True,
                  up: bool = True, slow: int = 0, linked: bool = False, schema: int = 133, pkce: bool = True) -> None:
         self.mock, self.at = aioclient_mock, at
+        self.server_id = "stand-in"  # what it says it is: a real one keeps this for as long as it keeps its data
         if at == HERE:
             standing.append(self)
         self.users: dict[str, str] = dict(users or {})  # username -> password
@@ -98,7 +99,7 @@ class Server:
         if self.slow:  # started, but not answering yet
             self.slow -= 1
             return self._reply(method, url, status=503, text="Starting")
-        return self._reply(method, url, {"server_id": "stand-in", "server_version": "2.11.3", "schema_version": self.schema,
+        return self._reply(method, url, {"server_id": self.server_id, "server_version": "2.11.3", "schema_version": self.schema,
                                          "min_supported_schema_version": 28, "base_url": ITS_OWN, "homeassistant_addon": False,
                                          "onboard_done": self.onboard_done})
 
@@ -313,10 +314,17 @@ async def owner(hass: HomeAssistant, username: str = "sam", name: str = "Sam"):
     return user
 
 
-async def console(hass: HomeAssistant) -> music_setup.Linker:
-    """Console starts, and has looked for music as often as it is going to."""
+SHIPPED = {DOMAIN: {"music": "shipped"}}  # what a box's configuration.yaml says when it was shipped with its music
+
+
+async def console(hass: HomeAssistant, shipped: bool = True) -> music_setup.Linker:
+    """Console starts, and has looked for music as often as it is going to. On a box that was shipped with its music
+    unless the test says otherwise: marked here as Console's async_setup marks it, so that it looks once as a box
+    does at its start. The tests of the mark itself go through configuration.yaml's own words (SHIPPED)."""
     assert await async_setup_component(hass, "homeassistant", {})
     assert await async_setup_component(hass, "conversation", {})
+    if shipped:
+        hass.data[music_setup.SHIPPED] = True
     entry = MockConfigEntry(domain=DOMAIN, title="Console", data={})
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
@@ -326,7 +334,8 @@ async def console(hass: HomeAssistant) -> music_setup.Linker:
 
 async def looked(hass: HomeAssistant) -> music_setup.Linker:
     linker = music_setup.of(hass)
-    await linker._task
+    if linker._task is not None:
+        await linker._task
     await hass.async_block_till_done()
     return linker
 

@@ -4,7 +4,24 @@ do is connect my spotify account to it").
 A new box comes with a Music Assistant server running beside Home Assistant. Nobody is asked anything about it.
 When Console starts, when a person has just been added to the house (the owner is the first), and when someone
 asks for music, Console looks for that server at the box's own address. If it answers and Home Assistant has no
-music_assistant entry, Console links the two itself:
+music_assistant entry, Console links the two itself.
+
+ONLY ON A BOX THAT WAS SHIPPED WITH ITS MUSIC. Linking hands whatever answers at that address a long-lived
+Home Assistant token for the owner (music_app.link), so it must never happen because something merely answers
+there: any program on the box can listen on a port. The box's starting configuration.yaml says it:
+
+    console:
+      music: shipped
+
+and nothing else can (`says_shipped`, read once in __init__.py's async_setup). On every other house, and with a
+bare `console:` line, Console asks that address nothing, links nothing by itself and makes no token: adding
+Music Assistant is then a person's own act, through Home Assistant's setup and the one-time button on the Music
+page (music_app.py). A shipped box also remembers the first server it saw there, before sending it anything
+(`first` in its store). If a different one answers later, the state is "changed" and nothing goes to it: no
+password, no sign-in, no token. That catches a server that was swapped, not one that copies the first one's
+name, which anything on the box can read.
+
+The steps:
 
 1. Music Assistant's first account is made, as soon as the server is seen: under the owner's own Home
    Assistant username when the house has an owner by then (the owner's house login is that account from then
@@ -28,18 +45,18 @@ What can stop it, quietly: Music Assistant lets its first account be made only i
 it starts (its SETUP_WINDOW_MINUTES). After that it says no until it is started again. A house is often
 claimed later than that, and Console is only set up once it is. So there are two ways in, and either is enough:
 
-- `console:` in the box's starting configuration.yaml. Home Assistant then loads Console at every start,
-  before the house is claimed, and step 1 alone runs then (`async_setup` in __init__.py): the account is
-  Console's from the box's first minutes, and the rest follows whenever the owner is made.
+- The two lines above in the box's starting configuration.yaml. Home Assistant then loads Console at every
+  start, before the house is claimed, and step 1 alone runs then (`async_setup` in __init__.py): the account
+  is Console's from the box's first minutes, and the rest follows whenever the owner is made.
 - Whatever can start Music Assistant again (the hub) does so, and asks for another look at
   /api/console/music/setup.
 
 Without either, Console waits: the next time the box starts, both start together and this runs in time.
 `state` says "closed" meanwhile, and nobody is told anything technical.
 
-What is kept (.storage/console_music, private to Home Assistant): the name and password of that first
-account, written before they are used so a start cut short can still get in, and whether the link is
-Console's. Nothing here is logged above its kind: never a name, a password or a token.
+What is kept (.storage/console_music, private to Home Assistant): which server the box first saw, the name
+and password of that first account, written before they are used so a start cut short can still get in, and
+whether the link is Console's. Nothing here is logged above its kind: never a name, a password or a token.
 
 Every step can be run again: each looks at what is there first.
 
@@ -76,6 +93,8 @@ MA = music_app.MA
 HERE = "http://127.0.0.1:8095"  # the box's own address: Music Assistant's default port, on the host's network
 LOGINS_SINCE = 28  # the API schema from which Music Assistant has accounts (Home Assistant's AUTH_SCHEMA_VERSION)
 DATA = "console_music_setup"
+SHIPPED = "console_music_shipped"  # in hass.data, from the box's configuration.yaml and nowhere else
+MARK = "shipped"  # `console:` / `  music: shipped`
 VIEW = "console_music_setup_view"
 DEVICE = "Console"
 TOKEN_NAME = "Home Assistant"  # what Home Assistant's own setup calls the token it makes
@@ -92,6 +111,7 @@ THEIRS = "theirs"  # it has an account that isn't Console's: left alone
 CLOSED = "closed"  # no account yet, and its window for the first one is over until it starts again
 WAITING = "waiting"  # its first account is Console's; the rest waits for the house's owner
 OUT = "out"  # Console had linked it, and somebody took it out again: it stays out until they add it
+CHANGED = "changed"  # what answers isn't the server this box first saw: nothing is sent to it
 UNSURE = "unsure"  # something didn't go as read: nothing is guessed, and it's tried again later
 AGAIN = (ABSENT, CLOSED, UNSURE)  # worth another look in a while
 
@@ -101,6 +121,7 @@ class Linker:
 
     def __init__(self, hass: HomeAssistant) -> None:
         self.hass = hass
+        self.shipped = bool(hass.data.get(SHIPPED))  # whether this box was shipped with its music: read once, never set from outside
         self.whole = False  # until Console itself is set up, only the first account is made (the house isn't claimed yet)
         self._show_panel: Callable[[], Awaitable[None]] | None = None
         self._store: Store[dict[str, Any]] = Store(hass, 1, "console_music", private=True)
@@ -156,6 +177,10 @@ class Linker:
 
     async def _ensure(self) -> str:
         entries = self.hass.config_entries.async_entries(MA)
+        if not self.shipped:
+            # Not a box that was shipped with its music: whatever answers at the box's own address is not asked, not
+            # trusted and given nothing. Linking it is a person's own act (Home Assistant's setup, then the one-time button).
+            return LINKED if entries else ABSENT
         kept = await self._load()
         if entries and not kept.get("ours"):
             return LINKED  # set up by a person: it stays theirs, with the one-time button on its page
@@ -167,6 +192,12 @@ class Linker:
         info = await self._info()
         if info is None:
             return LINKED if entries else ABSENT
+        first = kept.get("first") or kept.get("server")
+        if first is None:  # the server this box started with: remembered before anything is sent to it
+            kept["first"] = info["server_id"]
+            await self._store.async_save(kept)
+        elif first != info["server_id"]:
+            return CHANGED  # another server answers there now: no password, sign-in or token goes to it
         if entries:
             await self._keep_well(entries[0], kept)
             return LINKED
@@ -326,6 +357,12 @@ def _name_for(owner) -> str:
     return SPARE_NAME
 
 
+def says_shipped(config: Any) -> bool:
+    """Whether what is under `console:` in configuration.yaml says this box was shipped with its music. Only
+    `music: shipped` does: a bare `console:` (nothing under it), any other value and any other shape don't."""
+    return isinstance(config, dict) and config.get("music") == MARK
+
+
 def of(hass: HomeAssistant) -> Linker | None:
     return hass.data.get(DATA)
 
@@ -358,17 +395,19 @@ class MusicSetupView(HomeAssistantView):
 
 @callback
 def start(hass: HomeAssistant, entry: ConfigEntry | None = None, show_panel: Callable[[], Awaitable[None]] | None = None) -> None:
-    """Look once Home Assistant is up, and again whenever a person is added (the owner is the first).
+    """On a box that was shipped with its music (its configuration.yaml says so: `says_shipped`), look once Home
+    Assistant is up, and again whenever a person is added (the owner is the first).
 
-    With Console's own entry, all of it. Without one (`console:` in the box's configuration, before the house is
-    claimed), only the first account: the one step that can't wait.
+    With Console's own entry, all of it. Without one (before the house is claimed), only the first account: the one
+    step that can't wait. On any other box nothing is looked for: this only keeps what the Music page needs.
     """
     linker = hass.data.get(DATA)
     if linker is None:
         linker = hass.data[DATA] = Linker(hass)
     if entry is not None:
         linker.whole, linker._show_panel = True, show_panel
-    stops = [hass.bus.async_listen(EVENT_USER_ADDED, linker.watch), async_at_started(hass, linker.watch)]
+    # Only a box that was shipped with its music is looked at by itself. Anywhere else nothing is watched for.
+    stops = [hass.bus.async_listen(EVENT_USER_ADDED, linker.watch), async_at_started(hass, linker.watch)] if linker.shipped else []
     if entry is None:
         return
     if not hass.data.get(VIEW):

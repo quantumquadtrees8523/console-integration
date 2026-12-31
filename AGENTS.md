@@ -137,16 +137,22 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   can become a button.
 - **Music needs nothing set up** (owner, 2026-12-30: "i should have it pre-installed on the box and all i need to do
   is connect my spotify account to it. one step. dead simple"; `music_setup.py`, `music_spotify.py`, `music_app.py`).
-  A box comes with a Music Assistant server beside Home Assistant, and Console links it by itself when it starts,
+  A shipped box comes with a Music Assistant server beside Home Assistant, and Console links it by itself when it starts,
   when a person is added and when music is asked for: its first account for the house's owner, its Home Assistant
   login, Home Assistant's own entry at the box's own address, and the Music page with no restart. Nobody is ever
   asked for an address, a port or a token, and no name, password or token is logged. A Music Assistant that already
   has an account is left alone (a first account can be made only once) and keeps the one-time button on its page.
-  Music Assistant takes a first account only in its first 15 minutes, and a house can be claimed later than that. So
-  a box's starting `configuration.yaml` has the line `console:`, which loads Console before it is set up
-  (`async_setup`): only that account is made then, as the house's own, and the rest follows the claim. Without the
-  line Console waits for the next start (`state` is `closed`), or for whatever starts Music Assistant again to ask
-  for another look at `/api/console/music/setup`.
+  Linking hands whatever answers at the box's own address a long-lived Home Assistant token for the owner, so it
+  happens by itself only on a box that was shipped with its music, and only the box's starting `configuration.yaml`
+  says that: `console:` with `music: shipped` under it (`music_setup.says_shipped`; a security review, 2026-12-31).
+  Never widen that: no setting, screen or tool may turn it on, and "something answered on that port" is never a
+  reason. Without the mark (a bare `console:` too) nothing is asked of that address, nothing is linked and no token
+  is made: adding Music Assistant is a person's own act, with the one-time button. A shipped box also remembers the
+  first server it saw and sends nothing to a different one (`changed`).
+  Music Assistant takes a first account only in its first 15 minutes, and a house can be claimed later than that. The
+  mark also loads Console before it is set up (`async_setup`): only that account is made then, as the house's own,
+  and the rest follows the claim. If that window was missed, Console waits for the next start (`state` is `closed`),
+  or for whatever starts Music Assistant again to ask for another look at `/api/console/music/setup`.
   The Music page is reached from the House screen (`music_app.home_button`, admins only, because the sidebar is
   hidden) and left with its own back button; music somebody took out again stays out until they add it.
   "Connect Spotify" is one of the installer's setups, walked by `music_spotify.Connect`, so in the chat it is a

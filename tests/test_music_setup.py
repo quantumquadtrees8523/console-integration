@@ -13,16 +13,17 @@ import probatio as vol
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from homeassistant.auth.models import TOKEN_TYPE_LONG_LIVED_ACCESS_TOKEN
 from homeassistant.components import frontend
 from homeassistant.core import HomeAssistant, SupportsResponse
 from homeassistant.setup import async_setup_component
 
 from homeassistant.components.lovelace.const import LOVELACE_DATA
 
-from custom_components.console import dashboard, music, music_app, music_setup, wording
+from custom_components.console import dashboard, music, music_app, music_setup, music_spotify, wording
 from custom_components.console.const import DOMAIN
 
-from .music_server import HERE, Server, console, entries, home_assistants_setup, looked, owner
+from .music_server import HERE, SHIPPED, Server, console, entries, home_assistants_setup, looked, owner
 
 REAL_GAPS_S = music_setup.GAPS_S  # before a test shortens them
 
@@ -101,6 +102,118 @@ async def test_the_house_screen_has_the_way_to_music_for_those_who_manage_the_ho
     (button,) = buttons(await board.async_load(False))  # the House screen was brought up to date with it
     assert button["name"] == "Music" and button["visibility"][0]["condition"] == "user" and hass_admin_user.id in button["visibility"][0]["users"]
     assert dashboard.build(hass, [])["views"][1]["sections"] and not buttons(dashboard.build(hass, []))  # nobody to show it to: not drawn
+
+
+# --- only a box that was shipped with its music (a security review, 2026-12-31) ---------------------------
+# Linking hands whatever answers at the box's own address a long-lived Home Assistant token for the owner. So it
+# happens by itself only where the box's own configuration.yaml says the box was shipped with its music.
+
+NOT_SHIPPED = [
+    {},  # no `console:` line at all
+    {DOMAIN: None},  # a bare `console:`, with nothing under it
+    {DOMAIN: {}},
+    {DOMAIN: {"music": None}},
+    {DOMAIN: {"music": True}},
+    {DOMAIN: {"music": "yes"}},
+    {DOMAIN: {"music": "Shipped"}},
+    {DOMAIN: {"something": "else"}},
+]
+
+
+def long_lived(hass: HomeAssistant) -> list[str]:
+    """Every long-lived Home Assistant token there is, by its name."""
+    return [token.client_name for user in hass.auth._store._users.values() for token in user.refresh_tokens.values()
+            if token.token_type == TOKEN_TYPE_LONG_LIVED_ACCESS_TOKEN]
+
+
+@pytest.mark.parametrize("config", NOT_SHIPPED, ids=str)
+async def test_a_box_that_was_not_shipped_with_music_links_nothing_by_itself_and_makes_no_token(hass, aioclient_mock, its_setup, hass_client, hass_storage, caplog, config):
+    """Something answers at the box's own address in Music Assistant's shape, ready for its first account, on a house
+    with an owner. Without the mark, Console never asks it anything and gives it nothing: at its start, when a person
+    is added, when music is asked for, when another look is asked for, and when its tile is tapped."""
+    its_setup.server = server = Server(aioclient_mock)
+    sam = await owner(hass)
+    assert await async_setup_component(hass, "homeassistant", {})
+    assert await async_setup_component(hass, "conversation", {})
+    assert await async_setup_component(hass, DOMAIN, config)  # as Home Assistant reads configuration.yaml at its start
+    entry = MockConfigEntry(domain=DOMAIN, title="Console", data={})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)  # a slip in that file doesn't stop Console
+    await hass.async_block_till_done()
+    linker = music_setup.of(hass)
+    assert linker._task is None and linker.state is None  # nothing was even looked for
+
+    await owner(hass, "robin", "Robin")  # a person is added
+    await hass.async_block_till_done()
+    with pytest.raises(music.Refused) as told:  # music is asked for
+        await music.run(hass, {"op": "search", "query": "jazz"})
+    assert str(told.value) == wording.MUSIC_NOT_YET[None]
+    page = await hass_client()
+    assert await (await page.post("/api/console/music/setup")).json() == {"state": music_setup.ABSENT}  # another look is asked for
+    assert await linker.put_back() == music_setup.ABSENT  # its tile is tapped
+    assert not await music_spotify.takes(hass, "spotify")
+
+    assert aioclient_mock.call_count == 0 and server.sent == []  # it was never asked a thing
+    assert server.users == {} and server.tokens == {} and server.plugin is None and server.codes == []
+    assert long_lived(hass) == [] and not sam.refresh_tokens  # no token of Home Assistant's was made for anyone
+    assert not entries(hass) and music_app.PANEL_URL not in hass.data.get(frontend.DATA_PANELS, {})
+    assert "console_music" not in hass_storage and said(hass, caplog) == []  # and nothing was kept, or said
+
+
+def test_only_one_spelling_says_shipped():
+    assert music_setup.says_shipped({"music": "shipped"}) and music_setup.says_shipped(SHIPPED[DOMAIN])
+    for other in (None, {}, {"music": None}, {"music": True}, {"music": "yes"}, {"music": "Shipped"}, {"music": ["shipped"]}, "shipped", ["music"], True):
+        assert not music_setup.says_shipped(other), other
+
+
+async def test_with_the_mark_in_its_own_configuration_a_box_links_with_nothing_asked(hass, aioclient_mock, its_setup):
+    """The same house, through the same door, with the two lines a shipped box's configuration.yaml has."""
+    its_setup.server = server = Server(aioclient_mock)
+    await owner(hass)
+    assert await async_setup_component(hass, "homeassistant", {})
+    assert await async_setup_component(hass, "conversation", {})
+    assert await async_setup_component(hass, DOMAIN, {DOMAIN: {"music": "shipped"}})
+    entry = MockConfigEntry(domain=DOMAIN, title="Console", data={})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert (await looked(hass)).state == music_setup.LINKED
+    (linked,) = entries(hass)
+    assert linked.data["url"] == HERE and list(server.users) == ["sam"] and long_lived(hass) == [music_app.TOKEN_NAME]
+
+
+async def test_a_server_that_is_not_the_one_the_box_started_with_is_given_nothing(hass, aioclient_mock, its_setup, hass_storage):
+    """A shipped box remembers which server it first saw, before it sends anything. If another one answers there
+    later, nothing goes to it: not the first account's password, not a sign-in, not a token."""
+    its_setup.server = server = Server(aioclient_mock)
+    await owner(hass)
+    linker = await console(hass)
+    assert linker.state == music_setup.LINKED and hass_storage["console_music"]["data"]["first"] == "stand-in"
+    logins, codes, tokens, home = server.asked("/auth/login"), len(server.codes), dict(server.tokens), long_lived(hass)
+
+    server.server_id = "somebody-else"
+    hass_storage["console_music"]["data"]["token_at"] = 0  # and the token Home Assistant holds is due to be made again
+    linker._kept["token_at"] = 0
+    assert await linker.ensure() == music_setup.CHANGED
+    assert server.asked("/auth/login") == logins and len(server.codes) == codes and server.tokens == tokens and long_lived(hass) == home
+    assert server.commands("auth/token/create") == [{"name": "Home Assistant"}]  # the one from the linking, and no other
+
+    server.server_id = "stand-in"  # the box's own server answers again: it is looked after as before
+    assert await linker.ensure() == music_setup.LINKED and len(server.commands("auth/token/create")) == 2
+
+
+async def test_a_changed_server_is_not_linked_in_the_first_place(hass, aioclient_mock, its_setup):
+    """Seen before the house was claimed, and another one there when the owner is made: nothing is linked."""
+    its_setup.server = server = Server(aioclient_mock)
+    linker = await console(hass)
+    assert linker.state == music_setup.WAITING
+    sent = len(server.sent)
+    server.server_id = "somebody-else"
+    await owner(hass)
+    await hass.async_block_till_done()
+    assert (await looked(hass)).state == music_setup.CHANGED and not entries(hass) and long_lived(hass) == []
+    assert [path for path, _ in server.sent[sent:]] == ["/info"] and server.plugin is None
+    assert music_setup.not_yet(hass) == wording.MUSIC_NOT_YET["changed"]
 
 
 async def test_looking_again_changes_nothing(hass, aioclient_mock, its_setup):
@@ -235,7 +348,7 @@ async def test_a_box_that_loads_console_before_it_is_claimed_makes_the_first_acc
     caplog.set_level(logging.DEBUG)
     its_setup.server = server = Server(aioclient_mock)
     assert await async_setup_component(hass, "homeassistant", {})
-    assert await async_setup_component(hass, DOMAIN, {DOMAIN: {}})
+    assert await async_setup_component(hass, DOMAIN, SHIPPED)
     await hass.async_block_till_done()
     linker = await looked(hass)
     assert linker.state == music_setup.WAITING and list(server.users) == ["console"]

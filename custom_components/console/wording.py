@@ -1091,6 +1091,7 @@ MUSIC_NOT_YET = {
     None: "This house can't play music by name yet. What is already playing can still be paused, skipped and turned up or down.",
     "closed": "Music isn't ready on this box yet. It finishes setting itself up the next time the box starts.",
     "theirs": "Music in this house has a sign-in of its own that I wasn't given, so I can't search or play by name yet. Someone who manages the house can link it.",
+    "changed": "The music on this box isn't the one it came with, so I left it alone and gave it nothing. Someone who manages the house can link it.",
 }
 MUSIC_READY = "Music is ready on this box. Say “connect Spotify” to bring your own music to the speakers."
 MUSIC_VIA_SPEAKER = (

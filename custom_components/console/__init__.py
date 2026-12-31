@@ -17,7 +17,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, EVENT_HOMEASSISTANT_STOP, Platform
 from homeassistant.core import CoreState, HomeAssistant, ServiceCall
 from homeassistant.helpers.start import async_at_started
-from homeassistant.helpers import config_validation as cv  # for the block above async_setup_entry
+import probatio as vol  # for the block above async_setup_entry
 from homeassistant.helpers import llm as ha_llm  # this folder has an llm.py of its own
 
 from . import dashboard, desktop, music_app, relay_api, setup_api, theme, tools, voice, websocket_api, wording
@@ -68,17 +68,28 @@ def _served_from(www: Path) -> str:
     return f"{STATIC_URL}/{seen.hexdigest()[:12]}"
 
 
-# --- Music on a box that came with it, before the house is claimed (music_setup.py; owner, 2026-12-30) ---
-# With `console:` in the box's starting configuration.yaml, Home Assistant loads Console at every start, entry or
-# not. Only one thing is done then: Music Assistant's first account is made while it still can be (it takes one
-# only in its first 15 minutes). A house with no such line is as before: nothing here runs.
-CONFIG_SCHEMA = cv.empty_config_schema(DOMAIN)
+# --- Music on a box that was shipped with it (music_setup.py; owner, 2026-12-30) ---
+# Console links Music Assistant by itself, and hands it a way to sign people in, only on a box whose starting
+# configuration.yaml says the box was shipped with its music:
+#
+#     console:
+#       music: shipped
+#
+# Nothing else turns that on: not a setting, not a screen, not whatever answers at the box's own address. With those
+# lines Home Assistant also loads Console at every start, before the house is claimed, so that Music Assistant's
+# first account is made while it still can be (it takes one only in its first 15 minutes). A bare `console:`, any
+# other value, or no line at all means "not shipped": nothing is looked for and nothing is linked by itself. The
+# schema takes anything under `console:`, so a slip in that file can't stop Console from starting.
+CONFIG_SCHEMA = vol.Schema(
+    {vol.Optional(DOMAIN): vol.Any(None, vol.Schema({vol.Optional("music"): vol.Any(None, str, bool)}, extra=vol.ALLOW_EXTRA))}, extra=vol.ALLOW_EXTRA
+)
 
 
 async def async_setup(hass: HomeAssistant, config: dict) -> bool:
-    if DOMAIN in config:
-        from . import music_setup  # noqa: PLC0415 (kept with its block)
+    from . import music_setup  # noqa: PLC0415 (kept with its block)
 
+    if music_setup.says_shipped(config.get(DOMAIN)):
+        hass.data[music_setup.SHIPPED] = True
         music_setup.start(hass)
     return True
 
