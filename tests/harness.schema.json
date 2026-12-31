@@ -1,0 +1,393 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://console-home.fly.dev/protocol/harness.schema.json",
+  "title": "A frame on the cloud harness's socket: wss://<site>/_console/agent",
+  "description": "Version 1 (protocol/harness.md). One socket is one turn. A key or a frame type this schema doesn't name is ignored by whoever receives it.",
+  "x-max-bytes": 1048576,
+  "oneOf": [
+    {
+      "$ref": "#/$defs/turn"
+    },
+    {
+      "$ref": "#/$defs/result"
+    },
+    {
+      "$ref": "#/$defs/stop"
+    },
+    {
+      "$ref": "#/$defs/say"
+    },
+    {
+      "$ref": "#/$defs/call"
+    },
+    {
+      "$ref": "#/$defs/done"
+    },
+    {
+      "$ref": "#/$defs/failed"
+    }
+  ],
+  "$defs": {
+    "turn": {
+      "description": "box -> relay, once, first.",
+      "type": "object",
+      "required": [
+        "type",
+        "v",
+        "id",
+        "key",
+        "base_url",
+        "models",
+        "thinking",
+        "system",
+        "messages",
+        "tools",
+        "limits"
+      ],
+      "properties": {
+        "type": {
+          "const": "turn"
+        },
+        "v": {
+          "const": 1
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "key": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400,
+          "description": "The household's own model key, minted by the relay. Used for this turn, never kept."
+        },
+        "base_url": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Only the address the relay hands out in the handover's inference.base_url."
+        },
+        "models": {
+          "type": "object",
+          "required": [
+            "quick",
+            "strong"
+          ],
+          "properties": {
+            "quick": {
+              "$ref": "#/$defs/model"
+            },
+            "strong": {
+              "$ref": "#/$defs/model"
+            }
+          }
+        },
+        "thinking": {
+          "type": "boolean"
+        },
+        "system": {
+          "type": "string"
+        },
+        "messages": {
+          "type": "array",
+          "description": "This chat, oldest first, as the provider reads it. A turn can begin partway through a request.",
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "role",
+                  "content"
+                ],
+                "properties": {
+                  "role": {
+                    "const": "user"
+                  },
+                  "content": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "required": [
+                  "role",
+                  "content"
+                ],
+                "properties": {
+                  "role": {
+                    "const": "assistant"
+                  },
+                  "content": {
+                    "type": "string"
+                  },
+                  "tool_calls": {
+                    "$ref": "#/$defs/asked"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "required": [
+                  "role",
+                  "tool_calls"
+                ],
+                "properties": {
+                  "role": {
+                    "const": "assistant"
+                  },
+                  "content": {
+                    "type": "null"
+                  },
+                  "tool_calls": {
+                    "$ref": "#/$defs/asked"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "required": [
+                  "role",
+                  "content",
+                  "tool_call_id"
+                ],
+                "properties": {
+                  "role": {
+                    "const": "tool"
+                  },
+                  "content": {
+                    "type": "string"
+                  },
+                  "tool_call_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "tools": {
+          "type": "array",
+          "maxItems": 128,
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "parameters"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{1,64}$"
+              },
+              "description": {
+                "type": "string"
+              },
+              "parameters": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "limits": {
+          "type": "object",
+          "required": [
+            "seconds",
+            "usd",
+            "steps"
+          ],
+          "properties": {
+            "seconds": {
+              "type": "number",
+              "minimum": 1
+            },
+            "usd": {
+              "type": "number",
+              "minimum": 0
+            },
+            "steps": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        }
+      }
+    },
+    "model": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:/-]{1,100}$"
+    },
+    "result": {
+      "description": "box -> relay: the answer to one call.",
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "content"
+      ],
+      "properties": {
+        "type": {
+          "const": "result"
+        },
+        "id": {
+          "type": "string"
+        },
+        "content": {
+          "type": "string",
+          "description": "As the model will read it."
+        }
+      }
+    },
+    "stop": {
+      "description": "box -> relay: the person stopped the turn.",
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "const": "stop"
+        }
+      }
+    },
+    "say": {
+      "description": "relay -> box: a piece of the model's words, in order.",
+      "type": "object",
+      "required": [
+        "type",
+        "text"
+      ],
+      "properties": {
+        "type": {
+          "const": "say"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "call": {
+      "description": "relay -> box: run this tool. Answered by a result with the same id within 120 seconds.",
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "name",
+        "args"
+      ],
+      "properties": {
+        "type": {
+          "const": "call"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^c[0-9]+$"
+        },
+        "name": {
+          "type": "string"
+        },
+        "args": {
+          "type": "object"
+        }
+      }
+    },
+    "done": {
+      "description": "relay -> box, last: the turn ended in words.",
+      "type": "object",
+      "required": [
+        "type",
+        "route",
+        "usd",
+        "calls"
+      ],
+      "properties": {
+        "type": {
+          "const": "done"
+        },
+        "route": {
+          "enum": [
+            "quick",
+            "strong"
+          ]
+        },
+        "usd": {
+          "type": "number",
+          "minimum": 0
+        },
+        "calls": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "How many model calls the turn made."
+        }
+      }
+    },
+    "failed": {
+      "description": "relay -> box, last: the turn ended without a reply.",
+      "type": "object",
+      "required": [
+        "type",
+        "why"
+      ],
+      "properties": {
+        "type": {
+          "const": "failed"
+        },
+        "why": {
+          "enum": [
+            "model",
+            "limit",
+            "stopped",
+            "bad_turn"
+          ]
+        },
+        "usd": {
+          "type": "number",
+          "minimum": 0,
+          "description": "What the turn's model calls had cost by then. Not sent with bad_turn."
+        }
+      }
+    },
+    "asked": {
+      "description": "Tool calls a model made earlier in this chat, as the provider wants them said back.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "function"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "type": {
+            "const": "function"
+          },
+          "function": {
+            "type": "object",
+            "required": [
+              "name",
+              "arguments"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "arguments": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

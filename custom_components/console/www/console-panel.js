@@ -224,6 +224,7 @@ class ConsolePanel extends HTMLElement {
         <p class="soft">Phrasings this household says often, taught to the house's own agent so they run at home without the cloud.</p>${learned}</section>
       <section><h2>What is sent out</h2>
         <p class="soft">Once in a while Console sends these things to Console's relay, and nothing else: no messages, no device names, no rooms, no times of day.</p>
+        ${s.passes ? `<p class="soft"><b>${esc(s.passes.besides)}</b> ${esc(s.passes.about)}</p>` : ""}
         <p class="soft"><b>1. This month's totals for this house.</b> This is exactly what is sent (<code>spend_usd</code> is in dollars: 0.12 there is 12 credits):</p>
         <pre>${esc(JSON.stringify(k.usage, null, 2))}</pre>
         <p class="soft"><b>2. What kind of thing each request was</b>, as a label from a fixed list, such as <code>lights.on_off</code> or <code>automations.create</code>. Console works the label out from what was done, not from your words. The relay adds these counts to one total for all houses together and does not keep them for this house. These are the counts on this box waiting to be sent:</p>
@@ -266,6 +267,7 @@ class ConsolePanel extends HTMLElement {
         <p class="soft">These two switch everything off at once. To switch off one use of AI and keep the rest, see the AI features tab.</p>
         <p><b>Cloud access: ${s.switches.cloud ? "on" : "off"}</b></p>
         <p class="soft">Off: this house is off Console's relay. Nothing reaches it from outside: no opening it away from home, no other agent through the connector, no access for Console's operator. And Console sends nothing out: its cloud agent is off, no key is renewed, no usage totals are reported. Plain commands still work. <b>It can only be turned back on from inside the house</b>, on your home network. It is not a firewall: other things on this box that use the internet by themselves (Home Assistant Cloud, a music service, HACS) carry on.</p>
+        ${s.passes ? `<p class="soft">${esc(s.passes.about)}</p>` : ""}
         <div class="row"><button class="act ${s.switches.cloud ? "danger" : ""}" data-do="switch" data-entity="switch.console_cloud_access" data-on="${s.switches.cloud ? "0" : "1"}">${s.switches.cloud ? "Turn cloud access off" : "Turn cloud access on"}</button></div>
         <p style="margin-top:14px"><b>AI in this house: ${s.switches.ai ? "on" : "off"}</b></p>
         <p class="soft">Off: no AI agent can read or change anything in this house through its tools. That means Console's cloud agent, an agent you connected, and any other AI set up in this house. Only the house's own sentence matching answers, so plain commands still work. Two limits: an add-on that reloads is covered again within 15 seconds, and something holding a Home Assistant password or token of its own is not stopped by this switch.</p>

@@ -207,6 +207,17 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
 - **A request takes only the tools and instructions it needs** (owner: "as needed on demand tool loading", `toolbox.py`).
   A new tool of Console's or Sunrise's goes in one of its groups, or it is read by the model on every call. Thinking is
   off unless the request needs it (`router.needs_thought`), and the soonest provider is asked for, within `MAX_PRICE`.
+- **The agent's loop can run in the cloud** (owner, 2026-12-30; `harness.py`, console-home `protocol/harness.md`). When the
+  handover says `harness: "cloud"`, a request opens one socket to Console's relay, and asking the model and deciding what
+  to ask it next happens there. Everything else stays on the box and is the same code either way: what a request is made
+  from, every tool behind its guards, the chat's memory, Stop, and how a request ends. `harness.Cloud.complete` stands
+  where `openrouter.complete` stands in the loop in `conversation.py`, so a guard, a count or an ending put in that loop
+  holds for both: don't make a second loop, and don't ask a model from that loop except through it. The box's own loop
+  is the default and the fallback: a socket that can't be opened, or closes before a word or a call, changes nothing
+  anyone sees. After that, a drop ends the request with what was done. The household's switches are held here, not at
+  the relay: with cloud access, AI or the cloud agent off, no socket is opened. What a person says then passes through
+  the relay's memory, which keeps and logs none of it, and a house set this way is told so wherever it is told what
+  leaves the box (`wording.HARNESS_PASSES`). Nothing of a turn is logged here either.
 - Usage is shown to a household in credits (one cent each, `credits.py`), never dollars. A plan's price stays in dollars.
 - Usage is counted in one place, `metrics.py`, and everything reports through it: every request
   (`ConsoleData.count_turn`), every tool any agent calls, Console's own or Claude and Claude Code through the
