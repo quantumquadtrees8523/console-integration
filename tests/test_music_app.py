@@ -97,7 +97,7 @@ async def test_the_relay_opens_only_for_the_panels_cookie_and_only_for_admins(
 
     admin = await hass_client()
     resp = await admin.post("/api/console/music/session", json={})
-    assert await resp.json() == {"available": True, "path": "/console_music/", "code": None, "ha_login": True, "up": True}
+    assert await resp.json() == {"available": True, "path": "/console_music/", "code": None, "ha_login": True, "up": True, "spotify": False}
     cookie = resp.cookies["console_music"]
     assert cookie["httponly"] and cookie["path"] == "/console_music" and cookie["samesite"] == "Strict"
 

@@ -67,6 +67,10 @@ async def listing(hass: HomeAssistant) -> dict[str, Any]:
     for half in ("core", "custom"):
         for domain, meta in (descriptions.get(half) or {}).get("integration", {}).items():
             add(domain, meta)
+    # --- the house's own music (music_spotify.py): there, Spotify is a sign-in and wants no key registered first ---
+    from . import music_spotify  # noqa: PLC0415 (it reads the installer)
+
+    gives = wording.CONNECT_GIVES | music_spotify.in_catalog(hass, rows)
     shelves = [
         # What takes one tap comes first; what needs a key from its maker goes to the end of its shelf.
         {"name": wording.SHELVES[key], "domains": sorted((d for d in domains if d in rows and rows[d]["how"] != "hand"), key=lambda d: rows[d]["how"] == "key")}
@@ -76,7 +80,7 @@ async def listing(hass: HomeAssistant) -> dict[str, Any]:
     rows |= {row["domain"]: row for row in more}
     shelves.append({"name": wording.EXTRA_SHELF, "domains": [domain for domain in EXTRAS if "extra" in rows.get(domain, {})]})
     return {"found": _found(hass, rows), "shelves": [s for s in shelves if s["domains"]],
-            "all": sorted(rows.values(), key=lambda r: r["name"].lower()), "how": wording.HOW, "leads": wording.HOW_LEAD, "look_again": wording.SETUP_LOOK_AGAIN, "gives": wording.CONNECT_GIVES}
+            "all": sorted(rows.values(), key=lambda r: r["name"].lower()), "how": wording.HOW, "leads": wording.HOW_LEAD, "look_again": wording.SETUP_LOOK_AGAIN, "gives": gives}
 
 
 async def found(hass: HomeAssistant) -> list[dict[str, Any]]:

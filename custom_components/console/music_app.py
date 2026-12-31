@@ -6,7 +6,8 @@ opens wherever Home Assistant does (at home, Tailscale, the relay) with no extra
 password. Its address is the one Home Assistant's own music_assistant integration uses.
 
 - POST /api/console/music/session (an HA login, admins only) gives the browser a short-lived cookie for
-  /console_music/ and, when asked (`fresh`), signs the person in to Music Assistant with their HA account:
+  /console_music/, says whether Spotify is connected (so the page can offer it: music_spotify.py) and, when
+  asked (`fresh`), signs the person in to Music Assistant with their HA account:
   Music Assistant's own "Sign in with Home Assistant" (its `homeassistant` login provider), with the
   authorization code made here for the person already signed in instead of on a page the browser visits.
   Music Assistant's web app takes the token as `?code=` and keeps it.
@@ -225,6 +226,10 @@ class MusicSessionView(HomeAssistantView):
             out["up"] = True
             if out["ha_login"] and (body or {}).get("fresh"):
                 out["code"] = await sign_in(hass, user)
+            if out["ha_login"]:  # whether its page offers "Connect Spotify" (music_spotify.py)
+                from . import music_spotify  # noqa: PLC0415 (it reads this file)
+
+                out["spotify"] = await music_spotify.connected(hass, user, out["code"])
         except Exception as exc:  # noqa: BLE001 (Music Assistant down is a page that says so, not an error)
             _LOGGER.warning("Music Assistant isn't answering: %s", exc)
             out.update(up=False, ha_login=False)

@@ -234,6 +234,11 @@ class Installer:
 
     async def start(self, domain: str, user_id: str | None, language: str, flow_id: str | None = None) -> Setup:
         """Set one thing up, or go on with the same person's setup of it that's already open."""
+        # --- the house's own music (music_spotify.py): there, Spotify is connected by Console, not through these pages ---
+        from . import music_spotify  # noqa: PLC0415 (it reads this file)
+
+        if flow_id is None and (own := await music_spotify.setup_for(self, domain, user_id, language)) is not None:
+            return own
         self._put_away()
         for setup in self.setups.values():
             if setup.domain == domain and setup.user_id == user_id and setup.status in ("working", "yours") and flow_id in (None, setup.flow_id):
@@ -288,6 +293,11 @@ class Installer:
     async def answer(self, setup_id: str, values: dict[str, Any]) -> Setup:
         """What the person typed, chose or did. It goes into Home Assistant's own setup and nowhere else."""
         setup = self.setups[setup_id]
+        # --- the house's own music (music_spotify.py): its setup isn't one of Home Assistant's, and takes its own answers ---
+        from . import music_spotify  # noqa: PLC0415 (it reads this file)
+
+        if (own := music_spotify.driver_of(self.hass, setup_id)) is not None:
+            return own.answer(values)
         if setup.status != "yours" or not setup.ask:
             return setup
         kind, asked = setup.ask["kind"], setup.ask
