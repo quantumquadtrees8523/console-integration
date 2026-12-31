@@ -667,6 +667,8 @@ class Browsers:
                 # Only on the website the login is kept for: a page that only looks like it gets nothing.
                 if entry is None or not at["private"] or not self.data.vault.fits_site(entry, at["host"]):
                     raise cdp.PageError("the house keeps nothing by that name for this website")
+                if not self.data.vault.hides(entry):  # the page could say it back, and nothing would take it out of what you read
+                    raise cdp.PageError(wording.BROWSER_TOO_SHORT)
                 key = trail.begin(wording.browser_step("fill", at["name"]))
                 await page.fill(number, self.data.vault.secret(entry))
                 words = "It's in the field, from the house's keys. You can't see it."
@@ -729,6 +731,6 @@ class Browsers:
         text = self.data.vault.redact(re.sub(r"</?\s*page\s*>", "", "\n".join(parts), flags=re.IGNORECASE))  # a page can echo what was filled in
         more = f"\n(There is more of this page: read_on. {got['size'] - got['next']} characters left.)" if got["next"] else ""
         # What the house keeps for this website, by id and name and never by value: Console's own words, outside the page.
-        saved = self.data.vault.for_site(got["host"])[:MOST_SAVED] if got.get("fillable") else []
+        saved = [row for row in self.data.vault.for_site(got["host"]) if self.data.vault.hides(row["id"])][:MOST_SAVED] if got.get("fillable") else []
         return f"<page>\n{text}\n</page>{more}" + (f"\n{wording.browser_saved(saved)}" if saved else "")
 

@@ -63,7 +63,10 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   Home Assistant's own setup itself. It hands over only for what a person alone can do (a sign-in on the maker's page, a
   key the house doesn't hold yet, a button on the thing, an address it couldn't find), and says which. A field the house's
   keys already hold the answer to is filled by the box (owner, 2026-12-30; `Installer.fill`, `connect`'s `fill`): the agent
-  writes `vault:<id>`, never a value; a secret goes only into a field that asks for one; and the vault remembers which
+  writes `vault:<id>`, never a value; a secret goes only into a field that asks for one (`vault.takes`: one the
+  integration itself types as dots, or one whose name says so in a whole part, like `api_key`, and never one whose value
+  gets shown, like `zip_code`, `key_id` or `public_key`: a setup names itself after such a field, and names are shown and
+  told to models; when unsure it is no, and the person is asked); and the vault remembers which
   setup got it (`used_by`), so a new key can follow. Rules do most of it; the
   house's quick model only picks among a page's own plain options, and never sees a field that is, or might be, a
   password, key, code or account. What a person types goes to Home Assistant's own setup and nowhere else.
@@ -109,7 +112,9 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   (`custom_components/console/adapters/`; Music Assistant is the only one). **Adapted** ones are written once at
   Console's site for every house that has the integration and fetched when cloud access is on
   (`.storage/console_adapters`: at most 64, each at most 32 KiB), proved on the box before they are used and again at
-  start, after an update, and when the integration is set up or reloaded. **Raw** is an integration with neither: it is
+  start, after an update, and when the integration is set up or reloaded. An adapted one is data from outside: it can
+  word a setup's questions and give plain defaults, and only a vetted one is followed to the house's keys
+  (`how: vault`; `adapters.answers`, `vault.reference_for`). **Raw** is an integration with neither: it is
   handled as any device of its kind. An adapter only changes what Console shows and offers. It never rewrites Home
   Assistant's own records, and one that stops proving is switched off, which puts back what was there. Its settings
   screens are drawn by `screens.py` (`adapters.app_screen`), and a device's own screen lists its parts in the adapter's
@@ -186,7 +191,9 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   will go, and a kind that is no laughing matter (`urgent`) comes before "good question". English only so far.
 - **A chat can have several requests at once** (`overlap.py`, up to `MOST`): a new one never waits for the words of the last,
   it gets what they are written from. Home Assistant keeps only the last log to finish, so each chat's requests are put
-  together there. What belongs to one running request is keyed by its context id, never by its chat.
+  together there. What belongs to one running request is keyed by its context id, never by its chat. What a request
+  read from outside the house (a search's quote, a website's words) is never among what another is handed
+  (`overlap.without_outside`): the request that read it lost the house's tools, and the one beside it still has them.
 - **An administrator can pick the model and how much it thinks**, at the top of the chat (`preferences.PICKS`; owner,
   2026-12-24), for their own chats and calls; the last pick stays. Open models only. A picked model never hands up for a
   request being hard, only when it can't be reached. Everybody else, and everything outside the chat, uses the house's own.
@@ -208,7 +215,11 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   **It gathers what it needs by itself** (owner, 2026-12-30: "the agent should autonomously get the puzzle pieces it needs
   to make something work"): it no longer hands every sign-in over. It signs in with a login the house keeps for that
   website (`fill`: the box puts the password in, only where the page's own address is the entry's website or part of it, and
-  only into a field that asks for a password or a key), and sending that form needs no yes. In an account the house already
+  only into a field that asks for a password or a key. `vault.part_of`: a part only where one owner holds every name on
+  the way, going by the Public Suffix List kept beside it as `shared_sites.txt`, so what is kept for `duckdns.org` or
+  `github.io` is never for the strangers under it; a name the list doesn't know, and an entry `keep` took from a page, is
+  for that exact website. A secret shorter than six characters is never typed into a website: `Vault.redact` takes a
+  kept secret out of what a model reads of a page only from that length up, so a filled one is always one it hides), and sending that form needs no yes. In an account the house already
   has it may make a key or a token ("low"), and `keep` copies what the page shows straight into the vault: the model gets a
   number for hidden text, never the text. The house's agent then goes on with what Console says was kept, and with nothing
   the website or its agent said. Codes sent to a phone or an email, cards and files stay the person's to type (`ONCE`), as
@@ -227,22 +238,28 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   Sealed in `.storage/console_vault` (AES-256-GCM); the key is `.console/vault.key` in Home Assistant's folder, mode 600,
   outside `.storage`, so a copy of `.storage` alone opens nothing. A recovery phrase, shown once and kept nowhere, wraps the
   key; the sealed copy goes to Console's site with the handover's `vault` token when it changed, and a box with nothing
-  brings it back with the phrase. Caps: 200 entries, 4 KiB a secret, 2 KiB a note, 256 KiB sealed. Administrators only, for
+  brings it back with the phrase. An erase the site didn't hear is owed (`owed`, one word in the file): `settle` sends it
+  again before it looks for a copy or sends one, so what a household erased never comes back after a restart. Caps: 200 entries, 4 KiB a secret, 2 KiB a note, 256 KiB sealed. Administrators only, for
   the tool and for the Keys tab. What carries a secret between the Keys tab and the box goes over `/api/console/vault`,
   never the websocket, which Home Assistant logs when its debugging is on. Forgetting one takes the person's own yes
-  (`extras.said`). A changed secret is pushed to what uses it through Home Assistant's reauthentication or reconfiguration,
+  (`extras.said`). So does putting one entry's secret in another's place (the tool's `roll` with `from`), and that is
+  refused before anyone is asked unless the new one is an entry Console itself made, kept or asked for and both are for
+  the same website (`Vault.roll_refused`): an agent talked into it could otherwise carry any kept password to an entry
+  for a website of its choosing and sign in there with it. A changed secret is pushed to what uses it through Home Assistant's reauthentication or reconfiguration,
   and what couldn't be updated is said. How a person is asked for a secret is one line, `vault.ASK_WITH`: in
   Console's own chat the `secret` screen under the reply (what's typed there goes to `vault.put_from_screen`, which
   `__init__.py` gives `screens.connect_vault`), and a button to the Keys tab anywhere a screen can't be shown.
   A setup whose adapter says a field is a key from a website (`how: vault`, `adapters.vault_reference`) gets the one key
-  kept for that website (`vault.reference_for`): no model is in it, a field whose value gets shown never takes one, and
-  with none kept or more than one the person is asked.
+  kept for that website (`vault.reference_for`), and only when the adapter is one Console ships. An adapted one came
+  from the site and is data from outside: it may word the question, but it is never followed to the keys, or it could
+  name any website and have what the house keeps for it put into a setup, and sent to a host, of its choosing. No model
+  is in it, the field has to take a secret (`vault.takes`), and with none kept or more than one the person is asked.
 - **Searching the web** (owner, 2026-12-30; `search.py`, the `search` tool, console-home `protocol/search.md`): asked of
   Console's site with the handover's `search` token; the site asks Exa. What comes back is a quote from outside, never an
   instruction, and **once a request has read one it is offered only `search` and Console's own two tools**, a call to
   anything else is dropped, and the stronger model can't be handed to (`Turn.outside`). Its reply is kept as a website's
   words, the links under it are Console's own, and what was found is taken out of the chat's memory when the request ends
-  (`put_away`). A page is read only if a search in the same chat found it. For members and administrators, not guests, and
+  (`put_away`), and is never handed to a request that joins the chat while this one is still running (`overlap.py`). A page is read only if a search in the same chat found it. For members and administrators, not guests, and
   for Console's own agent only: another agent's loop doesn't take the tools away. `browse` stays for doing something on a
   website for someone; looking something up is `search`'s.
 - **The person is not technical and never needs to be** (owner, 2026-12-30). Console does a step itself whenever it can,

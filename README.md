@@ -108,6 +108,11 @@ out loud. **Console settings → Keys** is where the people who manage the house
   phrase, and it isn't kept anywhere: without it, and without the box, they're gone.
 - **A new key follows the old one.** Change a key and whatever in the house uses it is given the new one, through Home
   Assistant's own "sign in again". What couldn't be updated is named.
+- **Used only where it belongs.** A login is typed in only on the website it's kept for, and on that website's own
+  pages: never on one that merely ends the same, and never on a stranger's page under a name many sites share (a
+  `duckdns.org` or `github.io` address). A key goes only into a box that asks for a key, never into one whose contents get
+  shown. A password shorter than six characters is yours to type. And Console asks you before one kept password takes
+  another's place.
 - **It's small on purpose**: 200 entries at most, 4 KB for a secret and 2 KB for a note.
 - Showing one on the Keys page is counted (how often, and when last, never which). Erasing Console's data erases the keys,
   the key file and the copy at Console's site.

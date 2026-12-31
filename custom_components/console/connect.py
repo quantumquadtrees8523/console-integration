@@ -228,8 +228,11 @@ async def _came_of(hass: HomeAssistant, setup: Setup, out: dict[str, Any], wait:
         return out | {"ok": False, "status": "stopped", "why": setup.result["why"]} | {k: setup.result[k] for k in ("link", "label") if k in setup.result}
     waiting = setup.status == "yours"
     if waiting and not agent and setup.ask["kind"] == "fields":  # what the vault could answer: names only, never a value
+        from .installer import asked_as_passwords  # noqa: PLC0415 (it reads this file)
+
+        dots = asked_as_passwords(setup)
         out = out | {"fields": [{"field": row["name"], "label": row["label"], "takes": takes} for row in setup.ask["fields"]
-                                if row["kind"] in ("text", "password") and (takes := vault.takes(row["name"], row["label"], row["kind"] == "password"))]}
+                                if row["kind"] in ("text", "password") and (takes := vault.takes(row["name"], row["name"] in dots))]}
     to_tap = {} if here and waiting else {"link": screen, "label": wording.setup_go_on_with(name) if waiting else wording.setup_watch(name)}
     return out | {"ok": True, "status": "needs_person" if waiting else "working", "did": did, **to_tap,
                   **({"needs": needs[setup.ask["kind"]], "kind": setup.ask["kind"], "sent_to": [] if here else await _to_phones(hass, setup),

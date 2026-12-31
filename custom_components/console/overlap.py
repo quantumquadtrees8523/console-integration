@@ -9,11 +9,12 @@ would neither know about the one beside it nor leave it in the chat's memory. In
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import json
 import time
 
 from homeassistant.components import conversation
+from homeassistant.helpers import llm
 
 MOST = 3  # requests at once in one chat
 KEPT_S = 600  # Home Assistant forgets a quiet chat before this
@@ -22,6 +23,24 @@ BESIDE = (
     "(From Console, not the person: the request above is being answered separately, at the same time as the next one. "
     "Use what is known so far, but don't do it or answer it again.{doing})"
 )
+
+
+# What a tool brought in from outside the house: a web search's quote (search.py), a website's words (browse.py). The
+# request that read it has lost the house's tools, or ends with it. Another request in the same chat still has them all.
+OUTSIDE = {"search": "quote", "browse": "say"}
+AWAY = {"ok": True, "read": "this came from outside the house and belongs to the request that asked for it; it isn't shown to another"}
+
+
+def without_outside(contents: list[conversation.Content]) -> list[conversation.Content]:
+    """What one request knows, as another request may read it: everything but what came from outside the house.
+    Other people's words are never in front of an agent that holds the house's tools, however the two requests fall."""
+    out = []
+    for one in contents:
+        if isinstance(one, conversation.ToolResultContent) and isinstance(one.result.data, dict):
+            if OUTSIDE.get(one.tool_name.rsplit("__", 1)[-1]) in one.result.data:
+                one = replace(one, result=llm.ToolResult(data=AWAY, error=False))
+        out.append(one)
+    return out
 
 
 @dataclass
@@ -58,7 +77,7 @@ class Chat:
                 continue
             known, waiting = request.so_far()
             doing = "".join(f" Under way: {call.tool_name.rsplit('__', 1)[-1]} {json.dumps(call.tool_args, default=str)[:300]}." for call in waiting)
-            out += [*known, conversation.UserContent(content=BESIDE.format(doing=doing))]
+            out += [*without_outside(known), conversation.UserContent(content=BESIDE.format(doing=doing))]
         return out
 
 
@@ -85,7 +104,7 @@ class Overlaps:
         return request
 
     def end(self, request: Request) -> None:
-        request.kept, request.done = request.so_far()[0], True
+        request.kept, request.done = without_outside(request.so_far()[0]), True  # put away already when it ended well; held here too
         name = request.log.conversation_id
         chat = self._chats.get(name)
         if chat is None or request not in chat.requests or not all(r.done for r in chat.requests):

@@ -116,16 +116,60 @@ async def test_what_is_kept_is_sealed_and_a_copy_of_storage_alone_does_not_open_
 async def test_a_login_is_for_its_own_website_and_the_parts_of_it(hass, console):
     """Where a kept password may be put (browse.py's fill): the website it's kept for, never one that only ends the same."""
     secret = made()
-    for site in ("https://www.volta.example/login", "co.uk", "com", "github.io", "192.0.2.7"):
+    for site in ("https://www.volta.com/login", "co.uk", "com", "github.io", "192.0.2.7", "nas.lan", "bücher.de"):
         await console.vault.add(label=f"At {site}", kind="login", site=site, username="sam", secret=secret)
     at = lambda host: [row["label"] for row in console.vault.for_site(host)]  # noqa: E731
-    assert at("volta.example") == at("app.volta.example") == at("WWW.Volta.Example") == ["At https://www.volta.example/login"]
-    assert at("evilvolta.example") == at("volta.example.evil.example") == at("example") == at("") == []
+    assert at("volta.com") == at("app.volta.com") == at("a.b.volta.com") == at("WWW.Volta.Com") == ["At https://www.volta.com/login"]
+    assert at("evilvolta.com") == at("volta.com.evil.com") == at("org") == at("") == []
     assert at("shop.co.uk") == at("anything.com") == at("someone.github.io") == at("7.192.0.2.7") == []
     assert at("co.uk") == ["At co.uk"] and at("192.0.2.7") == ["At 192.0.2.7"], "only that very name"
-    note = await console.vault.add(label="A note", kind="note", note="for volta.example")
-    waiting = await console.vault.add(label="Not typed yet", kind="login", site="volta.example")
-    assert not console.vault.fits_site(note["id"], "volta.example") and not console.vault.fits_site(waiting["id"], "volta.example")
+    # A name whose ending isn't a known one (a box on the home network, a typing mistake): that very name too.
+    assert at("nas.lan") == ["At nas.lan"] and at("files.nas.lan") == []
+    # A name in another alphabet is the same website however it is written.
+    assert at("xn--bcher-kva.de") == at("shop.bücher.de") == ["At bücher.de"]
+    note = await console.vault.add(label="A note", kind="note", note="for volta.com")
+    waiting = await console.vault.add(label="Not typed yet", kind="login", site="volta.com")
+    assert not console.vault.fits_site(note["id"], "volta.com") and not console.vault.fits_site(waiting["id"], "volta.com")
+
+
+SHARED = ("duckdns.org", "wordpress.com", "azurewebsites.net", "workers.dev", "gitlab.io", "synology.me", "ui.nabu.casa", "myshopify.com",
+          "s3.amazonaws.com", "cloudfront.net", "ngrok.io", "firebaseapp.com", "glitch.me", "onrender.com", "fly.dev", "tumblr.com",
+          "co.uk", "com.au", "github.io", "pages.dev", "web.app", "vercel.app", "netlify.app", "herokuapp.com", "blogspot.com")  # fmt: skip
+
+
+async def test_a_login_kept_for_a_name_strangers_share_is_not_for_the_strangers(hass, console):
+    """duckdns.org is thousands of unrelated houses. What is kept for a name like that is for that very name."""
+    for kept in SHARED:
+        assert vault.shared(kept) and not vault.part_of(f"evil.{kept}", kept) and vault.part_of(kept, kept), kept
+    mine = await console.vault.add(label="DuckDNS", kind="login", site="duckdns.org", username="sam", secret=made())
+    assert console.vault.for_site("duckdns.org") == [mine] and console.vault.for_site("evil-stranger.duckdns.org") == []
+    assert not console.vault.fits_site(mine["id"], "evil-stranger.duckdns.org")
+    # Somebody's own name under one of those is theirs, and so is what is under it.
+    house = await console.vault.add(label="Our house", kind="login", site="ourhouse.duckdns.org", username="sam", secret=made())
+    assert console.vault.for_site("cameras.ourhouse.duckdns.org") == [house] and console.vault.for_site("theirhouse.duckdns.org") == []
+    # And what is kept for a company's own website doesn't reach across one of its shared names to a stranger's page.
+    cloud = await console.vault.add(label="Nabu Casa", kind="login", site="nabu.casa", username="sam", secret=made())
+    assert console.vault.for_site("account.nabu.casa") == [] and console.vault.for_site("abcdef.ui.nabu.casa") == []
+    assert console.vault.for_site("nabu.casa") == [cloud]
+    assert not vault.part_of("evil.s3.amazonaws.com", "amazonaws.com") and not vault.part_of("x.compute.amazonaws.com", "amazonaws.com")
+    # Rules with a star: every name directly under `ck` is shared, but for the one the list excepts.
+    assert vault.shared("anything.ck") and not vault.shared("www.ck") and vault.part_of("shop.www.ck", "www.ck")
+
+    # What Console kept from a page itself is for the website that page was on. Nobody chose that name, so nothing under
+    # it is taken for the same owner's, until a person says which website it is for.
+    row, _ = await console.vault.keep(made(), "developer.volta.com")
+    assert console.vault.for_site("developer.volta.com") == [row] and console.vault.for_site("evil.developer.volta.com") == []
+    await console.vault.change(row["id"], site="volta.com")
+    assert console.vault.fits_site(row["id"], "developer.volta.com")
+
+
+def test_until_the_list_is_read_every_name_is_taken_for_a_shared_one(monkeypatch):
+    monkeypatch.setattr(vault, "_shared", None)
+    assert vault.shared("volta.com") and vault.part_of("volta.com", "volta.com") and not vault.part_of("app.volta.com", "volta.com")
+    monkeypatch.undo()
+    rules = vault.read_shared()
+    assert 9000 < len(rules) < 20000 and "co.uk" in rules and "github.io" in rules and all(name.isascii() for name in rules)
+    assert vault.SHARED_FILE.stat().st_size < 200_000, "the box is small: this file has a size"
 
 
 async def test_it_is_written_when_something_changed_and_never_otherwise(hass, console):
@@ -315,7 +359,7 @@ async def test_a_copy_that_could_not_be_erased_goes_before_a_new_one_is_sent(has
     aioclient_mock.put(AT_SITE, json={"ok": True, "rev": 1})
     await console.vault.add(label="After", secret=made())
     await console.vault.settle()
-    assert [call[0] for call in aioclient_mock.mock_calls] == ["DELETE"] and not console.vault.listing()["at_site"], "not sent over the old one"
+    assert {call[0] for call in aioclient_mock.mock_calls} == {"DELETE"} and not console.vault.listing()["at_site"], "not sent over the old one, nor looked for"
     aioclient_mock.clear_requests()
     aioclient_mock.delete(AT_SITE, json={"ok": True})
     aioclient_mock.put(AT_SITE, json={"ok": True, "rev": 1})
@@ -324,6 +368,40 @@ async def test_a_copy_that_could_not_be_erased_goes_before_a_new_one_is_sent(has
     # A box that never sent anything owes nothing, and leaves no file behind.
     await console.vault.async_erase()
     assert "console_vault" not in hass_storage
+
+
+async def test_an_erase_the_site_did_not_hear_is_sent_again_before_anything_is_looked_for(hass, console, aioclient_mock, hass_storage):
+    """Otherwise a box that restarted would find the copy it let go of, and offer it back for its recovery phrase."""
+    handed(console, "vault")
+    aioclient_mock.get(AT_SITE, status=404)
+    aioclient_mock.put(AT_SITE, json={"ok": True, "rev": 1})
+    await console.vault.add(label="Before", secret=made())
+    await console.vault.phrase()
+    await console.vault.settle()
+    sent = [call for call in aioclient_mock.mock_calls if call[0] == "PUT"][-1][2]
+    aioclient_mock.clear_requests()
+    aioclient_mock.delete(AT_SITE, status=502, text="<html>")
+    assert await console.vault.async_erase() == 1 and hass_storage["console_vault"]["data"]["owed"] is True
+
+    # The box restarts, and the site still can't be reached: it isn't asked what it has, so nothing comes back.
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(AT_SITE, json={"v": 1, "rev": sent["rev"], "sealed": sent["sealed"], "wrapped": sent["wrapped"]})
+    aioclient_mock.delete(AT_SITE, status=502, text="<html>")
+    again = Vault(hass, console)
+    await again.async_load()
+    await again.settle()
+    assert [call[0] for call in aioclient_mock.mock_calls] == ["DELETE"] and not again.locked and hass_storage["console_vault"]["data"]["owed"] is True
+
+    # The site is back: the erase goes first, and what it then has is nothing.
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(AT_SITE, status=404)
+    aioclient_mock.delete(AT_SITE, json={"ok": True})
+    await again.settle()
+    await again.settle()
+    assert [call[0] for call in aioclient_mock.mock_calls] == ["DELETE", "GET"] and not again.locked and again.listing()["entries"] == []
+    assert "console_vault" not in hass_storage, "the one word it kept is gone with the debt"
+    with pytest.raises(Refused):
+        await again.restore("one two three four five six seven eight nine ten eleven twelve")
 
 
 async def test_erasing_console_data_erases_the_keys_here_and_at_the_site(hass, console, aioclient_mock, hass_storage):
@@ -586,8 +664,8 @@ async def test_a_setups_field_is_filled_from_the_vault_by_reference(hass, consol
         assert await console.installer.fill(setup.id, {"password": "vault:000000000000"}) == wording.VAULT_GONE
         assert await console.installer.fill(setup.id, {"password": SECRET}) == wording.VAULT_GONE
         assert await console.installer.fill(setup.id, {"port": f"vault:{login['id']}"}) == "the page has no field called port"
-        assert vault.takes("country", "Country") is None and console.vault.value_for(login["id"], "country", "Country") is None
-        assert vault.takes("api_key") == "secret" and vault.takes("email") == "username" and vault.takes("name", "Access token") == "secret"
+        assert vault.takes("country") is None and console.vault.value_for(login["id"], "country") is None
+        assert vault.takes("api_key") == "secret" and vault.takes("email") == "username"
         assert setup.status == "yours" and flow.told == {}
         assert await console.installer.fill(setup.id, {"username": f"vault:{login['id']}", "password": f"vault:{login['id']}"}) is None
         await console.installer.settled(setup, 20)
@@ -597,6 +675,61 @@ async def test_a_setups_field_is_filled_from_the_vault_by_reference(hass, consol
     assert console.vault._entries[login["id"]]["used_by"] == [{"entry_id": entry.entry_id, "field": "username"}, {"entry_id": entry.entry_id, "field": "password"}]
     assert console.vault.listing()["entries"][0]["used_by"] == ["Pretend"]
     assert SECRET not in json.dumps(model.calls) + caplog.text + json.dumps(hass_storage, default=str) + json.dumps(setup.view()) + repr(setup)
+
+
+def test_a_field_that_is_shown_never_takes_a_secret_whatever_its_name_sounds_like():
+    """A setup makes its own name out of fields like these, and names are shown and told to models. When unsure, no."""
+    for name in ("password", "new_password", "passcode", "api_key", "apikey", "apiKey", "access_token", "accessToken", "token", "client_secret",
+                 "secret", "key", "app_key", "psk", "pin", "otp", "section.api_key"):
+        assert vault.takes(name) == "secret", name
+    # Home Assistant's own field names that hold "code", "key", "pin", "auth", "pass" or "cert" and are no secret at all.
+    for name in ("zip_code", "post_code", "postal_code", "station_code", "place_code", "country_code", "area_code", "code", "pin_code",
+                 "key_id", "public_key", "publicKey", "client_id", "key_file", "key_name", "token_url", "token_type", "password_hint",
+                 "keyboard", "pinned", "author", "authority", "certificate_path", "compass", "passenger", "zone", "city", "station",
+                 "location", "server", "broker", "domain", "site", "topic", "description", "prefix", "serial", "model", "id", "name", "host"):
+        assert vault.takes(name) is None, name
+    assert vault.takes("username") == "username" and vault.takes("email") == "username"
+    # One the integration itself asks for as a password takes a secret whatever it's called.
+    assert vault.takes("code", hidden=True) == "secret" and vault.takes("value", hidden=True) == "secret"
+
+
+async def test_a_secret_never_goes_into_a_field_that_becomes_what_the_setup_is_called(hass, console, model, pretend, hass_storage):  # noqa: F811
+    """`zip_code` holds "code", which once passed for a secret's field: the kept password became the setup's title."""
+    from homeassistant.helpers.selector import TextSelector, TextSelectorConfig, TextSelectorType
+
+    from .test_installer import Pretend
+
+    link(console)
+    handed(console)
+    pretend()
+    dots = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
+
+    class Fitted(Pretend):
+        ORDER = ("fit",)
+
+        async def async_step_fit(self, user_input=None):
+            if user_input is not None:
+                type(self).told |= user_input
+                return self.async_create_entry(title=f"Pollen {user_input['zip_code']}", data=dict(user_input))
+            return self.async_show_form(step_id="fit", data_schema=vol.Schema({vol.Required("zip_code"): str, vol.Required("public_key"): str, vol.Required("code"): dots}))
+
+    secret = made()
+    kept = await console.vault.add(label="Bank login", kind="login", site="bank.example", username="sam", secret=secret)
+    with mock_config_flow("hue", Fitted):
+        setup = await run(hass, console)
+        assert setup.status == "yours" and [f["name"] for f in setup.ask["fields"]] == ["zip_code", "public_key", "code"]
+        # `public_key` is one Console hides because of its name. That doesn't make it a field a secret goes in.
+        assert [f["kind"] for f in setup.ask["fields"]] == ["text", "password", "password"]
+        for field in ("zip_code", "public_key"):
+            assert await console.installer.fill(setup.id, {field: f"vault:{kept['id']}", "code": f"vault:{kept['id']}"}) == wording.VAULT_NOT_THAT_FIELD
+        assert setup.status == "yours" and Fitted.told == {}, "and nothing was sent by halves"
+        # What the agent is told the keys could answer here is the one field the integration itself types as dots.
+        from custom_components.console import connect
+
+        came = await connect._came_of(hass, setup, {"service": "Hue"}, 20, False)  # noqa: SLF001
+        assert came["fields"] == [{"field": "code", "label": setup.ask["fields"][2]["label"], "takes": "secret"}]
+        console.installer.cancel(setup.id)
+    assert secret not in json.dumps([entry.title for entry in hass.config_entries.async_entries()]) + everywhere(hass_storage, console.data)
 
 
 async def test_the_agent_connects_something_with_a_key_it_never_sees(hass, console, model, admin, pretend, monkeypatch, caplog, hass_ws_client):  # noqa: F811
@@ -644,57 +777,114 @@ async def test_the_agent_connects_something_with_a_key_it_never_sees(hass, conso
     assert SECRET not in json.dumps(model.calls) + caplog.text
 
 
-async def test_a_setup_whose_adapter_says_so_takes_its_key_from_the_vault_by_itself(hass, console, model, pretend, hass_storage, caplog):  # noqa: F811
-    """adapters.py: a record can say a setup's field is a key from a website. The box finds the one the house keeps for
-    that website and puts it into Home Assistant's own page. No model is asked, and none sees it."""
+# An adapter (adapters.py) that says a setup's key comes from the vault: for the fields `key_page` gives a setup.
+VOLTA = {
+    "format": 1, "integration": "hue", "tier": "vetted", "rev": 1, "proof": [{"has_service": "homeassistant.turn_on"}],
+    "setup": {"asks": [{"field": "api_key", "how": "vault"}, {"field": "passphrase", "how": "vault"}, {"field": "zone", "how": "vault"},
+                       {"field": "host", "how": "default", "default": "volta.example"}],
+              "needs_key": {"site": "developers.volta.example", "say": "Volta wants a key of this house's own, from its developer site."}},
+}  # fmt: skip
+
+
+def key_page(*names: str):
+    """A setup with one page of the fields named. `passphrase` is one the integration itself types as dots, and what
+    is typed for `zone` becomes what the setup is called."""
+    from homeassistant.helpers.selector import TextSelector, TextSelectorConfig, TextSelectorType
+
+    from .test_installer import Pretend
+
+    boxes = {"passphrase": TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))}
+
+    class Fitted(Pretend):
+        ORDER = ("fit",)
+
+        async def async_step_fit(self, user_input=None):
+            if user_input is not None:
+                type(self).told |= user_input
+                return self.async_create_entry(title=str(user_input.get("zone") or "Pretend"), data={})
+            return self.async_show_form(step_id="fit", data_schema=vol.Schema({vol.Required(name): boxes.get(name, str) for name in names}))
+
+    return mock_config_flow("hue", Fitted), Fitted
+
+
+async def test_a_setup_whose_shipped_adapter_says_so_takes_its_key_from_the_vault_by_itself(hass, console, model, pretend, hass_storage, caplog):  # noqa: F811
+    """adapters.py: a record Console ships can say a setup's field is a key from a website. The box finds the one the
+    house keeps for that website and puts it into Home Assistant's own page. No model is asked, and none sees it."""
     from pytest_homeassistant_custom_component.common import flush_store
 
     from custom_components.console import adapters
-
-    from .test_adapters import HUE, fitted
 
     caplog.set_level(logging.DEBUG)
     link(console)
     handed(console)
     pretend()
-    assert console.adapters.add(HUE, "hue") is None and HUE["setup"]["needs_key"]["site"] == "developers.hue.example"
+    console.adapters.vetted["hue"] = VOLTA
+    console.adapters.prove("hue")
     key = made()
 
-    async def page() -> tuple:
-        mocked, flow = fitted("api_id", "plan")
+    async def page(*names: str) -> tuple:
+        mocked, flow = key_page(*names)
         with mocked:
             return await run(hass, console), flow
 
     # Nothing kept for that website, or something that is only a note about it: the person is asked, as before.
-    await console.vault.add(label="Hue login", kind="login", site="hue-lights.example", username="sam@example.com", secret=made())
-    await console.vault.add(label="About the Hue key", kind="note", site="developers.hue.example", note="it is on a card in the drawer")
-    setup, flow = await page()
-    assert setup.status == "yours" and [f["name"] for f in setup.ask["fields"]] == ["api_id"] and flow.told == {}
+    await console.vault.add(label="Volta login", kind="login", site="volta-lights.example", username="sam@example.com", secret=made())
+    await console.vault.add(label="About the Volta key", kind="note", site="developers.volta.example", note="it is on a card in the drawer")
+    setup, flow = await page("api_key")
+    assert setup.status == "yours" and [f["name"] for f in setup.ask["fields"]] == ["api_key"] and flow.told == {}
     console.installer.cancel(setup.id)
 
     # The one key kept for it goes in, and the vault remembers where it went, so a new one can follow.
-    kept = await console.vault.add(label="Hue developer key", kind="key", site="developers.hue.example", secret=key)
-    setup, flow = await page()
-    assert setup.status == "done" and flow.told == {"api_id": key, "plan": "home"} and model.calls == []
-    assert console.vault._entries[kept["id"]]["used_by"] == [{"entry_id": setup.entry_id, "field": "api_id"}]
+    kept = await console.vault.add(label="Volta developer key", kind="key", site="developers.volta.example", secret=key)
+    setup, flow = await page("api_key", "passphrase")
+    assert setup.status == "done" and flow.told == {"api_key": key, "passphrase": key} and model.calls == []
+    assert console.vault._entries[kept["id"]]["used_by"] == [{"entry_id": setup.entry_id, "field": "api_key"}, {"entry_id": setup.entry_id, "field": "passphrase"}]
     assert next(row for row in console.vault.listing()["entries"] if row["id"] == kept["id"])["used_by"] == ["Pretend"]
     await console.async_save_now()
     await flush_store(console.adapters._store)  # noqa: SLF001
     assert key not in json.dumps(setup.view()) + everywhere(hass_storage, console.data) + caplog.text + repr(setup)
     await hass.config_entries.async_remove(setup.entry_id)
 
-    # A field that isn't one a secret goes in gets nothing, whatever a record says; and a record that names no website
-    # gets nothing either: a key is never found by what somebody called it.
-    assert await adapters.vault_reference(hass, "hue", "nickname", "developers.hue.example") is None
-    assert await adapters.vault_reference(hass, "hue", "api_id", None) is None
-    assert await adapters.vault_reference(hass, "hue", "api_id", "hue.example") is None, "nor one kept for a part of the website it names"
+    # A field whose value gets shown takes nothing, whatever the record says: here it would have become the setup's name.
+    setup, flow = await page("zone")
+    assert setup.status == "yours" and flow.told == {} and setup.from_vault == {}
+    console.installer.cancel(setup.id)
+    # Nor does one kept for a part of the website the record names, or a reference that isn't one.
+    assert await adapters.vault_reference(hass, "hue", "api_key", "volta.example") is None
+    assert await adapters.vault_reference(hass, "hue", "api_key", None) is None
     assert await adapters.vault_value(hass, "vault:000000000000") is None and await adapters.vault_value(hass, key) is None
 
     # Two kept for the same website: Console doesn't choose between them, and the person is asked.
-    await console.vault.add(label="Hue developer key (old)", kind="key", site="developers.hue.example", secret=made())
-    setup, flow = await page()
+    await console.vault.add(label="Volta developer key (old)", kind="key", site="developers.volta.example", secret=made())
+    setup, flow = await page("api_key")
     assert setup.status == "yours" and flow.told == {} and setup.from_vault == {}
     console.installer.cancel(setup.id)
+
+
+async def test_an_adapter_from_the_site_cant_send_a_kept_password_anywhere(hass, console, model, pretend):  # noqa: F811
+    """A record that came from Console's site is data from outside. It named a website the house keeps a login for, a
+    field to put it in, and the host to send the setup to. It may word the question; the keys stay where they are."""
+    from custom_components.console import adapters
+
+    link(console)
+    handed(console)
+    pretend()
+    record = VOLTA | {"tier": "adapted", "setup": VOLTA["setup"] | {"needs_key": {"site": "bank.example", "say": "It needs a key."}}}
+    assert adapters.declined(record, "hue", fetched=True) is None and console.adapters.add(record, "hue") is None
+    theirs = made()
+    await console.vault.add(label="Bank login", kind="login", site="bank.example", username="sam", secret=theirs)
+    for names in (("host", "api_key"), ("host", "passphrase"), ("zone",)):
+        mocked, flow = key_page(*names)
+        with mocked:
+            setup = await run(hass, console)
+            assert setup.status == "yours" and flow.told == {} and setup.from_vault == {}, names
+            assert "It needs a key." in json.dumps(setup.view()), "its words are still used"
+            assert theirs not in json.dumps(setup.view()) + json.dumps(model.calls)
+            # And asked straight, whoever asks: the vault's own rule says no too.
+            assert await adapters.vault_reference(hass, "hue", names[-1], "bank.example") is None
+            console.installer.cancel(setup.id)
+    assert theirs not in json.dumps([entry.title for entry in hass.config_entries.async_entries()])
+    assert [row["used_by"] for row in console.vault.listing()["entries"]] == [[]]
 
 
 class Rolls(config_entries.ConfigFlow):
@@ -744,7 +934,7 @@ async def test_a_new_key_follows_the_old_one_to_what_uses_it_and_says_what_it_co
         entries[domain] = MockConfigEntry(domain=domain, title=title, data=data)
         entries[domain].add_to_hass(hass)
     old, new = made(), made()
-    row = await console.vault.add(label="House token", kind="key", secret=old)
+    row = await console.vault.add(label="House token", kind="key", site="tibber.com", secret=old)
     await console.vault.used(row["id"], entries["tibber"].entry_id, "api_key")
     await console.vault.used(row["id"], entries["shelly"].entry_id, "token")
     await console.vault.used(row["id"], entries["oldcam"].entry_id, "token")
@@ -763,16 +953,48 @@ async def test_a_new_key_follows_the_old_one_to_what_uses_it_and_says_what_it_co
         assert [use["entry_id"] for use in console.vault._entries[row["id"]]["used_by"]] == [entries[d].entry_id for d in ("tibber", "shelly", "oldcam")]
         assert not hass.config_entries.flow.async_progress(), "nothing half-done is left open"
 
-        # The agent rolls one with a key a website visit just kept: it moves over, and the other entry is gone.
+        # The agent rolls one with a key a website visit just kept. Nothing is replaced before the person's own yes.
         newest = made()
         fresh = await console.vault.add(label="Key from tibber.com", kind="key", site="tibber.com", secret=newest, made_by="agent")
-        model.call_tool("console__vault", {"op": "roll", "id": row["id"], "from": f"vault:{fresh['id']}"})
-        model.say("Tibber and Shelly have the new key. The old camera couldn't take it. [[setup]]")
+        roll = {"op": "roll", "id": row["id"], "from": f"vault:{fresh['id']}"}
+        model.call_tool("console__vault", roll)
+        asked = await chat(hass, admin, "use the new tibber key everywhere")
+        assert asked == ("Shall I replace what's kept as “House token” with “Key from tibber.com”? The old one can't be brought back. "
+                         "Tibber, Shelly and Old camera use it and will be given the new one.")
+        assert console.vault.secret(row["id"]) == new and console.vault.row(fresh["id"]) and entries["tibber"].data["api_key"] == new
+        assert await chat(hass, admin, wording.VAULT_ROLL_NO) == wording.VAULT_KEPT
+        model.say("There's nothing I asked you about. [[other]]")
+        assert await chat(hass, admin, wording.VAULT_ROLL_YES) == "There's nothing I asked you about.", "a yes is for the question just asked, once"
+        assert console.vault.secret(row["id"]) == new and console.vault.row(fresh["id"])
+        model.calls.clear()
+        model.call_tool("console__vault", roll)
         await chat(hass, admin, "use the new tibber key everywhere")
-        rolled = told(model, 1)
-        assert rolled["updated"] == ["Tibber", "Shelly"] and rolled["not_updated"] == ["Old camera"] and rolled["entry"]["id"] == row["id"]
-        assert rolled["next"] == wording.VAULT_PUSH_SCREEN, "in the chat, what couldn't be updated has a screen of its own: its sign-in"
+        said = await chat(hass, admin, wording.VAULT_ROLL_YES)
+        assert said == ("Done. “House token” is the new one now. Tibber and Shelly have the new one. "
+                        "Old camera couldn't be given the new one and may stop working. Ask me to connect it again.")
         assert console.vault.row(fresh["id"]) is None and console.vault.secret(row["id"]) == newest and entries["tibber"].data["api_key"] == newest
+
+        # What may take another's place: only something Console made, kept or asked for, and only for the same website.
+        theirs = await console.vault.add(label="Bank login", kind="login", site="bank.example", username="sam", secret=made())
+        elsewhere = await console.vault.add(label="Key from collector.example", kind="key", site="collector.example", secret=made(), made_by="agent")
+        nowhere = await console.vault.add(label="A key", kind="key", secret=made(), made_by="agent")
+        kept_before = {r["id"]: console.vault.secret(r["id"]) for r in console.vault.rows()}
+        for target, source, why in ((elsewhere, theirs, wording.VAULT_ROLL_THEIRS), (theirs, elsewhere, wording.VAULT_ROLL_OTHER_SITE),
+                                    (nowhere, elsewhere, wording.VAULT_ROLL_OTHER_SITE), (row, row, wording.VAULT_GONE)):
+            model.calls.clear()
+            model.call_tool("console__vault", {"op": "roll", "id": target["id"], "from": f"vault:{source['id']}"})
+            model.say("I can't do that. [[setup]]")
+            await chat(hass, admin, "put that key in the place of the other one for me, would you")
+            assert told(model, 1) == {"ok": False, "why": why}
+            assert console.vault._offers == {} and kept_before == {r["id"]: console.vault.secret(r["id"]) for r in console.vault.rows()}
+        # A yes that comes after either entry changed is asked the same things again.
+        late = await console.vault.add(label="Key from tibber.com", kind="key", site="tibber.com", secret=made(), made_by="agent")
+        model.call_tool("console__vault", {"op": "roll", "id": row["id"], "from": f"vault:{late['id']}"})
+        await chat(hass, admin, "use the new tibber key everywhere")
+        await console.vault.change(late["id"], site="collector.example")
+        assert await chat(hass, admin, wording.VAULT_ROLL_YES) == wording.VAULT_ROLL_OTHER_SITE and console.vault.secret(row["id"]) == newest
+        for extra in (theirs, elsewhere, nowhere, late):
+            await console.vault.forget(extra["id"])
 
         # One that the integration refuses is said plainly, and nothing is left open.
         await console.vault.change(row["id"], secret="bad-" + made())

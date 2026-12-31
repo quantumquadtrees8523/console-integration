@@ -103,10 +103,21 @@ WORDS = (
 assert len(WORDS) == len(set(WORDS)) == 256
 _MAKES = string.ascii_letters + string.digits  # what a made-up password is made of: every website takes these
 MADE_LENGTH = 24
+HIDES_FROM = 6  # characters: a secret at least this long is taken out of what a model reads of a page (Vault.redact)
 # A setup's field that a username goes in, and the one a secret goes in (installer.py asks the same of its pages).
 ACCOUNT = re.compile(r"user(name)?$|e-?mail|login|account", re.IGNORECASE)
-# A setup's fields whose value ends up where people read it. A secret never goes in one, whatever asked for that.
-SHOWN = re.compile(r"user|e-?mail|login|account|phone|name|title|label|host|address|url|(?:^|_)ip(?:_|$)|port|path|region|country|language", re.IGNORECASE)
+# A field that isn't typed as dots takes a secret only when a whole part of its name says it is one (`api_key`,
+# `access_token`, `pin`), and never when any of it says its value ends up where people read it (`key_id`, `public_key`,
+# `zip_code`, `token_url`): a setup makes its own name out of such a field, and names are shown and told to models.
+# When unsure it is no, and the person is asked.
+SECRET_NAME = re.compile(r"(?:^|[_.\s-])(?:password|passwd|passcode|passphrase|token|secret|api_?key|key|psk|pin|otp)(?:$|[_.\s-])", re.IGNORECASE)
+SHOWN = re.compile(
+    r"user|e-?mail|login|account|phone|name|title|label|host|address|url|uri|(?:^|[_.\s-])ip(?:$|[_.\s-])|port|path|file|region|country|language"
+    r"|(?<!pass)code|zip|post|station|place|city|town|street|location|area|zone|site|domain|server|broker|topic|description|prefix|suffix"
+    r"|(?:^|[_.\s-])id(?:$|[_.\s-])|ident|uuid|serial|model|device|entity|public|pub(?:$|[_.\s-])|type|hint|number|version|expir|length",
+    re.IGNORECASE,
+)
+_CAMEL = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")  # apiKey is api_key
 
 
 class Refused(ValueError):
@@ -131,21 +142,63 @@ def ref(value: Any) -> str | None:
 
 
 def host_of(site: str) -> str:
-    """A website as its name alone: no https, no www, no page."""
-    name = re.sub(r"^[a-z]+://", "", site.strip().lower()).split("/")[0].split("@")[-1].split(":")[0]
-    return name.removeprefix("www.")
+    """A website as its name alone: no https, no www, no page, and a name in another alphabet in its xn-- form."""
+    name = re.sub(r"^[a-z]+://", "", site.strip().lower()).split("/")[0].split("@")[-1].split(":")[0].removeprefix("www.")
+    if not name.isascii():
+        with contextlib.suppress(UnicodeError):
+            name = name.encode("idna").decode("ascii")
+    return name
 
 
-# Names that many unrelated websites end in. What is kept for one of these is for that very name and nothing under it:
-# a login typed in for "co.uk" must not go to every website there. Not the whole list of them, which is thousands long.
-_SHARED = re.compile(r"(?:[a-z]{2,3}|com?|net|org|gov|edu|ac)\.[a-z]{2}|github\.io|pages\.dev|web\.app|vercel\.app|netlify\.app|herokuapp\.com|blogspot\.com|[^.]+")
+# Names that many unrelated websites sit under: co.uk, github.io, duckdns.org, s3.amazonaws.com. What is kept for one
+# of these is for that very name and nothing under it, and what is kept for a website never reaches across one. The
+# list is publicsuffix.org's, both sections, as a file beside this one (about 10,000 rules, 145 KB; a megabyte or so in
+# memory), with a few names it leaves out. It is read once, off the event loop, when the vault loads. Until then, and
+# for any name whose ending it doesn't know (.lan, .local, a typing mistake), a name is taken for a shared one: a login
+# is then used on the exact website it was kept for and nowhere else.
+SHARED_FILE = Path(__file__).parent / "shared_sites.txt"
+ALSO_SHARED = frozenset({
+    "wordpress.com", "tumblr.com", "glitch.me", "substack.com", "medium.com", "weebly.com", "wixsite.com", "squarespace.com",
+    "square.site", "livejournal.com", "typepad.com", "neocities.org", "itch.io", "bandcamp.com", "atlassian.net", "zendesk.com",
+    "freshdesk.com", "sharepoint.com", "slack.com", "my.salesforce.com", "force.com", "notion.site", "gitbook.io", "ghost.io",
+    "canva.site", "framer.website", "framer.app", "carrd.co", "home.blog", "godaddysites.com", "jimdosite.com", "mystrikingly.com",
+    "webnode.page", "bubbleapps.io", "replit.app", "repl.co", "githubusercontent.com", "googleusercontent.com", "amazonaws.com",
+    "cloudfront.net", "azurewebsites.net", "windows.net", "nabu.casa", "tplinkdns.com", "asuscomm.com", "myqnapcloud.com",
+    "quickconnect.to", "remotewd.com", "myfritz.net", "ddns.net", "hopto.org", "zapto.org", "sytes.net", "no-ip.org", "no-ip.biz",
+})  # fmt: skip
+_shared: frozenset[str] | None = None
 
 
-def part_of(host: str, kept: str) -> bool:
-    """Whether a page at `host` is the website `kept` or a part of it (`app.example.com` of `example.com`)."""
+def read_shared() -> frozenset[str]:
+    """The list, read from its file the first time. It reads a file, so not on the event loop."""
+    global _shared  # noqa: PLW0603 (read once for the whole of Home Assistant; nothing of a house is in it)
+    if _shared is None:
+        lines = SHARED_FILE.read_text(encoding="ascii").splitlines()
+        _shared = frozenset(line for line in lines if line and not line.startswith("//")) | ALSO_SHARED
+    return _shared
+
+
+def shared(name: str) -> bool:
+    """Whether many unrelated websites sit under this name, or it isn't known whether they do."""
+    labels = name.split(".")
+    if _shared is None or len(labels) < 2 or not (labels[-1] in _shared or f"*.{labels[-1]}" in _shared):
+        return True
+    return name in _shared or (f"*.{'.'.join(labels[1:])}" in _shared and f"!{name}" not in _shared)
+
+
+def part_of(host: str, kept: str, exact: bool = False) -> bool:
+    """Whether a page at `host` is the website `kept`, or, unless `exact`, a part of it (`app.example.com` of
+    `example.com`). A part only when every name from the page's own up to the kept one belongs to one owner: none of
+    them is a name unrelated websites share. So what is kept for `duckdns.org` isn't for the strangers under it, and
+    what is kept for `nabu.casa` isn't for a house under `ui.nabu.casa`."""
     if not host or not kept:
         return False
-    return host == kept or (host.endswith(f".{kept}") and not _SHARED.fullmatch(kept) and not kept.replace(".", "").isdigit())
+    if host == kept:
+        return True
+    if exact or not host.endswith(f".{kept}"):
+        return False
+    names = host.split(".")
+    return not any(shared(".".join(names[at:])) for at in range(len(names) - kept.count(".")))
 
 
 def _b64(raw: bytes) -> str:
@@ -245,7 +298,9 @@ class Vault:
         self._found: dict[str, Any] | None = None  # a sealed copy the site has and this box can't open yet: memory only
         self._looked = False  # whether the site was asked for one
         self._send: Any = None
-        self._offers: dict[str, tuple[str, float]] = {}  # user id -> the entry they were asked about forgetting, and when
+        # user id -> what they were asked a yes for: the entry to forget, or the entry to replace and the one that holds
+        # the new secret, and when. One at a time for each person, in memory only.
+        self._offers: dict[str, tuple[str, str | None, float]] = {}
 
     @staticmethod
     def _blank() -> dict[str, Any]:
@@ -253,6 +308,7 @@ class Vault:
         return {"rev": 0, "sent": 0, "sealed": None, "wrapped": None, "phrase_at": None, "shown": 0, "shown_at": None, "owed": False}
 
     async def async_load(self) -> None:
+        await self.hass.async_add_executor_job(read_shared)
         self._kept = self._blank() | (await self._store.async_load() or {})
         self._key = await self.hass.async_add_executor_job(_read_key, self._path)
         if self._key and self._kept["sealed"] and (entries := _open(self._key, self._kept["sealed"])) is not None:
@@ -314,20 +370,27 @@ class Vault:
 
     @callback
     def for_site(self, host: str) -> list[dict[str, Any]]:
-        """The logins and keys kept for this website, or for the one it's a part of (`app.example.com` for `example.com`)."""
+        """The logins and keys kept for this website, or for the one it's a part of (`app.example.com` for `example.com`).
+        One that Console kept from a page itself is for the very website that page was on, and no other."""
         host = host_of(host)
         return [self._row(entry) for entry in self._entries.values()
-                if entry.get("secret") and entry["kind"] != "note" and part_of(host, host_of(entry.get("site") or ""))]
+                if entry.get("secret") and entry["kind"] != "note" and part_of(host, host_of(entry.get("site") or ""), bool(entry.get("exact")))]
 
     def fits_site(self, entry_id: str, host: str) -> bool:
         return any(row["id"] == entry_id for row in self.for_site(host))
 
     def redact(self, text: str) -> str:
-        """Words on their way to a model, with any secret kept here taken out. A page can echo what was just filled in."""
+        """Words on their way to a model, with any secret kept here taken out. A page can echo what was just filled in.
+        Only a secret of `HIDES_FROM` characters or more: a shorter one would blank out ordinary words and numbers."""
         for entry in self._entries.values():
-            if len(secret := str(entry.get("secret") or "")) >= 6 and secret in text:
+            if len(secret := str(entry.get("secret") or "")) >= HIDES_FROM and secret in text:
                 text = text.replace(secret, wording.VAULT_HIDDEN)
         return text
+
+    def hides(self, entry_id: str | None) -> bool:
+        """Whether `redact` would take this entry's secret out of a page's words. One it wouldn't is never typed into a
+        website by Console (browse.py's fill): the page could say it back, and a model would read it."""
+        return len(self.secret(entry_id)) >= HIDES_FROM
 
     @callback
     def reveal(self, entry_id: str) -> dict[str, Any]:
@@ -366,13 +429,14 @@ class Vault:
         return out
 
     async def add(self, *, label: str, kind: str = "key", site: str = "", username: str = "", secret: str = "", note: str = "",
-                  made_by: str = PERSON) -> dict[str, Any]:
-        """Keep something new. An entry with no secret yet is one the person was asked for (`ask`)."""
+                  made_by: str = PERSON, exact: bool = False) -> dict[str, Any]:
+        """Keep something new. An entry with no secret yet is one the person was asked for (`ask`). `exact`: it is for the
+        very website named and nothing under it (what `keep` took from a page: nobody chose that name)."""
         self._must_be_open()
         if len(self._entries) >= MOST:
             raise Refused(wording.VAULT_FULL)
         entry = {"id": uuid.uuid4().hex[:12], "used_by": [], "made_by": made_by if made_by in (PERSON, AGENT) else PERSON,
-                 "updated_at": self.data.now().isoformat()} | self._clean(label, kind, site, username, secret, note)
+                 "updated_at": self.data.now().isoformat()} | ({"exact": True} if exact else {}) | self._clean(label, kind, site, username, secret, note)
         self._entries[entry["id"]] = entry
         await self._save(undo=lambda: self._entries.pop(entry["id"], None))
         return self._row(entry)
@@ -388,6 +452,8 @@ class Vault:
             return self._row(entry), None  # the same as before: nothing is written
         before = dict(entry)
         rolled = "secret" in new and new["secret"] != entry.get("secret")
+        if "site" in new and new["site"] != entry.get("site"):
+            entry.pop("exact", None)  # somebody named the website now
         entry.update(new, updated_at=self.data.now().isoformat())
         await self._save(undo=lambda: self._entries.__setitem__(entry_id, before))
         return self._row(entry), await self.push(entry_id) if rolled and entry.get("used_by") else None
@@ -414,7 +480,7 @@ class Vault:
         site = host_of(host)
         taken = {entry["label"] for entry in self._entries.values()}
         label = next(name for n in range(1, MOST + 2) if (name := wording.vault_kept_label(site, n)) not in taken)
-        return await self.add(label=label, kind="key", site=site, secret=value, made_by=AGENT), None
+        return await self.add(label=label, kind="key", site=site, secret=value, made_by=AGENT, exact=True), None
 
     async def used(self, entry_id: str, config_entry_id: str, field: str) -> None:
         """Remember that a setup got one of its fields from here, so a new secret can follow it there."""
@@ -483,6 +549,18 @@ class Vault:
     async def settle(self) -> None:
         """Bring the site's copy up to date, or, on a box with nothing, see whether the site has one to bring back. Called
         a moment after a change and at every handover, so what couldn't be sent goes the next time."""
+        if self._kept["owed"]:
+            # An erase the site didn't hear goes first, before a copy is looked for or sent. What is there is what this
+            # household let go of: looked for, it would come back after a restart, asking for its phrase. And a PUT
+            # without a wrapped key would leave the old one in place (protocol/vault.md).
+            status, _said = await self._site("DELETE")
+            if status != 200:
+                return
+            self._kept["owed"] = False
+            if self._kept["sealed"] is None:
+                await self._store.async_remove()  # that one word was all the file held
+            else:
+                await self._store.async_save(self._kept)
         if self._kept["sealed"] is None:
             if not self._looked and self._key is None:
                 status, said = await self._site("GET")
@@ -493,13 +571,6 @@ class Vault:
             return
         if self._kept["sent"] >= self._kept["rev"] or self.locked:
             return
-        if self._kept["owed"]:
-            # What this box let go of is still there, with a wrapped key that opens nothing now: a PUT without a wrapped
-            # key would leave that one in place (protocol/vault.md), so the old copy goes first.
-            status, _said = await self._site("DELETE")
-            if status != 200:
-                return
-            self._kept["owed"] = False
         for _ in range(2):
             body = {"v": 1, "rev": self._kept["rev"], "sealed": self._kept["sealed"]} | ({"wrapped": self._kept["wrapped"]} if self._kept["wrapped"] else {})
             status, said = await self._site("PUT", body)
@@ -595,10 +666,10 @@ class Vault:
     def _value(entry: dict[str, Any], field: str) -> str:
         return str(entry.get("username") or "") if takes(field) == "username" else str(entry.get("secret") or "")
 
-    def value_for(self, entry_id: str, field: str, label: str = "", hidden: bool = False) -> str | None:
+    def value_for(self, entry_id: str, field: str, hidden: bool = False) -> str | None:
         """What of an entry goes in a setup's field: its secret where the field is one, its username where the field asks
         for the account, and nothing anywhere else. A secret never goes where it would be shown as a name."""
-        entry, what = self._entries.get(entry_id), takes(field, label, hidden)
+        entry, what = self._entries.get(entry_id), takes(field, hidden)
         return str(entry.get(what) or "") or None if entry and what else None
 
     async def _reauthenticate(self, config_entry: ConfigEntry, fields: dict[str, str]) -> bool:
@@ -655,30 +726,57 @@ class Vault:
                     flows.async_abort(flow_id)
         return False
 
-    # --- the person's own yes, before the agent forgets something -----------------------------------------
+    # --- the person's own yes, before the agent removes a secret or puts another in its place ----------------
 
     @callback
-    def offer(self, user_id: str, entry_id: str) -> None:
-        self._offers[user_id] = (entry_id, time.monotonic())
+    def offer(self, user_id: str, entry_id: str, new: str | None = None) -> None:
+        """Remember what this person is about to be asked: forgetting `entry_id`, or, with `new`, replacing its secret
+        with the one the entry `new` holds."""
+        self._offers[user_id] = (entry_id, new, time.monotonic())
+
+    def roll_refused(self, entry_id: str, new: str) -> str | None:
+        """Why the secret of the entry `new` may not take the place of `entry_id`'s, in words safe for a model, or None
+        when it may be asked. Only one Console itself made, kept from a website or asked for goes into another entry,
+        and only into one for the same website: an agent talked into it could otherwise carry any kept password to an
+        entry for a website of its choosing, and sign in there with it."""
+        old, fresh = self._entries.get(entry_id), self._entries.get(new)
+        if old is None or fresh is None or old is fresh or not fresh.get("secret"):
+            return wording.VAULT_GONE
+        if fresh.get("made_by") != AGENT:
+            return wording.VAULT_ROLL_THEIRS
+        if not (host := host_of(old.get("site") or "")) or host != host_of(fresh.get("site") or ""):
+            return wording.VAULT_ROLL_OTHER_SITE
+        return None
 
     async def answered(self, user_id: str | None, text: str) -> str | None:
-        """What a person said right after Console asked whether to forget something: the reply, or None when it wasn't an
-        answer to that. Like an add-on's yes (extras.py), it's read from their own words, for that one entry, once."""
-        entry_id, at = self._offers.pop(user_id or "", (None, 0.0))
-        yes = {wording.VAULT_FORGET_YES: True, wording.VAULT_FORGET_NO: False}.get(text, extras.said(text))
+        """What a person said right after Console asked whether to forget something or to replace it: the reply, or None
+        when it wasn't an answer to that. Like an add-on's yes (extras.py), it's read from their own words, for that
+        one entry, once."""
+        entry_id, new, at = self._offers.pop(user_id or "", (None, None, 0.0))
+        said = {wording.VAULT_FORGET_YES: True, wording.VAULT_FORGET_NO: False, wording.VAULT_ROLL_YES: True, wording.VAULT_ROLL_NO: False}
+        yes = said.get(text, extras.said(text))
         if entry_id is None or time.monotonic() - at > ASKED_S or yes is None:
             return None
         if not yes:
             return wording.VAULT_KEPT
         label = (self.row(entry_id) or {}).get("label")
-        return wording.vault_forgotten(label) if label and await self.forget(entry_id) else wording.VAULT_GONE
+        if new is None:
+            return wording.vault_forgotten(label) if label and await self.forget(entry_id) else wording.VAULT_GONE
+        if why := self.roll_refused(entry_id, new):  # asked again now: either may have changed since the question
+            return why
+        _row, pushed = await self.change(entry_id, secret=self.secret(new))
+        await self.forget(new)
+        pushed = pushed or await self.push(entry_id)
+        return wording.vault_rolled(label, pushed.updated, pushed.failed)
 
 
-def takes(field: str, label: str = "", hidden: bool = False) -> str | None:
-    """Which part of an entry a setup's field takes: "secret", "username", or None for a field that is neither."""
-    from .installer import SECRET  # noqa: PLC0415 (it reads this file)
-
-    if hidden or SECRET.search(f"{field} {label}"):
+def takes(field: str, hidden: bool = False) -> str | None:
+    """Which part of an entry a setup's field takes: "secret", "username", or None for a field that is neither.
+    `hidden`: the integration itself asks for it as a password, typed as dots on its own page
+    (`installer.asked_as_passwords`), and not merely one whose name sounds like one. Any other field is judged by its
+    name alone (`SECRET_NAME`, `SHOWN`), never by the words beside it."""
+    name = _CAMEL.sub("_", field)
+    if hidden or (SECRET_NAME.search(name) and not SHOWN.search(name)):
         return "secret"
     return "username" if ACCOUNT.search(field) else None
 
@@ -689,21 +787,32 @@ def takes(field: str, label: str = "", hidden: bool = False) -> str | None:
 
 
 def reference_for(hass: HomeAssistant, integration: str, field: str, site: str | None) -> str | None:
-    """`adapters.vault_reference`: the one key the house keeps for the website an adapter names, as `vault:<id>`, for
-    the setup's field the record says is a key (the installer then hides that field). None when the record names no
-    website, when the field is one whose value gets shown (a name, an account, an address), and when the house keeps
-    none for that website or more than one: then the person is asked, as before. Never by an entry's name, and never a
-    guess between two."""
+    """`adapters.vault_reference`: the one key the house keeps for the website an adapter names, as `vault:<id>`, for a
+    field of the setup now under way. None, and the person is asked as before, unless all of this holds:
+
+    - the adapter is one Console ships (vetted). One that came from the site is data from outside: it may word the
+      question, but it can't name a website and have what the house keeps for it put into a setup of its choosing;
+    - the website is the one that record itself names for its key;
+    - the field takes a secret (`takes`): the integration asks for it as a password, or its name says it is one. A
+      field whose value gets shown never does, whatever the record says;
+    - the house keeps exactly one for that website. Never by an entry's name, and never a guess between two."""
+    from . import adapters  # noqa: PLC0415 (it reads this file)
+    from .installer import asked_as_passwords  # noqa: PLC0415 (it reads this file)
+
     data = hass.data[DOMAIN]
-    if not site or (takes(field) != "secret" and SHOWN.search(field)):
+    record = (found.of(integration, setting_up=True) if (found := adapters.get(hass)) is not None else None) or {}
+    named = ((record.get("setup") or {}).get("needs_key") or {}).get("site")
+    if record.get("tier") != "vetted" or not site or not named or host_of(site) != host_of(named):
         return None
-    found = data.vault.for_site(site)
-    if len(found) != 1:
+    working = [setup for setup in data.installer.setups.values() if setup.domain == integration and setup.status == "working"]
+    if not working or any(takes(field, field in asked_as_passwords(setup)) != "secret" for setup in working):
         return None
-    for setup in data.installer.setups.values():  # so a new key can follow this one there (Installer._finish, Vault.push)
-        if setup.domain == integration and setup.status == "working":
-            setup.from_vault[field] = found[0]["id"]
-    return f"vault:{found[0]['id']}"
+    kept = data.vault.for_site(named)
+    if len(kept) != 1:
+        return None
+    for setup in working:  # so a new key can follow this one there (Installer._finish, Vault.push)
+        setup.from_vault[field] = kept[0]["id"]
+    return f"vault:{kept[0]['id']}"
 
 
 def value_of(hass: HomeAssistant, reference: str) -> str | None:
@@ -769,8 +878,9 @@ class VaultTool(llm.Tool):
         "sentence what it's for, and use the id it gives you once they say it's done. op=generate makes a new password nobody has seen (label, site, username), "
         "for an account Console is creating. op=forget (id) removes one: Console asks the person itself, so add nothing. "
         "op=roll (id) after a key was replaced: gives the entry's secret to everything in the house that uses it and "
-        "says what couldn't be updated; with from=vault:<other id> it first takes that entry's secret (one browse just "
-        "kept) and removes the other."
+        "says what couldn't be updated. With from=vault:<other id> the secret of that other entry (one browse just kept, "
+        "or one you made or asked for, for the same website) takes the place of this one's and the other is removed: "
+        "Console asks the person itself first, so add nothing and stop there."
     )
     parameters = vol.Schema(
         {
@@ -816,13 +926,14 @@ class VaultTool(llm.Tool):
             vault.offer(user_id, entry_id)
             return {"ok": True, "status": "ask_first", "ask": wording.vault_forget_ask(row["label"], vault.uses(entry_id)),
                     "choices": [wording.VAULT_FORGET_YES, wording.VAULT_FORGET_NO]}
-        if other := ref(args.get("from")):  # roll, with the new secret waiting in another entry
-            if other == entry_id or not vault.secret(other):
-                return {"ok": False, "why": wording.VAULT_GONE}
-            _row, pushed = await vault.change(entry_id, secret=vault.secret(other))
-            await vault.forget(other)
-            return {"ok": True, "entry": vault.row(entry_id)} | _pushed(pushed or await vault.push(entry_id))
-        return {"ok": True, "entry": row} | _pushed(await vault.push(entry_id))
+        if args.get("from") is not None:  # roll, with the new secret waiting in another entry: the person's own yes first
+            other = ref(args["from"]) or ""
+            if why := vault.roll_refused(entry_id, other):
+                return {"ok": False, "why": why}
+            vault.offer(user_id, entry_id, other)
+            return {"ok": True, "status": "ask_first", "ask": wording.vault_roll_ask(row["label"], vault.row(other)["label"], vault.uses(entry_id)),
+                    "choices": [wording.VAULT_ROLL_YES, wording.VAULT_ROLL_NO]}
+        return {"ok": True, "entry": row} | _pushed(await vault.push(entry_id))  # nothing kept changes: what uses it is given it again
 
 
 def _pushed(pushed: Pushed) -> dict[str, Any]:

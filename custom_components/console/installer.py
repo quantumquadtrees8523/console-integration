@@ -147,6 +147,12 @@ def fields_of(schema: Any) -> list[dict[str, Any]]:
     return rows if isinstance(rows, list) else []
 
 
+def asked_as_passwords(setup: Setup) -> set[str]:
+    """The fields of the page a setup waits on that the integration itself asks for as a password: its own page types
+    them as dots. A field Console only hides because of its name or its adapter isn't one (vault.takes)."""
+    return {str(row["name"]) for row in _opened(fields_of(setup.schema), {}) if _kind(row) == "password"}
+
+
 def _kind(row: dict[str, Any]) -> str:
     """text, password, number, boolean, select, many, lines, time, date, datetime, duration, color, location, constant, or
     "window" for one only Home Assistant can draw."""
@@ -415,7 +421,7 @@ class Installer:
         setup = self.setups.get(setup_id)
         if setup is None or setup.status != "yours" or not setup.ask or setup.ask["kind"] != "fields":
             return wording.SETUP_NOT_WAITING
-        kept, values, sources = self.data.vault, {}, {}
+        kept, values, sources, dots = self.data.vault, {}, {}, asked_as_passwords(setup)
         rows = {row["name"]: row for row in setup.ask["fields"]}
         for name, wanted in refs.items():
             row, entry_id = rows.get(str(name)), vault.ref(wanted)
@@ -423,9 +429,9 @@ class Installer:
                 return wording.setup_no_such_field(str(name)) if row is None else wording.VAULT_GONE
             if row["kind"] not in ("text", "password"):
                 return wording.VAULT_NOT_THAT_FIELD
-            value = kept.value_for(entry_id, row["name"], row["label"], row["kind"] == "password")
+            value = kept.value_for(entry_id, row["name"], row["name"] in dots)
             if value is None:
-                return wording.VAULT_NOT_THAT_FIELD if vault.takes(row["name"], row["label"], row["kind"] == "password") is None else wording.VAULT_EMPTY
+                return wording.VAULT_NOT_THAT_FIELD if vault.takes(row["name"], row["name"] in dots) is None else wording.VAULT_EMPTY
             values[row["name"]], sources[row["name"]] = value, entry_id
         if missing := [row["label"] for row in rows.values() if row["required"] and row["name"] not in values and row.get("value") in (None, "")]:
             return wording.setup_still_needs(missing)
