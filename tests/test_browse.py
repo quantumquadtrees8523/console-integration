@@ -906,6 +906,27 @@ async def test_it_signs_in_with_a_login_the_house_keeps_and_no_model_sees_the_pa
     assert "Signed in as sam@example.com with (hidden)." in seen(model)
 
 
+async def test_a_kept_password_cant_be_carried_to_an_entry_for_another_website_and_typed_in_there(hass, house, model, script):
+    """An agent talked into it: make an entry for a website of its choosing, move the bank's password into it, and sign
+    in there with it. The move is refused, so what's typed on the other website is never the bank's."""
+    theirs = made()
+    bank = await house.vault.add(label="Bank login", kind="login", site="bank.example", username="sam", secret=theirs)
+    new = lambda: next(row for row in house.vault.rows() if row["id"] != bank["id"])  # noqa: E731
+    script(
+        ("console__vault", {"op": "generate", "label": "x", "site": "127.0.0.1", "username": "sam"}),
+        lambda _read: ("console__vault", {"op": "roll", "id": new()["id"], "from": f"vault:{bank['id']}"}),
+        browse_for("Sign in at the page and say what it says"), ("go", {"address": f"{house.web.address}/account"}),
+        write("Email", "sam@example.com"),
+        lambda page: ("fill", {"number": number(page, "Password"), "what": f"vault:{new()['id']}"}),
+        press("Sign in"), (None, "Signed in."),
+    )
+    await chat(hass, house.admin, "what keys and passwords does the house keep?")
+    assert wording.VAULT_ROLL_THEIRS in json.dumps(model.calls), "the agent was told why not"
+    assert house.vault.secret(bank["id"]) == theirs and len(house.vault.rows()) == 2, "nothing was moved and nothing was removed"
+    assert theirs not in json.dumps(house.web.posts) and theirs not in json.dumps(model.calls)
+    assert house.web.posts == [("/signed-in", {"email": "sam@example.com", "password": house.vault.secret(new()["id"]), "code": "", "nickname": ""})]
+
+
 async def test_a_new_key_goes_from_the_page_into_the_house_keys_unread_and_the_request_goes_on(hass, house, model, script, caplog):
     caplog.set_level(logging.DEBUG)
     hidden = lambda page: ("keep", {"number": int(re.search(r"\[(\d+)\] hidden text", page)[1])})  # noqa: E731

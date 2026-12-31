@@ -224,7 +224,10 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   brings it back with the phrase. Caps: 200 entries, 4 KiB a secret, 2 KiB a note, 256 KiB sealed. Administrators only, for
   the tool and for the Keys tab. What carries a secret between the Keys tab and the box goes over `/api/console/vault`,
   never the websocket, which Home Assistant logs when its debugging is on. Forgetting one takes the person's own yes
-  (`extras.said`). A changed secret is pushed to what uses it through Home Assistant's reauthentication or reconfiguration,
+  (`extras.said`). So does putting one entry's secret in another's place (the tool's `roll` with `from`), and that is
+  refused before anyone is asked unless the new one is an entry Console itself made, kept or asked for and both are for
+  the same website (`Vault.roll_refused`): an agent talked into it could otherwise carry any kept password to an entry
+  for a website of its choosing and sign in there with it. A changed secret is pushed to what uses it through Home Assistant's reauthentication or reconfiguration,
   and what couldn't be updated is said. How a person is asked for a secret is one line, `vault.ASK_WITH`: in
   Console's own chat the `secret` screen under the reply (what's typed there goes to `vault.put_from_screen`, which
   `__init__.py` gives `screens.connect_vault`), and a button to the Keys tab anywhere a screen can't be shown.

@@ -744,7 +744,7 @@ async def test_a_new_key_follows_the_old_one_to_what_uses_it_and_says_what_it_co
         entries[domain] = MockConfigEntry(domain=domain, title=title, data=data)
         entries[domain].add_to_hass(hass)
     old, new = made(), made()
-    row = await console.vault.add(label="House token", kind="key", secret=old)
+    row = await console.vault.add(label="House token", kind="key", site="tibber.com", secret=old)
     await console.vault.used(row["id"], entries["tibber"].entry_id, "api_key")
     await console.vault.used(row["id"], entries["shelly"].entry_id, "token")
     await console.vault.used(row["id"], entries["oldcam"].entry_id, "token")
@@ -763,16 +763,48 @@ async def test_a_new_key_follows_the_old_one_to_what_uses_it_and_says_what_it_co
         assert [use["entry_id"] for use in console.vault._entries[row["id"]]["used_by"]] == [entries[d].entry_id for d in ("tibber", "shelly", "oldcam")]
         assert not hass.config_entries.flow.async_progress(), "nothing half-done is left open"
 
-        # The agent rolls one with a key a website visit just kept: it moves over, and the other entry is gone.
+        # The agent rolls one with a key a website visit just kept. Nothing is replaced before the person's own yes.
         newest = made()
         fresh = await console.vault.add(label="Key from tibber.com", kind="key", site="tibber.com", secret=newest, made_by="agent")
-        model.call_tool("console__vault", {"op": "roll", "id": row["id"], "from": f"vault:{fresh['id']}"})
-        model.say("Tibber and Shelly have the new key. The old camera couldn't take it. [[setup]]")
+        roll = {"op": "roll", "id": row["id"], "from": f"vault:{fresh['id']}"}
+        model.call_tool("console__vault", roll)
+        asked = await chat(hass, admin, "use the new tibber key everywhere")
+        assert asked == ("Shall I replace what's kept as “House token” with “Key from tibber.com”? The old one can't be brought back. "
+                         "Tibber, Shelly and Old camera use it and will be given the new one.")
+        assert console.vault.secret(row["id"]) == new and console.vault.row(fresh["id"]) and entries["tibber"].data["api_key"] == new
+        assert await chat(hass, admin, wording.VAULT_ROLL_NO) == wording.VAULT_KEPT
+        model.say("There's nothing I asked you about. [[other]]")
+        assert await chat(hass, admin, wording.VAULT_ROLL_YES) == "There's nothing I asked you about.", "a yes is for the question just asked, once"
+        assert console.vault.secret(row["id"]) == new and console.vault.row(fresh["id"])
+        model.calls.clear()
+        model.call_tool("console__vault", roll)
         await chat(hass, admin, "use the new tibber key everywhere")
-        rolled = told(model, 1)
-        assert rolled["updated"] == ["Tibber", "Shelly"] and rolled["not_updated"] == ["Old camera"] and rolled["entry"]["id"] == row["id"]
-        assert rolled["next"] == wording.VAULT_PUSH_SCREEN, "in the chat, what couldn't be updated has a screen of its own: its sign-in"
+        said = await chat(hass, admin, wording.VAULT_ROLL_YES)
+        assert said == ("Done. “House token” is the new one now. Tibber and Shelly have the new one. "
+                        "Old camera couldn't be given the new one and may stop working. Ask me to connect it again.")
         assert console.vault.row(fresh["id"]) is None and console.vault.secret(row["id"]) == newest and entries["tibber"].data["api_key"] == newest
+
+        # What may take another's place: only something Console made, kept or asked for, and only for the same website.
+        theirs = await console.vault.add(label="Bank login", kind="login", site="bank.example", username="sam", secret=made())
+        elsewhere = await console.vault.add(label="Key from collector.example", kind="key", site="collector.example", secret=made(), made_by="agent")
+        nowhere = await console.vault.add(label="A key", kind="key", secret=made(), made_by="agent")
+        kept_before = {r["id"]: console.vault.secret(r["id"]) for r in console.vault.rows()}
+        for target, source, why in ((elsewhere, theirs, wording.VAULT_ROLL_THEIRS), (theirs, elsewhere, wording.VAULT_ROLL_OTHER_SITE),
+                                    (nowhere, elsewhere, wording.VAULT_ROLL_OTHER_SITE), (row, row, wording.VAULT_GONE)):
+            model.calls.clear()
+            model.call_tool("console__vault", {"op": "roll", "id": target["id"], "from": f"vault:{source['id']}"})
+            model.say("I can't do that. [[setup]]")
+            await chat(hass, admin, "put that key in the place of the other one for me, would you")
+            assert told(model, 1) == {"ok": False, "why": why}
+            assert console.vault._offers == {} and kept_before == {r["id"]: console.vault.secret(r["id"]) for r in console.vault.rows()}
+        # A yes that comes after either entry changed is asked the same things again.
+        late = await console.vault.add(label="Key from tibber.com", kind="key", site="tibber.com", secret=made(), made_by="agent")
+        model.call_tool("console__vault", {"op": "roll", "id": row["id"], "from": f"vault:{late['id']}"})
+        await chat(hass, admin, "use the new tibber key everywhere")
+        await console.vault.change(late["id"], site="collector.example")
+        assert await chat(hass, admin, wording.VAULT_ROLL_YES) == wording.VAULT_ROLL_OTHER_SITE and console.vault.secret(row["id"]) == newest
+        for extra in (theirs, elsewhere, nowhere, late):
+            await console.vault.forget(extra["id"])
 
         # One that the integration refuses is said plainly, and nothing is left open.
         await console.vault.change(row["id"], secret="bad-" + made())

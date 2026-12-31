@@ -1352,6 +1352,10 @@ VAULT_ASKED = "the person to type it, behind the button under your reply; it nev
 VAULT_PUSH_SCREEN = "For one that couldn't be updated, show its sign-in screen so the person can put the new one in: the screen tool with show=options, change=sign_in and its name."
 VAULT_ASKED_HERE = "the person to type it on the screen Console shows under your reply; it goes to the house's keys and never to you or the chat"
 VAULT_FORGET_YES, VAULT_FORGET_NO = "Yes, forget it", "No, keep it"
+VAULT_ROLL_YES, VAULT_ROLL_NO = "Yes, replace it", "No, leave it"
+VAULT_ROLL_THEIRS = ("That one is the household's own. Only something Console itself made, kept from a website or asked for "
+                     "can take another's place. To change it, they type the new one under Keys in Console settings.")
+VAULT_ROLL_OTHER_SITE = "Those two aren't kept for the same website, so one can't take the other's place."
 VAULT_START_OVER_WORDS = "start over"
 VAULT_START_OVER_TYPE = "Type “start over” exactly to go ahead. Nothing was erased."
 VAULT_NOT_THAT_FIELD = "a key or password only goes where one is asked for"
@@ -1413,6 +1417,16 @@ def vault_pushed(updated: tuple[str, ...], failed: tuple[str, ...]) -> str:
 
 def vault_forgotten(label: str) -> str:
     return f"Done. I've forgotten “{label}”."
+
+
+def vault_roll_ask(label: str, new: str, uses: list[str]) -> str:
+    plain = str.maketrans({c: " " for c in "[]()*`\n"})
+    using = f" {_listed([name.translate(plain).strip() for name in uses])} {'uses' if len(uses) == 1 else 'use'} it and will be given the new one." if uses else ""
+    return f"Shall I replace what's kept as “{label.translate(plain).strip()}” with “{new.translate(plain).strip()}”? The old one can't be brought back.{using}"
+
+
+def vault_rolled(label: str, updated: tuple[str, ...], failed: tuple[str, ...]) -> str:
+    return f"Done. “{label}” is the new one now. {vault_pushed(updated, failed)}"
 
 
 def vault_forget_ask(label: str, uses: list[str]) -> str:

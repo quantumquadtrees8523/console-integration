@@ -245,7 +245,9 @@ class Vault:
         self._found: dict[str, Any] | None = None  # a sealed copy the site has and this box can't open yet: memory only
         self._looked = False  # whether the site was asked for one
         self._send: Any = None
-        self._offers: dict[str, tuple[str, float]] = {}  # user id -> the entry they were asked about forgetting, and when
+        # user id -> what they were asked a yes for: the entry to forget, or the entry to replace and the one that holds
+        # the new secret, and when. One at a time for each person, in memory only.
+        self._offers: dict[str, tuple[str, str | None, float]] = {}
 
     @staticmethod
     def _blank() -> dict[str, Any]:
@@ -655,23 +657,48 @@ class Vault:
                     flows.async_abort(flow_id)
         return False
 
-    # --- the person's own yes, before the agent forgets something -----------------------------------------
+    # --- the person's own yes, before the agent removes a secret or puts another in its place ----------------
 
     @callback
-    def offer(self, user_id: str, entry_id: str) -> None:
-        self._offers[user_id] = (entry_id, time.monotonic())
+    def offer(self, user_id: str, entry_id: str, new: str | None = None) -> None:
+        """Remember what this person is about to be asked: forgetting `entry_id`, or, with `new`, replacing its secret
+        with the one the entry `new` holds."""
+        self._offers[user_id] = (entry_id, new, time.monotonic())
+
+    def roll_refused(self, entry_id: str, new: str) -> str | None:
+        """Why the secret of the entry `new` may not take the place of `entry_id`'s, in words safe for a model, or None
+        when it may be asked. Only one Console itself made, kept from a website or asked for goes into another entry,
+        and only into one for the same website: an agent talked into it could otherwise carry any kept password to an
+        entry for a website of its choosing, and sign in there with it."""
+        old, fresh = self._entries.get(entry_id), self._entries.get(new)
+        if old is None or fresh is None or old is fresh or not fresh.get("secret"):
+            return wording.VAULT_GONE
+        if fresh.get("made_by") != AGENT:
+            return wording.VAULT_ROLL_THEIRS
+        if not (host := host_of(old.get("site") or "")) or host != host_of(fresh.get("site") or ""):
+            return wording.VAULT_ROLL_OTHER_SITE
+        return None
 
     async def answered(self, user_id: str | None, text: str) -> str | None:
-        """What a person said right after Console asked whether to forget something: the reply, or None when it wasn't an
-        answer to that. Like an add-on's yes (extras.py), it's read from their own words, for that one entry, once."""
-        entry_id, at = self._offers.pop(user_id or "", (None, 0.0))
-        yes = {wording.VAULT_FORGET_YES: True, wording.VAULT_FORGET_NO: False}.get(text, extras.said(text))
+        """What a person said right after Console asked whether to forget something or to replace it: the reply, or None
+        when it wasn't an answer to that. Like an add-on's yes (extras.py), it's read from their own words, for that
+        one entry, once."""
+        entry_id, new, at = self._offers.pop(user_id or "", (None, None, 0.0))
+        said = {wording.VAULT_FORGET_YES: True, wording.VAULT_FORGET_NO: False, wording.VAULT_ROLL_YES: True, wording.VAULT_ROLL_NO: False}
+        yes = said.get(text, extras.said(text))
         if entry_id is None or time.monotonic() - at > ASKED_S or yes is None:
             return None
         if not yes:
             return wording.VAULT_KEPT
         label = (self.row(entry_id) or {}).get("label")
-        return wording.vault_forgotten(label) if label and await self.forget(entry_id) else wording.VAULT_GONE
+        if new is None:
+            return wording.vault_forgotten(label) if label and await self.forget(entry_id) else wording.VAULT_GONE
+        if why := self.roll_refused(entry_id, new):  # asked again now: either may have changed since the question
+            return why
+        _row, pushed = await self.change(entry_id, secret=self.secret(new))
+        await self.forget(new)
+        pushed = pushed or await self.push(entry_id)
+        return wording.vault_rolled(label, pushed.updated, pushed.failed)
 
 
 def takes(field: str, label: str = "", hidden: bool = False) -> str | None:
@@ -769,8 +796,9 @@ class VaultTool(llm.Tool):
         "sentence what it's for, and use the id it gives you once they say it's done. op=generate makes a new password nobody has seen (label, site, username), "
         "for an account Console is creating. op=forget (id) removes one: Console asks the person itself, so add nothing. "
         "op=roll (id) after a key was replaced: gives the entry's secret to everything in the house that uses it and "
-        "says what couldn't be updated; with from=vault:<other id> it first takes that entry's secret (one browse just "
-        "kept) and removes the other."
+        "says what couldn't be updated. With from=vault:<other id> the secret of that other entry (one browse just kept, "
+        "or one you made or asked for, for the same website) takes the place of this one's and the other is removed: "
+        "Console asks the person itself first, so add nothing and stop there."
     )
     parameters = vol.Schema(
         {
@@ -816,13 +844,14 @@ class VaultTool(llm.Tool):
             vault.offer(user_id, entry_id)
             return {"ok": True, "status": "ask_first", "ask": wording.vault_forget_ask(row["label"], vault.uses(entry_id)),
                     "choices": [wording.VAULT_FORGET_YES, wording.VAULT_FORGET_NO]}
-        if other := ref(args.get("from")):  # roll, with the new secret waiting in another entry
-            if other == entry_id or not vault.secret(other):
-                return {"ok": False, "why": wording.VAULT_GONE}
-            _row, pushed = await vault.change(entry_id, secret=vault.secret(other))
-            await vault.forget(other)
-            return {"ok": True, "entry": vault.row(entry_id)} | _pushed(pushed or await vault.push(entry_id))
-        return {"ok": True, "entry": row} | _pushed(await vault.push(entry_id))
+        if args.get("from") is not None:  # roll, with the new secret waiting in another entry: the person's own yes first
+            other = ref(args["from"]) or ""
+            if why := vault.roll_refused(entry_id, other):
+                return {"ok": False, "why": why}
+            vault.offer(user_id, entry_id, other)
+            return {"ok": True, "status": "ask_first", "ask": wording.vault_roll_ask(row["label"], vault.row(other)["label"], vault.uses(entry_id)),
+                    "choices": [wording.VAULT_ROLL_YES, wording.VAULT_ROLL_NO]}
+        return {"ok": True, "entry": row} | _pushed(await vault.push(entry_id))  # nothing kept changes: what uses it is given it again
 
 
 def _pushed(pushed: Pushed) -> dict[str, Any]:
