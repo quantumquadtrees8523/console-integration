@@ -105,6 +105,8 @@ _MAKES = string.ascii_letters + string.digits  # what a made-up password is made
 MADE_LENGTH = 24
 # A setup's field that a username goes in, and the one a secret goes in (installer.py asks the same of its pages).
 ACCOUNT = re.compile(r"user(name)?$|e-?mail|login|account", re.IGNORECASE)
+# A setup's fields whose value ends up where people read it. A secret never goes in one, whatever asked for that.
+SHOWN = re.compile(r"user|e-?mail|login|account|phone|name|title|label|host|address|url|(?:^|_)ip(?:_|$)|port|path|region|country|language", re.IGNORECASE)
 
 
 class Refused(ValueError):
@@ -679,6 +681,35 @@ def takes(field: str, label: str = "", hidden: bool = False) -> str | None:
     if hidden or SECRET.search(f"{field} {label}"):
         return "secret"
     return "username" if ACCOUNT.search(field) else None
+
+
+# --- a setup whose adapter says a field's key comes from here (adapters.py) -----------------------------------
+# No model is in this at all: the record names the website a key is from, the box finds the one the house keeps for
+# it, and it goes into Home Assistant's own setup page.
+
+
+def reference_for(hass: HomeAssistant, integration: str, field: str, site: str | None) -> str | None:
+    """`adapters.vault_reference`: the one key the house keeps for the website an adapter names, as `vault:<id>`, for
+    the setup's field the record says is a key (the installer then hides that field). None when the record names no
+    website, when the field is one whose value gets shown (a name, an account, an address), and when the house keeps
+    none for that website or more than one: then the person is asked, as before. Never by an entry's name, and never a
+    guess between two."""
+    data = hass.data[DOMAIN]
+    if not site or (takes(field) != "secret" and SHOWN.search(field)):
+        return None
+    found = data.vault.for_site(site)
+    if len(found) != 1:
+        return None
+    for setup in data.installer.setups.values():  # so a new key can follow this one there (Installer._finish, Vault.push)
+        if setup.domain == integration and setup.status == "working":
+            setup.from_vault[field] = found[0]["id"]
+    return f"vault:{found[0]['id']}"
+
+
+def value_of(hass: HomeAssistant, reference: str) -> str | None:
+    """`adapters.vault_value`: the secret a reference stands for, for the installer to put into the setup page. Like
+    `Vault.secret`, nothing that calls this may hand its answer to a model, a log, an event or the store."""
+    return hass.data[DOMAIN].vault.secret(ref(reference)) or None
 
 
 # --- how a person is asked for a secret ---------------------------------------------------------------------

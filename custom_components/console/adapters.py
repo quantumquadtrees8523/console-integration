@@ -1034,15 +1034,19 @@ def entities_for(hass: HomeAssistant, device_id: str, match: dict[str, str]) -> 
 
 async def vault_reference(hass: HomeAssistant, integration: str, field: str, site: str | None = None) -> str | None:
     """A reference to the key the vault holds for this field of this integration's setup (`vault:<id>`), or None
-    when it has none. A reference is not the key. Until the vault is connected here there is never one, and the
-    person is asked as before."""
-    return None
+    when it has none. A reference is not the key. The vault's own rule decides (`vault.reference_for`): the one key
+    kept for the website this record names, for a field that asks for a secret; otherwise the person is asked as before."""
+    from . import vault  # noqa: PLC0415 (it reads installer.py, which reads this file)
+
+    return vault.reference_for(hass, integration, field, site)
 
 
 async def vault_value(hass: HomeAssistant, reference: str) -> str | None:
     """The key a reference stands for, for Console to put into Home Assistant's own setup page and nowhere else:
     it is never shown, logged, kept or given to a model. None when the vault won't give it."""
-    return None
+    from . import vault  # noqa: PLC0415 (it reads installer.py, which reads this file)
+
+    return vault.value_of(hass, reference)
 
 
 async def answers(hass: HomeAssistant, integration: str, rows: list[dict[str, Any]], known: dict[str, Any],

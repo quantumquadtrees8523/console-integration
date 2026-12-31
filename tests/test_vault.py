@@ -644,6 +644,59 @@ async def test_the_agent_connects_something_with_a_key_it_never_sees(hass, conso
     assert SECRET not in json.dumps(model.calls) + caplog.text
 
 
+async def test_a_setup_whose_adapter_says_so_takes_its_key_from_the_vault_by_itself(hass, console, model, pretend, hass_storage, caplog):  # noqa: F811
+    """adapters.py: a record can say a setup's field is a key from a website. The box finds the one the house keeps for
+    that website and puts it into Home Assistant's own page. No model is asked, and none sees it."""
+    from pytest_homeassistant_custom_component.common import flush_store
+
+    from custom_components.console import adapters
+
+    from .test_adapters import HUE, fitted
+
+    caplog.set_level(logging.DEBUG)
+    link(console)
+    handed(console)
+    pretend()
+    assert console.adapters.add(HUE, "hue") is None and HUE["setup"]["needs_key"]["site"] == "developers.hue.example"
+    key = made()
+
+    async def page() -> tuple:
+        mocked, flow = fitted("api_id", "plan")
+        with mocked:
+            return await run(hass, console), flow
+
+    # Nothing kept for that website, or something that is only a note about it: the person is asked, as before.
+    await console.vault.add(label="Hue login", kind="login", site="hue-lights.example", username="sam@example.com", secret=made())
+    await console.vault.add(label="About the Hue key", kind="note", site="developers.hue.example", note="it is on a card in the drawer")
+    setup, flow = await page()
+    assert setup.status == "yours" and [f["name"] for f in setup.ask["fields"]] == ["api_id"] and flow.told == {}
+    console.installer.cancel(setup.id)
+
+    # The one key kept for it goes in, and the vault remembers where it went, so a new one can follow.
+    kept = await console.vault.add(label="Hue developer key", kind="key", site="developers.hue.example", secret=key)
+    setup, flow = await page()
+    assert setup.status == "done" and flow.told == {"api_id": key, "plan": "home"} and model.calls == []
+    assert console.vault._entries[kept["id"]]["used_by"] == [{"entry_id": setup.entry_id, "field": "api_id"}]
+    assert next(row for row in console.vault.listing()["entries"] if row["id"] == kept["id"])["used_by"] == ["Pretend"]
+    await console.async_save_now()
+    await flush_store(console.adapters._store)  # noqa: SLF001
+    assert key not in json.dumps(setup.view()) + everywhere(hass_storage, console.data) + caplog.text + repr(setup)
+    await hass.config_entries.async_remove(setup.entry_id)
+
+    # A field that isn't one a secret goes in gets nothing, whatever a record says; and a record that names no website
+    # gets nothing either: a key is never found by what somebody called it.
+    assert await adapters.vault_reference(hass, "hue", "nickname", "developers.hue.example") is None
+    assert await adapters.vault_reference(hass, "hue", "api_id", None) is None
+    assert await adapters.vault_reference(hass, "hue", "api_id", "hue.example") is None, "nor one kept for a part of the website it names"
+    assert await adapters.vault_value(hass, "vault:000000000000") is None and await adapters.vault_value(hass, key) is None
+
+    # Two kept for the same website: Console doesn't choose between them, and the person is asked.
+    await console.vault.add(label="Hue developer key (old)", kind="key", site="developers.hue.example", secret=made())
+    setup, flow = await page()
+    assert setup.status == "yours" and flow.told == {} and setup.from_vault == {}
+    console.installer.cancel(setup.id)
+
+
 class Rolls(config_entries.ConfigFlow):
     """An integration that takes a new key the way Home Assistant's own do: by reauthentication."""
 
