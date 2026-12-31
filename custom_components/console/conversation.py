@@ -33,7 +33,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.json import json_dumps
 from homeassistant.util import slugify
 
-from . import browse, connect, features, kept, metrics, openrouter, preferences, router, search, timings, toolbox, tools, topics, wording
+from . import adapters, app, browse, connect, features, kept, metrics, openrouter, preferences, router, search, timings, toolbox, tools, topics, wording
 from . import screens  # a screen under the reply (owner, 2026-12-30)
 from .const import (
     AGENT_NAME,
@@ -327,6 +327,9 @@ def devices_block(hass: HomeAssistant) -> str:
             continue
         if music and state.domain == "media_player":
             continue
+        # An app's own record (adapters.py): what it calls noise isn't listed, and a device's main controls come first.
+        if (role := adapters.role(hass, state.entity_id)) == "hide":
+            continue
         entry = entities.async_get(state.entity_id)
         area_id = entry.area_id if entry else None
         if entry and not area_id and entry.device_id and (device := devices.async_get(entry.device_id)):
@@ -336,12 +339,12 @@ def devices_block(hass: HomeAssistant) -> str:
         words = f"_{state.object_id}_"
         old = max((room.name for room in areas.async_list_areas() if room.name != area and f"_{slugify(room.name)}_" in words), key=len, default=None)
         stale = f" (an old id: this is not in {old})" if old and area != "-" and f"_{slugify(area)}_" not in words else ""
-        lines.append(f"{area} | {state.name} | {state.state} | {state.entity_id}{stale}")
-    block = DEVICES_HEADER + "\n".join(sorted(lines)[:250]) if lines else ""
+        lines.append((role == "more", f"{area} | {state.name} | {state.state} | {state.entity_id}{stale}"))
+    block = DEVICES_HEADER + "\n".join(line for _, line in sorted(lines)[:250]) if lines else ""
     if music:
         players = ", ".join(f"{p['name']} ({p['state']})" for p in tools.music_players(hass))
         block += f"\nSpeakers, through the music tool only: {players}."
-    return block
+    return block + app.hint(hass)  # the devices whose app can do more than switch them
 
 
 def _bare(tool_name: str) -> str:
@@ -404,8 +407,10 @@ def ask_first(result: conversation.ToolResultContent) -> tuple[str, list[str]] |
     """What to ask the person, and what they can tap to answer: when connecting something takes an add-on they haven't
     said yes to, or when nobody knows yet whose it is."""
     data = result.result.data
-    if _bare(result.tool_name) not in ("connect", "vault") or not isinstance(data, dict) or data.get("status") not in ("ask_first", "ask_which"):
-        return None  # (the vault asks before it forgets something: vault.py)
+    # The vault asks before it forgets something (vault.py). "app" (app.py): an app's own ability on something that
+    # asks first. The yes is the person's there too.
+    if _bare(result.tool_name) not in ("connect", "vault", "app") or not isinstance(data, dict) or data.get("status") not in ("ask_first", "ask_which"):
+        return None
     return data["ask"], data.get("choices") or [wording.EXTRA_YES, wording.EXTRA_NO]
 
 
@@ -1089,7 +1094,7 @@ class ConsoleAgent(conversation.ConversationEntity):
                 # What an add-on is and can do is said in Console's own words, and the turn ends there: the yes is the person's.
                 ask, turn.choices = asks
                 trail.outcome("asks")
-                turn.label = "setup"
+                turn.label = "control" if any(_bare(result.tool_name) == "app" for result in results) else "setup"
                 chat_log.async_add_assistant_content_without_tools(conversation.AssistantContent(agent_id=self.entity_id, content=ask))
                 return
             if browsing and calls == browsing[:1] and results and isinstance(results[0].result.data, dict) and "say" in results[0].result.data:

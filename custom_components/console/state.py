@@ -106,7 +106,7 @@ def _fresh() -> dict[str, Any]:
         "browser_people": {},  # user id -> True: whose website sign-ins may be saved, until they're erased
         "browser_owed": [],  # user ids whose saved sign-ins are still to be erased
         # Handed over like the browser's: what lets this box keep its sealed vault at Console's site (vault.py), search the
-        # web through it (search.py) and fetch adapters from it. Each {"token", "expires_at"}, or None.
+        # web through it (search.py) and fetch adapters from it (adapters.py). Each {"token", "expires_at"}, or None.
         "vault": None,
         "search": None,
         "adapters": None,
@@ -399,6 +399,8 @@ class ConsoleData:
         self.data["browser"] = config.get("browser") if isinstance(config.get("browser"), dict) else None
         for handed in HANDED:  # kept the way the browser's is: what the relay didn't send this time is gone
             self.data[handed] = config.get(handed) if isinstance(config.get(handed), dict) else None
+        if (adapters := getattr(self, "adapters", None)) is not None:  # adapters.py: a good moment to look for one that's missing
+            adapters.handed_over()
         if config.get("plan"):
             self.data["plan"] = DEFAULT_PLAN | config["plan"]
         if config.get("spend"):

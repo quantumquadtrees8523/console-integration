@@ -1233,6 +1233,7 @@ METRIC_NAMES = {
         "timings": "how long things take",
         "more_tools": "getting more tools out",
         "browse": "the browser",
+        "app": "An app's own ability",  # adapters.py, app.py
         "assist_intent": "Home Assistant's own tools",
         "other": "other tools",
         "unregistered": "unregistered tools",
@@ -1495,6 +1496,32 @@ PROFILE_ROLES = {
 }
 PROFILE_NO_DEVICE = "That device isn't signed in any more, or can't be signed out from here."
 
+# --- Adapters (adapters.py, app.py): how an app fits Console, and what it can do beyond the generic. ------------
+ADAPTER_READY_TITLE = "Console"
+ADAPTER_QUIET = (
+    "These needn't be kept in the history, and Home Assistant can't be told so while it runs. Console changed nothing: "
+    "whoever looks after this box adds the lines to configuration.yaml and restarts Home Assistant."
+)
+APP_YES = "Yes, do it"
+APP_NO = "No, leave it"
+APP_NOT_ASKED = "The person hasn't said yes to exactly this. Ask them with confirmed left out, and stop there: the yes is theirs to give."
+APP_NO_SUCH = "Nothing in this house by that room and name has abilities of its own that Console knows."
+APP_WANTED = "Console doesn't know this app's own abilities yet. It has asked for them, and will say when they're here. Until then it does what any device of its kind does."
+APP_NOT_WANTED = "Console doesn't know this app's own abilities, so it does what any device of its kind does."
+APP_GUEST = "Only the people who live here can use this. Ask one of them."
+APP_SAY = "Say what happened exactly as each result reads: CHECKED may be called done; anything else may not."
+
+
+def adapter_ready(name: str) -> str:
+    return f"{name} fits Console better now. Ask me what it can do."
+
+
+def app_ask_first(what: str, name: str) -> str:
+    """Before an app's own ability is used on something that asks first. `what` is the adapter's words for it."""
+    return f"{what.rstrip('.?!')}, on {name}? I'll do it only when you say yes."
+
+
+STOPPED_CHANGED["app"] = "something one of your apps does"  # what the tool `app` changed, when it did before Stop
 
 # --- screens in the chat, Console's own look, and one person setting the house up (owner, 2026-12-30) -------------
 # One block: screens.py, www/console-sheet.js, www/console-shell.js, the welcome's hold (knows.py), installer.py's

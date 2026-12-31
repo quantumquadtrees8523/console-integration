@@ -17,7 +17,7 @@ import probatio as vol
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import llm
 
-from . import browse, connect, dashboard, kept, music, preferences, search, toolbox, vault, wording
+from . import app, browse, connect, dashboard, kept, music, preferences, search, toolbox, vault, wording
 from . import screens  # a screen in the chat (owner, 2026-12-30)
 from .const import DOMAIN, NAME, PATH_CHAT
 from .state import CHAT, PATH
@@ -424,6 +424,9 @@ class ConsoleAPI(llm.API):
         user_id = llm_context.context.user_id if llm_context.context else None
         if llm_context.platform == DOMAIN and PATH.get() == PATH_CHAT and await self.hass.data[DOMAIN].browsers.why_not(user_id) is None:
             tools.append(BrowseTool())
+        # What an app can do beyond the generic (app.py): where an adapter in use names anything, or one can be asked for.
+        if self.hass.data[DOMAIN].apps.offered_now():
+            tools.append(app.AppTool())
         if llm_context.platform == DOMAIN and PATH.get() == PATH_CHAT:  # a screen needs the chat to be shown in (owner, 2026-12-30)
             tools.append(ScreenTool())
         # The house's keys and web search (vault.py, search.py): owner, 2026-12-30. For Console's own agent only: it's the

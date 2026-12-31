@@ -7,6 +7,7 @@
 // the Add screen, and a routine is written or changed by asking Console.
 import { HearthCard, esc, icon, ids, nameOf, register, unreachable } from "./console-hearth.js";
 import "./console-sheet.js";
+import { mainFor, shape, shown } from "./console-shape.js";
 
 const GRID = { columns: 12, rows: "auto", min_columns: 6 };
 const ADD = "/console-home/add", CHAT = "/console-home/home"; // dashboard.py: Console's Add screen, and the chat
@@ -121,16 +122,16 @@ class ConsoleDevicesCard extends HearthCard {
     const hass = this._hass;
     if (!hass || !hass.devices || !hass.entities) return [];
     const mine = {};
+    const roles = shape(hass, () => { this._seen = null; this.draw(); });  // what each app's own record says of its entities
     for (const entry of Object.values(hass.entities)) {
-      if (!entry.device_id || entry.hidden || entry.entity_category) continue;
+      if (!entry.device_id || entry.hidden || entry.entity_category || !shown(entry.entity_id, roles)) continue;
       (mine[entry.device_id] = mine[entry.device_id] || []).push(entry.entity_id);
     }
-    const rank = (id) => { const at = FIRST.indexOf(id.split(".")[0]); return at < 0 ? FIRST.length : at; };
     const out = [];
     for (const device of Object.values(hass.devices)) {
       if (device.disabled_by || device.entry_type === "service" || !mine[device.id]) continue;
-      const chosen = (this._mains || {})[device.id];
-      const main = mine[device.id].includes(chosen) ? chosen : mine[device.id].slice().sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))[0];
+      // What its person chose on its screen comes first; else what its app's own record calls a main control.
+      const main = mainFor(mine[device.id], roles, FIRST, (this._mains || {})[device.id]);
       out.push({ id: device.id, name: device.name_by_user || device.name || "Unnamed device", maker: [device.manufacturer, device.model].filter(Boolean).join(" "), area: device.area_id || null, main });
     }
     return out.sort((a, b) => a.name.localeCompare(b.name));

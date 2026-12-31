@@ -86,8 +86,9 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   never writes a field and never reads one: what's typed goes to Home Assistant's setup, to the registry through
   Sunrise's `registry_edit` (so it's in its list of changes and can be undone), or to the house's keys. Only in
   Console's own chat, only for administrators, one open at a time, and when it closes the card says in a line
-  what was done. The vault's join is made (`screens.connect_vault`, given `vault.put_from_screen` in `__init__.py`).
-  Two small joins are still the integrator's: `screens.connect_apps`, and `screens._by_hand`, which does enable, disable, hide and show until Sunrise's `registry_edit` has those ops.
+  what was done. Two of its joins are made in `__init__.py`: `screens.connect_vault` (given `vault.put_from_screen`)
+  and `screens.connect_apps` (given `adapters.app_screen`). The third is
+  `screens._by_hand`, which does enable, disable, hide and show until Sunrise's `registry_edit` has those ops.
 - **Console's own look** (owner, 2026-12-30: "they should be ours"; `www/console-shell.js`, loaded on every page):
   Home Assistant's sidebar is hidden through its own always-hide setting, the sidebar lists Console's pages
   only through each person's own sidebar setting, and the tab says Console. Nothing reaches into Home
@@ -99,6 +100,20 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   `.storage/console` keeps who (`onboarding: {by, name, stage, at}`). The welcome is offered to administrators
   only; another one sees "<name> is setting this house up" with Take over, which carries on from the stage
   Sunrise's note has. A hold never ends by itself. Who holds it is never in what the relay is told.
+- **How an app fits Console is data, not code** (owner, 2026-12-30: fitting an app in as it comes is "like trying to
+  jam a puzzle piece into a slot that only kind of fits"; `adapters.py`, `app.py`, Console 0.42.0). An **adapter** is
+  one small record per integration, never code (format 1; `tests/adapter.schema.json` is a copy of the contract): what
+  its setup asks and where each answer comes from, which of its entities are a device's main controls and which are
+  noise, what it can do beyond what any device of its kind does (the tool `app`), which settings deserve a screen, and
+  the proof that it still fits this house. Three tiers. **Vetted** ones ship in this repository
+  (`custom_components/console/adapters/`; Music Assistant is the only one). **Adapted** ones are written once at
+  Console's site for every house that has the integration and fetched when cloud access is on
+  (`.storage/console_adapters`: at most 64, each at most 32 KiB), proved on the box before they are used and again at
+  start, after an update, and when the integration is set up or reloaded. **Raw** is an integration with neither: it is
+  handled as any device of its kind. An adapter only changes what Console shows and offers. It never rewrites Home
+  Assistant's own records, and one that stops proving is switched off, which puts back what was there. Its settings
+  screens are drawn by `screens.py` (`adapters.app_screen`), and a device's own screen lists its parts in the adapter's
+  order with the noise left out. A new per-integration fix-up is an adapter first, and code only when data can't say it.
 - **A request always ends** (`_enough` in `conversation.py`): one that goes in circles, takes too long or costs too
   much gets a last model call with no tools, to say what's done and what isn't. A tool that never comes back ends it
   too. Nobody waits on a spinner, and one request can't use up the month.

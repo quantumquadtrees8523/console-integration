@@ -73,6 +73,8 @@ async def facts(hass: HomeAssistant, user_id: str | None = None) -> dict[str, An
         "support_mode": {"on": data.support.on(), "until": data.data["support"].get("until")},
         "relay_site": data.data.get("site"),
         "this_box": await data.box.facts(),
+        # adapters.py: how each app fits Console, and what its record says needn't be in the history (Console can't change that).
+        "how_apps_fit": data.adapters.about(),
         "how_a_request_is_answered": [
             "1. Home Assistant's own agent, at home: built-in sentences and sentences this house learned.",
             f"2. {quick} with thinking off, for a plain command.",

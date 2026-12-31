@@ -19,7 +19,7 @@ from homeassistant.helpers import config_entry_oauth2_flow
 from homeassistant.loader import async_get_application_credentials, async_get_custom_components, async_get_integration_descriptions
 from homeassistant.util import slugify
 
-from . import extras, vault, wording
+from . import adapters, extras, vault, wording
 from .const import DOMAIN, PATH_CHAT
 from .state import PATH
 
@@ -186,8 +186,8 @@ async def start(hass: HomeAssistant, what: str, user_id: str | None, agent: bool
     if have := [entry.title for entry in hass.config_entries.async_entries(service.domain)]:
         out["already_connected"] = have
     if await needs_key(hass, service.domain):
-        return out | {"ok": False, "needs_key": True, "why": wording.connect_needs_key(service.name),
-                      "link": f"https://www.home-assistant.io/integrations/{service.domain}/", "label": wording.connect_key_label(service.name)}
+        why, link = adapters.key_from(hass, service.domain, service.name)  # the app's own record may say where its key comes from
+        return out | {"ok": False, "needs_key": True, "why": why, "link": link, "label": wording.connect_key_label(service.name)}
     installer = hass.data[DOMAIN].installer
     setup = await installer.start(service.domain, user_id, hass.config.language)
     if fill and not agent:

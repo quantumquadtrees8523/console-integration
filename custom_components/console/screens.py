@@ -37,7 +37,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er, llm
 from homeassistant.loader import IntegrationNotFound, async_get_integration
 
-from . import connect, dashboard, wording
+from . import adapters, connect, dashboard, wording
 from .const import DOMAIN, LLM_API_SUNRISE, PATH_CHAT
 from .installer import OPTIONS, REAUTH, RECONFIGURE
 from .state import PATH
@@ -208,9 +208,13 @@ async def pick(hass: HomeAssistant, args: dict[str, Any]) -> dict[str, Any]:
 
 
 def _parts(hass: HomeAssistant, device: dr.DeviceEntry) -> list[er.RegistryEntry]:
-    """What a device has, the things people use first."""
-    rank = lambda e: (bool(e.entity_category), FIRST.index(e.domain) if e.domain in FIRST else len(FIRST), e.entity_id)  # noqa: E731
-    return sorted(er.async_entries_for_device(er.async_get(hass), device.id, include_disabled_entities=True), key=rank)
+    """What a device has, the things people use first. Where its app has an adapter in use (adapters.py), what that
+    calls noise isn't listed, its main controls come first and its lesser ones last, as everywhere Console lists them."""
+    order = {"main": 0, "more": 2}
+    rank = lambda e: (bool(e.entity_category), order.get(adapters.role(hass, e.entity_id), 1),  # noqa: E731
+                      FIRST.index(e.domain) if e.domain in FIRST else len(FIRST), e.entity_id)  # fmt: skip
+    mine = er.async_entries_for_device(er.async_get(hass), device.id, include_disabled_entities=True)
+    return sorted((e for e in mine if adapters.shown(hass, e.entity_id)), key=rank)
 
 
 def _part_name(hass: HomeAssistant, part: er.RegistryEntry) -> str:

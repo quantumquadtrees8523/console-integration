@@ -22,6 +22,9 @@ from homeassistant.helpers import llm as ha_llm  # this folder has an llm.py of 
 from . import dashboard, desktop, music_app, relay_api, setup_api, theme, tools, voice, websocket_api, wording
 from .const import DOMAIN, PANEL_URL, STATIC_URL
 from . import screens  # screens in the chat (owner, 2026-12-30)
+from . import adapters
+from .adapters import Adapters
+from .app import Apps
 from .alerts import UsageAlerts
 from .box import Box
 from .browse import Browsers
@@ -99,6 +102,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     data.vault = Vault(hass, data)
     await data.vault.async_load()
     data.search = Search(hass, data)
+    # Adapters (adapters.py): how each integration fits Console, as data. Proved at start and whenever one is set up.
+    data.adapters = Adapters(hass, data)
+    await data.adapters.async_load()
+    entry.async_on_unload(data.adapters.start())
+    data.apps = Apps(hass, data.adapters)  # app.py: what the adapters' apps can do beyond the generic
+    screens.connect_apps(hass, adapters.app_screen)  # an app's settings screen in the chat is its adapter's
     data.logins = Logins(hass)
     await data.logins.async_load()
     entry.async_on_unload(data.logins.listen())
