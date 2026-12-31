@@ -103,6 +103,7 @@ WORDS = (
 assert len(WORDS) == len(set(WORDS)) == 256
 _MAKES = string.ascii_letters + string.digits  # what a made-up password is made of: every website takes these
 MADE_LENGTH = 24
+HIDES_FROM = 6  # characters: a secret at least this long is taken out of what a model reads of a page (Vault.redact)
 # A setup's field that a username goes in, and the one a secret goes in (installer.py asks the same of its pages).
 ACCOUNT = re.compile(r"user(name)?$|e-?mail|login|account", re.IGNORECASE)
 # A field that isn't typed as dots takes a secret only when a whole part of its name says it is one (`api_key`,
@@ -379,11 +380,17 @@ class Vault:
         return any(row["id"] == entry_id for row in self.for_site(host))
 
     def redact(self, text: str) -> str:
-        """Words on their way to a model, with any secret kept here taken out. A page can echo what was just filled in."""
+        """Words on their way to a model, with any secret kept here taken out. A page can echo what was just filled in.
+        Only a secret of `HIDES_FROM` characters or more: a shorter one would blank out ordinary words and numbers."""
         for entry in self._entries.values():
-            if len(secret := str(entry.get("secret") or "")) >= 6 and secret in text:
+            if len(secret := str(entry.get("secret") or "")) >= HIDES_FROM and secret in text:
                 text = text.replace(secret, wording.VAULT_HIDDEN)
         return text
+
+    def hides(self, entry_id: str | None) -> bool:
+        """Whether `redact` would take this entry's secret out of a page's words. One it wouldn't is never typed into a
+        website by Console (browse.py's fill): the page could say it back, and a model would read it."""
+        return len(self.secret(entry_id)) >= HIDES_FROM
 
     @callback
     def reveal(self, entry_id: str) -> dict[str, Any]:

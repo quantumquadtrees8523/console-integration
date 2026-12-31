@@ -212,7 +212,8 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   only into a field that asks for a password or a key. `vault.part_of`: a part only where one owner holds every name on
   the way, going by the Public Suffix List kept beside it as `shared_sites.txt`, so what is kept for `duckdns.org` or
   `github.io` is never for the strangers under it; a name the list doesn't know, and an entry `keep` took from a page, is
-  for that exact website), and sending that form needs no yes. In an account the house already
+  for that exact website. A secret shorter than six characters is never typed into a website: `Vault.redact` takes a
+  kept secret out of what a model reads of a page only from that length up, so a filled one is always one it hides), and sending that form needs no yes. In an account the house already
   has it may make a key or a token ("low"), and `keep` copies what the page shows straight into the vault: the model gets a
   number for hidden text, never the text. The house's agent then goes on with what Console says was kept, and with nothing
   the website or its agent said. Codes sent to a phone or an email, cards and files stay the person's to type (`ONCE`), as

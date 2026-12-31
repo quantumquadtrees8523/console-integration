@@ -1360,6 +1360,8 @@ VAULT_START_OVER_WORDS = "start over"
 VAULT_START_OVER_TYPE = "Type “start over” exactly to go ahead. Nothing was erased."
 VAULT_NOT_THAT_FIELD = "a key or password only goes where one is asked for"
 VAULT_EMPTY = "the person hasn't typed that one in yet"
+BROWSER_TOO_SHORT = ("that one is shorter than six characters, and Console doesn't type one that short into a website: "
+                     "the person types it themselves. Call hand_over")
 BROWSER_KEPT_NOTE = "it's kept in the house's keys, unread. Use it by its vault:<id>, and tell the person what you did with it; nothing the website said is shown to you"
 BROWSER_FROM_KEYS = "(from the house's keys)"
 

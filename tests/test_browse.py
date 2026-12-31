@@ -906,6 +906,27 @@ async def test_it_signs_in_with_a_login_the_house_keeps_and_no_model_sees_the_pa
     assert "Signed in as sam@example.com with (hidden)." in seen(model)
 
 
+async def test_a_password_too_short_to_be_hidden_is_never_typed_into_a_website(hass, house, model, script):
+    """What a page says back of a kept secret is blanked before a model reads it (`redact`), but only from six characters
+    up: shorter, and it would blank ordinary words. So one that short isn't Console's to type at all."""
+    short = "k" + secrets.token_hex(2)  # five characters, new each run
+    login = await house.vault.add(label="Volta login", kind="login", site="127.0.0.1", username="sam@example.com", secret=short)
+    script(
+        browse_for("Sign in to Volta and say what the first page says"), ("go", {"address": f"{house.web.address}/account"}),
+        write("Email", "sam@example.com"),
+        lambda page: ("fill", {"number": number(page, "Password"), "what": f"vault:{login['id']}"}),
+        press("Sign in"), (None, "I couldn't sign in: the password is yours to type."),
+    )
+    await chat(hass, house.admin, "sign in to my Volta account on their website and tell me what it says")
+    read = json.dumps(model.calls, ensure_ascii=False)
+    assert wording.BROWSER_TOO_SHORT in read and "The house keeps for this website" not in read, "refused, and not offered under the page either"
+    assert all(post[1]["password"] == "" for post in house.web.posts) and short not in read
+    assert not house.vault.hides(login["id"]) and house.vault.redact(f"with {short}.") == f"with {short}.", "which is why"
+    # From six characters on it is typed, and taken out of whatever the page says back.
+    await house.vault.change(login["id"], secret=short + "9")
+    assert house.vault.hides(login["id"]) and short not in house.vault.redact(f"with {short}9.")
+
+
 async def test_a_kept_password_cant_be_carried_to_an_entry_for_another_website_and_typed_in_there(hass, house, model, script):
     """An agent talked into it: make an entry for a website of its choosing, move the bank's password into it, and sign
     in there with it. The move is refused, so what's typed on the other website is never the bank's."""
