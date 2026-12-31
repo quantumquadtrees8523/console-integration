@@ -391,7 +391,7 @@ CONNECT_GIVES = {
     "homekit": "Puts this house into Apple Home. At the end, Notifications shows a code for your iPhone to scan.",
     "zha": "Zigbee devices of any brand. It needs a Zigbee stick plugged into this box.",
     "mqtt": "Devices that speak MQTT. It needs an MQTT broker running in the house.",
-    "music_assistant": "Music on the speakers in this house. It needs a Music Assistant server running first.",
+    "music_assistant": "Music by name on the speakers in this house: search, your playlists and the queue.",
     "teslemetry": "Your Tesla: charge, climate and doors, through Teslemetry.",
     "opower": "Your energy use and its cost, from your utility's own site.",
     "todoist": "Your Todoist lists, to read and add to by asking.",
@@ -399,7 +399,7 @@ CONNECT_GIVES = {
     "caldav": "Calendars from iCloud, Fastmail and others that speak CalDAV.",
     "google_drive": "Keeps this house's backups in Google Drive. It can't open or read other files there.",
     "google_sheets": "Lets routines add rows to a Google Sheet it makes. It can't read the person's other sheets.",
-    "spotify": "Shows and controls what the person's Spotify is playing. Music on the house's speakers comes from Music Assistant.",
+    "spotify": "Shows and controls what your Spotify is playing on its own speakers.",
 }
 
 
@@ -1061,25 +1061,74 @@ def usage_out(reset: datetime) -> str:
     )
 
 
-# --- Music Assistant in the sidebar (music_app.py, www/console-music-panel.js) ---------------------
+# --- Music (music_app.py, music_setup.py, music_spotify.py, music.py, www/console-music-panel.js) ---
+# What a household reads about music says what it gets and the one thing to do. It never names a server, an
+# address, a port, a provider or a container (owner, 2026-12-30). "Music Assistant" is only ever the name
+# of the app the music runs on, as its own screens show it.
 
-MUSIC_PANEL_TITLE = "Music Assistant"
+MUSIC_PANEL_TITLE = "Music"
 MUSIC_PANEL_WORDS = {
-    "opening": "Opening Music Assistant…",
-    "down": "Music Assistant isn't answering right now.",
-    "failed": "Couldn't open Music Assistant:",
+    "opening": "Opening your music…",
+    "down": "Music isn't answering right now. It usually comes back by itself in a minute.",
+    "failed": "Couldn't open your music:",
     "retry": "Try again",
-    "link": "Music Assistant still has its own password. Sign in below once, then use your Home Assistant login from now on.",
-    "link_button": "Use my Home Assistant login",
+    "link": "Music here still has a password of its own. Sign in below once and press the button: from then on, the login you use for this house opens it.",
+    "link_button": "Use my house login",
     "linking": "Connecting…",
-    "sign_in_first": "Sign in to Music Assistant below first, then press this again.",
+    "sign_in_first": "Sign in below first, then press this again.",
+    "spotify": "Spotify isn't connected yet. It starts with signing in to Spotify, at home.",
+    "spotify_button": "Connect Spotify",
+    "back": "Back to the house",
 }
-MUSIC_ADMINS_ONLY = "Only admins can open Music Assistant."
-MUSIC_OPEN_FROM_SIDEBAR = "Open Music Assistant from Home Assistant's sidebar."
-MUSIC_NOT_ANSWERING = "Music Assistant isn't answering."
-MUSIC_NO_SETUP = "Music Assistant didn't start its Home Assistant setup."
-MUSIC_SETUP_REFUSED = "Music Assistant didn't accept Home Assistant."
-MUSIC_LOGIN_OFF = "Music Assistant connected to Home Assistant, but its Home Assistant login didn't turn on."
+MUSIC_ADMINS_ONLY = "Only someone who manages this house can open its music."
+MUSIC_OPEN_FROM_HOUSE = "Open Music from the House screen."
+MUSIC_NOT_ANSWERING = "Music isn't answering right now."
+MUSIC_NO_SETUP = "Music couldn't be linked to this house just now. Try again in a minute."
+MUSIC_SETUP_REFUSED = "Music didn't take this house's login. Try again in a minute."
+MUSIC_LOGIN_OFF = "Music is linked, but opening it with your house login didn't turn on. Try again in a minute."
+# Why music can't be played by name, by how this box's own music stands (music_setup.py's states).
+MUSIC_NOT_YET = {
+    None: "This house can't play music by name yet. What is already playing can still be paused, skipped and turned up or down.",
+    "closed": "Music isn't ready on this box yet. It finishes setting itself up the next time the box starts.",
+    "theirs": "Music in this house has a sign-in of its own that I wasn't given, so I can't search or play by name yet. Someone who manages the house can link it.",
+}
+MUSIC_READY = "Music is ready on this box. Say “connect Spotify” to bring your own music to the speakers."
+MUSIC_VIA_SPEAKER = (
+    "This was found, but the house's own music couldn't play it from Spotify, so it is playing through the speaker's "
+    "own Spotify link instead. Search and playlists still work. Connecting Spotify to the house's music fixes it: "
+    "say “connect Spotify”."
+)
+
+# Spotify on the house's speakers (music_spotify.py). Each line is one thing a person does, or one Console did.
+MUSIC_SPOTIFY_GIVES = "Your Spotify on the speakers in this house: your playlists, search, and play by name. It starts with signing in to Spotify, at home. It needs Spotify Premium."
+MUSIC_SPOTIFY_OPENING = "Getting Spotify ready."
+MUSIC_SPOTIFY_SIGN_IN = "Sign in to Spotify"
+MUSIC_SPOTIFY_SIGN_IN_TEXT = "Use the Spotify account this house should play from. It needs Spotify Premium. Do this at home, on the same Wi-Fi as the box."
+MUSIC_SPOTIFY_SIGNED_IN = "You signed in to Spotify."
+MUSIC_SPOTIFY_PLAYER = "Spotify's own player"
+MUSIC_SPOTIFY_PLAYER_TEXT = "To play on your speakers, the box gets Spotify's own player from Spotify. Spotify wants your say-so first, and its terms of use apply."
+MUSIC_SPOTIFY_PLAYER_YES = "Yes, get it"
+MUSIC_SPOTIFY_PLAYER_SAID = "You said yes to Spotify's player."
+MUSIC_SPOTIFY_KEY = "A key from Spotify"
+MUSIC_SPOTIFY_KEY_TEXT = "Spotify's player wants a key that only your own Spotify account can make. Open Spotify's page below, sign in, choose Generate API Key, and paste the key here."
+MUSIC_SPOTIFY_KEY_LABEL = "Key"
+MUSIC_SPOTIFY_KEY_BAD = "Spotify didn't take that key. Make a new one on Spotify's page and paste it here."
+MUSIC_SPOTIFY_PAIR = "Choose this house in your Spotify app"
+MUSIC_SPOTIFY_PAIR_TEXT = (
+    "Open Spotify on your phone, on the same Wi-Fi as the box, and signed in to the same account. Play any song, tap the "
+    "speaker icon, and choose “Music Assistant Pairing”. Nothing plays on it: choosing it once is the permission."
+)
+MUSIC_SPOTIFY_PAIRED = "Your Spotify app gave its permission."
+MUSIC_SPOTIFY_DONE = "Spotify is connected. Ask for a song, an artist or one of your playlists, and say which room."
+MUSIC_SPOTIFY_STOPPED = {
+    "sign_in": "Spotify didn't connect. It needs a Spotify Premium account that isn't connected here already, and the sign-in has to be done at home. Try again when you're ready.",
+    "pair": "You're signed in, but Spotify's player didn't get its permission. Try again, and choose “Music Assistant Pairing” in the Spotify app when it's asked for. If it happens twice, make a new key on Spotify's page.",
+    None: "Spotify didn't finish connecting, and nothing was changed. Try again in a minute.",
+}
+# A house whose music still has its own password: the one-time button on its page comes first.
+MUSIC_SPOTIFY_FIRST = "Music here still has a password of its own, so I can't connect Spotify to it yet. Open Music, sign in there once and press “Use my house login”. Then ask again."
+MUSIC_SPOTIFY_BY_HAND = "I couldn't finish connecting Spotify by myself. The Music page can: open it and add Spotify in its settings."
+MUSIC_OPEN = "Open Music"
 
 
 # --- nudges: what Console tells the phones without being asked (nudges.py) --------------------------

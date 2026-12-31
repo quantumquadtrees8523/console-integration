@@ -1,5 +1,7 @@
-// Music Assistant in Home Assistant's sidebar (music_app.py): its own app, relayed by Home Assistant at
+// Music in Home Assistant's sidebar (music_app.py): Music Assistant's own app, relayed by Home Assistant at
 // /console_music/, signed in with the Home Assistant login. The words come from wording.py (panel config).
+// While the house's music has no Spotify account, a strip offers the one thing to do: Connect Spotify, which
+// opens Console's own setup of it on the Add tab (music_spotify.py).
 const MA_TOKEN = "ma_access_token"; // where Music Assistant's app keeps its sign-in (same origin, through the relay)
 
 function heldToken(raw) {
@@ -17,8 +19,9 @@ import { PAGE, PAGE_AFTER, follow } from "./console-hearth.js";
 const STYLE = PAGE + `
   :host { display: flex; flex-direction: column; height: 100vh; background: var(--primary-background-color); color: var(--primary-text-color); font-family: var(--paper-font-body1_-_font-family, Roboto, sans-serif); }
   header { display: flex; align-items: center; height: 56px; padding: 0 12px; gap: 12px; flex: none; background: var(--app-header-background-color, var(--primary-color)); color: var(--app-header-text-color, #fff); font-size: 20px; }
-  header button { background: none; border: 0; color: inherit; cursor: pointer; padding: 8px; display: none; }
-  :host([narrow]) header button { display: block; }
+  header button { background: none; border: 0; color: inherit; cursor: pointer; padding: 8px; font: inherit; line-height: 1; }
+  header #menu { display: none; }
+  :host([narrow]) header #menu.can { display: block; }
   iframe { flex: 1; width: 100%; border: 0; min-height: 0; background: #181818; }
   .strip { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 16px; border-bottom: 1px solid var(--divider-color); background: var(--card-background-color); font-size: 14px; }
   .strip p { margin: 0; flex: 1; min-width: 240px; line-height: 20px; }
@@ -35,6 +38,7 @@ class ConsoleMusicPanel extends HTMLElement {
     this._phase = "loading";
     this._src = "";
     this._haLogin = true;
+    this._spotify = null; // false: the house's music has no Spotify account yet
     this._note = "";
     this._linking = false;
     this._started = false;
@@ -50,7 +54,7 @@ class ConsoleMusicPanel extends HTMLElement {
 
   set panel(panel) {
     this._words = (panel && panel.config && panel.config.words) || {};
-    this._title = (panel && panel.config && panel.config.title) || "Music Assistant";
+    this._title = (panel && panel.config && panel.config.title) || "Music";
     this._render();
   }
 
@@ -75,7 +79,7 @@ class ConsoleMusicPanel extends HTMLElement {
     try {
       const s = await this._post("/api/console/music/session", { fresh: !heldToken(localStorage.getItem(MA_TOKEN)) });
       if (!s.up) this._phase = "down";
-      else { this._haLogin = !!s.ha_login; this._show(s.path || "/console_music/", s.code); }
+      else { this._haLogin = !!s.ha_login; this._spotify = s.spotify; this._show(s.path || "/console_music/", s.code); }
     } catch (e) {
       this._note = e.message || String(e);
       this._phase = "error";
@@ -102,14 +106,18 @@ class ConsoleMusicPanel extends HTMLElement {
 
   _render() {
     const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-    const header = `<header><button id="menu" aria-label="Menu">☰</button>${esc(this._title || "Music Assistant")}</header>`;
+    // The sidebar is hidden (console-shell.js), so the way out is Console's own: back to the House screen. Someone
+    // who turned the sidebar back on in their profile keeps its button on a phone.
+    const menu = this._hass && this._hass.dockedSidebar !== "always_hidden";
+    const header = `<header><button id="back" aria-label="${esc(this._w("back"))}" title="${esc(this._w("back"))}">←</button><button id="menu" class="${menu ? "can" : ""}" aria-label="Menu">☰</button>${esc(this._title || "Music")}</header>`;
     let body;
     if (this._phase === "loading") body = `<p class="center">${esc(this._w("opening"))}</p>`;
     else if (this._phase === "down") body = `<div class="center"><p>${esc(this._w("down"))}</p><button class="act" id="retry">${esc(this._w("retry"))}</button></div>`;
     else if (this._phase === "error") body = `<div class="center"><p>${esc(this._w("failed"))} ${esc(this._note)}</p><button class="act" id="retry">${esc(this._w("retry"))}</button></div>`;
     else {
-      const strip = this._haLogin ? "" : `<div class="strip"><p>${esc(this._w("link"))}${this._note ? `<br><span class="bad">${esc(this._note)}</span>` : ""}</p>
-        <button class="act" id="link" ${this._linking ? "disabled" : ""}>${esc(this._linking ? this._w("linking") : this._w("link_button"))}</button></div>`;
+      const strip = !this._haLogin ? `<div class="strip"><p>${esc(this._w("link"))}${this._note ? `<br><span class="bad">${esc(this._note)}</span>` : ""}</p>
+        <button class="act" id="link" ${this._linking ? "disabled" : ""}>${esc(this._linking ? this._w("linking") : this._w("link_button"))}</button></div>`
+        : this._spotify === false ? `<div class="strip"><p>${esc(this._w("spotify"))}</p><button class="act" id="spotify">${esc(this._w("spotify_button"))}</button></div>` : "";
       const frame = this.shadowRoot.querySelector("iframe");
       if (frame && frame.getAttribute("src") === this._src) {
         // Keep the running app: only the strip changes.
@@ -129,7 +137,9 @@ class ConsoleMusicPanel extends HTMLElement {
     const on = (id, fn) => { const el = this.shadowRoot.getElementById(id); if (el) el.onclick = fn; };
     on("retry", () => this._open());
     on("link", () => this._link());
+    on("spotify", () => { history.pushState(null, "", "/console-home/add?setup=spotify"); window.dispatchEvent(new CustomEvent("location-changed", { bubbles: true, composed: true })); });
     on("menu", () => this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true })));
+    on("back", () => { history.pushState(null, "", "/console-home/house"); window.dispatchEvent(new CustomEvent("location-changed", { bubbles: true, composed: true })); });
   }
 }
 

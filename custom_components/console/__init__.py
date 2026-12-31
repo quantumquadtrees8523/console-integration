@@ -17,6 +17,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, EVENT_HOMEASSISTANT_STOP, Platform
 from homeassistant.core import CoreState, HomeAssistant, ServiceCall
 from homeassistant.helpers.start import async_at_started
+from homeassistant.helpers import config_validation as cv  # for the block above async_setup_entry
 from homeassistant.helpers import llm as ha_llm  # this folder has an llm.py of its own
 
 from . import dashboard, desktop, music_app, relay_api, setup_api, theme, tools, voice, websocket_api, wording
@@ -65,6 +66,21 @@ def _served_from(www: Path) -> str:
         if path.is_file():
             seen.update(path.relative_to(www).as_posix().encode() + b"\0" + path.read_bytes())
     return f"{STATIC_URL}/{seen.hexdigest()[:12]}"
+
+
+# --- Music on a box that came with it, before the house is claimed (music_setup.py; owner, 2026-12-30) ---
+# With `console:` in the box's starting configuration.yaml, Home Assistant loads Console at every start, entry or
+# not. Only one thing is done then: Music Assistant's first account is made while it still can be (it takes one
+# only in its first 15 minutes). A house with no such line is as before: nothing here runs.
+CONFIG_SCHEMA = cv.empty_config_schema(DOMAIN)
+
+
+async def async_setup(hass: HomeAssistant, config: dict) -> bool:
+    if DOMAIN in config:
+        from . import music_setup  # noqa: PLC0415 (kept with its block)
+
+        music_setup.start(hass)
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -170,18 +186,35 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             config={},
         )
 
-    # Music Assistant's own app in the sidebar, for admins, wherever Home Assistant knows a Music Assistant.
-    if music_app.ma_url(hass) and music_app.PANEL_URL not in hass.data.get(frontend.DATA_PANELS, {}):
-        await panel_custom.async_register_panel(
-            hass,
-            frontend_url_path=music_app.PANEL_URL,
-            webcomponent_name="console-music-panel",
-            sidebar_title=wording.MUSIC_PANEL_TITLE,
-            sidebar_icon="mdi:music-box-multiple",
-            module_url=f"{served}/{MUSIC_PANEL_JS}",
-            require_admin=True,
-            config={"title": wording.MUSIC_PANEL_TITLE, "words": wording.MUSIC_PANEL_WORDS},
-        )
+    # Music's own page, for admins, wherever Home Assistant knows a Music Assistant. The one a box comes with is
+    # linked by Console itself (music_setup.py, owner 2026-12-30), and its page appears with no restart. The sidebar
+    # that lists it is hidden (www/console-shell.js), so the House screen has a button to it (music_app.home_button):
+    # when the page comes or goes while the house is running, that screen is brought up to date.
+    from . import music_setup  # noqa: PLC0415 (kept with its block)
+
+    async def show_music() -> None:
+        there, wanted = music_app.PANEL_URL in hass.data.get(frontend.DATA_PANELS, {}), bool(music_app.ma_url(hass))
+        if wanted and not there:
+            await panel_custom.async_register_panel(
+                hass,
+                frontend_url_path=music_app.PANEL_URL,
+                webcomponent_name="console-music-panel",
+                sidebar_title=wording.MUSIC_PANEL_TITLE,
+                sidebar_icon="mdi:music-box-multiple",
+                module_url=f"{served}/{MUSIC_PANEL_JS}",
+                require_admin=True,
+                config={"title": wording.MUSIC_PANEL_TITLE, "words": wording.MUSIC_PANEL_WORDS},
+            )
+        elif there and not wanted:
+            frontend.async_remove_panel(hass, music_app.PANEL_URL)
+        if there != wanted and hass.state is CoreState.running and (data.data.get("dashboard") or {}).get("written"):
+            try:
+                await dashboard.ensure(hass, data)
+            except Exception:  # noqa: BLE001 (a dashboard that can't be built mustn't stop music)
+                _LOGGER.exception("Console: the Home dashboard couldn't be brought up to date")
+
+    await show_music()
+    music_setup.start(hass, entry, show_music)
 
     entry.async_on_unload(theme.async_setup(hass))
     entry.async_on_unload(ha_llm.async_register_api(hass, tools.ConsoleAPI(hass)))

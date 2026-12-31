@@ -22,7 +22,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from . import adapters, theme, wording
+from . import adapters, music_app, theme, wording
 from .const import STATIC_URL
 
 URL_PATH = "console-home"
@@ -163,6 +163,8 @@ def build(hass: HomeAssistant, admins: list[str] | None = None) -> dict[str, Any
              "icon_height": "24px", "grid_options": {"columns": 4, "rows": 2}}
             for s in screens
         ),
+        # Music's own page (music_app.py), where the house has music: a button for the people who manage the house.
+        *music_app.home_button(hass, admins),
     ]})
     chat = {"type": "custom:console-chat-card", "title": "", "front": True, "lights": greeting["lights"], "locks": greeting["locks"]}
     talk = {"type": "panel", "title": wording.SCREEN_CHAT, "path": "home", "theme": theme.NAME, "cards": [chat]}

@@ -12,7 +12,7 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import ServiceCall, SupportsResponse
 from homeassistant.helpers import entity_registry as er
 
-from custom_components.console import conversation as agent, music
+from custom_components.console import conversation as agent, music, wording
 
 from .conftest import ask, link
 
@@ -102,8 +102,9 @@ async def test_what_cannot_be_done_is_said_in_words(hass, console, speakers):
 
 
 async def test_without_music_assistant_the_tool_says_so(hass, console):
-    with pytest.raises(music.Refused, match="Music Assistant isn't set up"):
+    with pytest.raises(music.Refused) as told:
         await music.run(hass, {"op": "search", "query": "jazz"})
+    assert str(told.value) == wording.MUSIC_NOT_YET[None]  # what it means for them, and nothing to go and configure
     assert await music.run(hass, {"op": "speakers"}) == {"speakers": []}
 
 
