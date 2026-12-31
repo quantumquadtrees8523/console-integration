@@ -231,7 +231,8 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   Sealed in `.storage/console_vault` (AES-256-GCM); the key is `.console/vault.key` in Home Assistant's folder, mode 600,
   outside `.storage`, so a copy of `.storage` alone opens nothing. A recovery phrase, shown once and kept nowhere, wraps the
   key; the sealed copy goes to Console's site with the handover's `vault` token when it changed, and a box with nothing
-  brings it back with the phrase. Caps: 200 entries, 4 KiB a secret, 2 KiB a note, 256 KiB sealed. Administrators only, for
+  brings it back with the phrase. An erase the site didn't hear is owed (`owed`, one word in the file): `settle` sends it
+  again before it looks for a copy or sends one, so what a household erased never comes back after a restart. Caps: 200 entries, 4 KiB a secret, 2 KiB a note, 256 KiB sealed. Administrators only, for
   the tool and for the Keys tab. What carries a secret between the Keys tab and the box goes over `/api/console/vault`,
   never the websocket, which Home Assistant logs when its debugging is on. Forgetting one takes the person's own yes
   (`extras.said`). So does putting one entry's secret in another's place (the tool's `roll` with `from`), and that is

@@ -359,7 +359,7 @@ async def test_a_copy_that_could_not_be_erased_goes_before_a_new_one_is_sent(has
     aioclient_mock.put(AT_SITE, json={"ok": True, "rev": 1})
     await console.vault.add(label="After", secret=made())
     await console.vault.settle()
-    assert [call[0] for call in aioclient_mock.mock_calls] == ["DELETE"] and not console.vault.listing()["at_site"], "not sent over the old one"
+    assert {call[0] for call in aioclient_mock.mock_calls} == {"DELETE"} and not console.vault.listing()["at_site"], "not sent over the old one, nor looked for"
     aioclient_mock.clear_requests()
     aioclient_mock.delete(AT_SITE, json={"ok": True})
     aioclient_mock.put(AT_SITE, json={"ok": True, "rev": 1})
@@ -368,6 +368,40 @@ async def test_a_copy_that_could_not_be_erased_goes_before_a_new_one_is_sent(has
     # A box that never sent anything owes nothing, and leaves no file behind.
     await console.vault.async_erase()
     assert "console_vault" not in hass_storage
+
+
+async def test_an_erase_the_site_did_not_hear_is_sent_again_before_anything_is_looked_for(hass, console, aioclient_mock, hass_storage):
+    """Otherwise a box that restarted would find the copy it let go of, and offer it back for its recovery phrase."""
+    handed(console, "vault")
+    aioclient_mock.get(AT_SITE, status=404)
+    aioclient_mock.put(AT_SITE, json={"ok": True, "rev": 1})
+    await console.vault.add(label="Before", secret=made())
+    await console.vault.phrase()
+    await console.vault.settle()
+    sent = [call for call in aioclient_mock.mock_calls if call[0] == "PUT"][-1][2]
+    aioclient_mock.clear_requests()
+    aioclient_mock.delete(AT_SITE, status=502, text="<html>")
+    assert await console.vault.async_erase() == 1 and hass_storage["console_vault"]["data"]["owed"] is True
+
+    # The box restarts, and the site still can't be reached: it isn't asked what it has, so nothing comes back.
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(AT_SITE, json={"v": 1, "rev": sent["rev"], "sealed": sent["sealed"], "wrapped": sent["wrapped"]})
+    aioclient_mock.delete(AT_SITE, status=502, text="<html>")
+    again = Vault(hass, console)
+    await again.async_load()
+    await again.settle()
+    assert [call[0] for call in aioclient_mock.mock_calls] == ["DELETE"] and not again.locked and hass_storage["console_vault"]["data"]["owed"] is True
+
+    # The site is back: the erase goes first, and what it then has is nothing.
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(AT_SITE, status=404)
+    aioclient_mock.delete(AT_SITE, json={"ok": True})
+    await again.settle()
+    await again.settle()
+    assert [call[0] for call in aioclient_mock.mock_calls] == ["DELETE", "GET"] and not again.locked and again.listing()["entries"] == []
+    assert "console_vault" not in hass_storage, "the one word it kept is gone with the debt"
+    with pytest.raises(Refused):
+        await again.restore("one two three four five six seven eight nine ten eleven twelve")
 
 
 async def test_erasing_console_data_erases_the_keys_here_and_at_the_site(hass, console, aioclient_mock, hass_storage):

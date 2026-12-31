@@ -542,6 +542,18 @@ class Vault:
     async def settle(self) -> None:
         """Bring the site's copy up to date, or, on a box with nothing, see whether the site has one to bring back. Called
         a moment after a change and at every handover, so what couldn't be sent goes the next time."""
+        if self._kept["owed"]:
+            # An erase the site didn't hear goes first, before a copy is looked for or sent. What is there is what this
+            # household let go of: looked for, it would come back after a restart, asking for its phrase. And a PUT
+            # without a wrapped key would leave the old one in place (protocol/vault.md).
+            status, _said = await self._site("DELETE")
+            if status != 200:
+                return
+            self._kept["owed"] = False
+            if self._kept["sealed"] is None:
+                await self._store.async_remove()  # that one word was all the file held
+            else:
+                await self._store.async_save(self._kept)
         if self._kept["sealed"] is None:
             if not self._looked and self._key is None:
                 status, said = await self._site("GET")
@@ -552,13 +564,6 @@ class Vault:
             return
         if self._kept["sent"] >= self._kept["rev"] or self.locked:
             return
-        if self._kept["owed"]:
-            # What this box let go of is still there, with a wrapped key that opens nothing now: a PUT without a wrapped
-            # key would leave that one in place (protocol/vault.md), so the old copy goes first.
-            status, _said = await self._site("DELETE")
-            if status != 200:
-                return
-            self._kept["owed"] = False
         for _ in range(2):
             body = {"v": 1, "rev": self._kept["rev"], "sealed": self._kept["sealed"]} | ({"wrapped": self._kept["wrapped"]} if self._kept["wrapped"] else {})
             status, said = await self._site("PUT", body)
