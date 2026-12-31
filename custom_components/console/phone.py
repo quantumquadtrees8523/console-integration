@@ -19,6 +19,8 @@ in Console's own chat only. What's different:
 - **The rules about buttons are the phone's own** (its risk.py, the kinds of page.js): it refuses what this house wants
   asked about, and gives a code that's good for that one button on that one screen, once.
 - One phone for a house, so one person at a time.
+- **It comes last** (owner, 2026-12-31: Exa "as a first pass for any kind of research", "then the browser to actually try and
+  do things", the phone "mostly" for smart-home apps): the tools' descriptions say so, and the house's own tools come before it.
 """
 
 from __future__ import annotations

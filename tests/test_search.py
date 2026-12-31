@@ -245,7 +245,25 @@ def test_a_request_to_look_something_up_brings_the_search_tool_and_knows_which_i
     # The descriptions say which one a lookup is for.
     from custom_components.console import tools
 
-    assert "use search" in tools.BrowseTool.description and "Use it first for anything to" in search.SearchTool.description
+    assert "use search first" in tools.BrowseTool.description and "Use it first for anything to" in search.SearchTool.description
+
+
+def test_search_comes_first_then_the_browser_and_the_phone_is_for_smart_home_apps():
+    """Owner, 2026-12-31. A plain lookup isn't offered a browser; getting something done is."""
+    from custom_components.console import conversation, tools
+
+    for text in ("look up how to descale a kettle", "search the web for the best robot vacuum", "do some research on heat pumps",
+                 "find out why the thermostat blinks red", "any news about Matter", "how much is a new filter", "google the error code E4"):
+        assert "search" in toolbox.for_text(text) and "websites" not in toolbox.for_text(text), text
+    for text in ("order a new filter", "book a table for two", "fill in the warranty form on their website", "sign in at the power company"):
+        assert "websites" in toolbox.for_text(text), text
+    assert "apps" in toolbox.for_text("turn it on in the maker's app") and "apps" not in toolbox.for_text("look up a recipe")
+    phone = tools.PhoneTool.description
+    assert "smart-home apps" in phone and "own tools can't do it" in phone and "use search" in phone and "use browse" in phone
+    said = conversation.PROMPT
+    assert said.index("the search tool") < said.index("the browse tool") < said.index("the phone tool")
+    kinds = tools.MoreToolsWithApps.description
+    assert kinds.index("search (") < kinds.index("websites (") < kinds.index("apps (")
 
 
 async def test_what_was_found_is_cut_to_size_and_only_a_few_chats_are_remembered(hass, house, aioclient_mock):

@@ -158,6 +158,8 @@ in Console's chat and Console opens a web browser and does it there. It's for ad
   answer is there, and after ten minutes at the latest. A house has ten hours a month.
 - A website you signed in to stays signed in for next time, apart from everyone else's. **Erase my website sign-ins**, in
   Console settings under "Your profile", ends that. So does asking for it.
+- To look something up, Console searches the web first, which takes a second or two, and opens a browser only to get
+  something done. When you ask for both at once, it tells you what it found and asks before it goes on.
 - The agent that uses the website knows only what you asked for. It can't see or touch the house.
 - It has a switch of its own under AI features.
 
@@ -165,7 +167,8 @@ in Console's chat and Console opens a web browser and does it there. It's for ad
 ## Using a maker's app for you
 
 Some things in a house can only be done in their maker's app. In a house that has a phone of its own for that (an Android
-phone made of software, which isn't part of a normal install yet), an administrator can ask Console to use one.
+phone made of software, which isn't part of a normal install yet), an administrator can ask Console to use one. It's mostly
+for smart-home apps, and for what the house's own controls can't do.
 
 - **You see it.** The phone is in the bar at the side of the chat, with what Console is doing on it. **Stop** ends it.
   **Take over** gives it to you: tap and type on the picture, and Console neither looks nor touches until you give it back.

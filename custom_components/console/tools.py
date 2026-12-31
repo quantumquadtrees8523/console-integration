@@ -242,7 +242,8 @@ class BrowseTool(llm.Tool):
     title = "Use a website"
     description = (
         "Use a website for the person in a real web browser: check an order or a booking, fill in a form, get something "
-        "done in an account. To look something up, use search when you have it: it's quicker. An agent of its own does it "
+        "done in an account. Not for research: to look something up, use search first, and this only for what a page shows "
+        "after a sign-in or a form, or when search can't be used. An agent of its own does it "
         "and knows nothing but `task`, so put everything it needs there in one "
         "to four sentences: what to find out or do, on which website if they said, and the details they gave you. Leave out "
         "anything about the house or its people that the website doesn't need, and never put a password, code or card number "
@@ -282,7 +283,9 @@ class PhoneTool(llm.Tool):
     title = "Use an app"
     description = (
         "Use a maker's app for the person, on an Android phone that belongs to the house: get an app from the store, sign in "
-        "with what the house keeps for it, and do or look up something in it that this house's own tools can't. An agent of its own does it and "
+        "with what the house keeps for it, and do or look up something in it. For smart-home apps (lights, plugs, locks, "
+        "heating, cameras, vacuums), when this house's own tools can't do it: try those first. For research use search, and for "
+        "what a website can do use browse; another kind of app only when the person asks for that app. An agent of its own does it and "
         "knows nothing but `task`, so put everything it needs there in one to four sentences: which app or maker, what to do "
         "or find out, and the details they gave you, with the names the app itself would use. Leave out anything about the "
         "house or its people that the app doesn't need, and never put a password or code in it. The person sees the phone in "
@@ -322,8 +325,8 @@ class MoreTools(llm.Tool):
         "(automations, schedules, what changed, undo, checkpoints), devices (diagnose, fix, network, find and add new "
         "ones, names and rooms), dashboards, console (its settings, facts, usage, speed, updates, this person's "
         "earlier chats), notes_and_skills (remember and forget things, step-by-step skills), rules (what only "
-        "administrators may do here), websites (use a website for them: fill in forms, do something in an account), "
-        "search (look something up on the web), keys (the house's keys and passwords: keep, use and replace them)."
+        "administrators may do here), search (look something up on the web: first, for any research), websites (then, to get "
+        "something done on one: fill in forms, do something in an account), keys (the house's keys and passwords: keep, use and replace them)."
     )
     kinds = [kind for kind in toolbox.GROUPS if kind != "apps"]
     parameters = vol.Schema({vol.Required("kind", description="which kind of tools"): vol.In(kinds)})
@@ -351,7 +354,7 @@ class MoreTools(llm.Tool):
 class MoreToolsWithApps(MoreTools):
     """The same, in a house that has a phone for makers' apps."""
 
-    description = MoreTools.description.removesuffix(".") + ", apps (use a maker's app, on the house's own phone)."
+    description = MoreTools.description.removesuffix(".") + ", apps (a smart-home maker's app, on the house's own phone, for what the other tools can't do)."
     parameters = vol.Schema({vol.Required("kind", description="which kind of tools"): vol.In(list(toolbox.GROUPS))})
 
 
