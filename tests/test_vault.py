@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 import json
 import logging
 from pathlib import Path
+import re
 import secrets
 import stat
 
@@ -22,7 +23,9 @@ from custom_components.console import metrics, vault, wipe, wording
 from custom_components.console.const import DOMAIN, PATH_CHAT
 from custom_components.console.vault import Refused, Vault
 
+from . import test_kept
 from .conftest import link
+from .test_harness import relay  # noqa: F401 (a fixture: a stand-in for the relay's socket)
 from .test_installer import pretend, run  # noqa: F401 (a fixture)
 
 SITE = "https://console.example"
@@ -52,9 +55,9 @@ async def admin(hass, console):
     return MockUser(is_owner=False, groups=[(await hass.auth.async_get_group("system-admin"))]).add_to_hass(hass)
 
 
-async def chat(hass, user, text: str, room: str = "keys-1") -> str:
+async def chat(hass, user, text: str, room: str = "keys-1", path: str = PATH_CHAT) -> str:
     context = Context(user_id=user.id)
-    hass.data[DOMAIN].via[context.id] = PATH_CHAT
+    hass.data[DOMAIN].via[context.id] = path
     said = await conversation.async_converse(hass, text, room, context, agent_id="conversation.console")
     return said.response.speech["plain"]["speech"]
 
@@ -384,18 +387,69 @@ async def test_the_agent_sees_what_is_kept_and_never_a_secret(hass, console, mod
     assert secret not in seen and new not in seen
 
 
-async def test_asking_for_a_key_puts_a_button_under_the_reply_and_the_typing_happens_in_settings(hass, console, model, admin, hass_client):
+async def test_asking_for_a_key_in_the_chat_shows_a_screen_and_what_is_typed_there_lands_in_the_vault(hass, console, model, hass_ws_client, hass_client, hass_storage, caplog):
+    """In Console's own chat the box to type in is under the reply (screens.py's `secret` screen), the way connect asks."""
+    from custom_components.console import screens
+
+    from .test_chat import chat as from_the_card
+
+    caplog.set_level(logging.DEBUG)
+    handed(console)
+    assert vault.ASK_WITH is vault.ask_on_screen, "the one line that decides how a person is asked"
+    model.call_tool("console__vault", {"op": "ask", "label": "Tibber token", "kind": "key", "site": "tibber.com"})
+    model.say("I need the key from your Tibber account to read your prices. It goes in the box below. [[setup]]")
+    _, events = await from_the_card(hass, hass_ws_client, "connect my tibber account please")
+    waiting = console.vault.rows()[0]
+    assert waiting == {"id": waiting["id"], "label": "Tibber token", "kind": "key", "site": "tibber.com", "username": "", "empty": True}
+    assert events[-1]["reply"] == "I need the key from your Tibber account to read your prices. It goes in the box below.", "no link: the screen is there"
+    screen = next(e for e in reversed(events) if e["kind"] == "meta")["screen"]
+    assert screen == {"show": "secret", "label": "Tibber token", "title": "Tibber token", "kind": "key", "site": "tibber.com", "username": ""}
+    asked = told(model, 1)
+    assert asked == {"ok": True, "status": "needs_person", "entry": waiting, "needs": wording.VAULT_ASKED_HERE}, "and the agent reads nothing of the screen"
+
+    # The card opens the screen and the person types: it goes into the entry that waits for it, and nowhere else.
+    client, http = await hass_ws_client(hass), await hass_client()
+    await client.send_json_auto_id({"type": "console/screen/open", "screen": screen})
+    view = (await client.receive_json())["result"]
+    assert "gone" not in view and view["help"] == wording.SCREEN_SECRET_HELP
+    secret = made()
+    saved = await http.post("/api/console/screen/secret", json={**screen, "secret": secret})
+    assert saved.status == 200 and await saved.json() == {"ok": True, "said": "Saved in this house's keys: Tibber token."}
+    assert console.vault.rows() == [{k: v for k, v in waiting.items() if k != "empty"}] and console.vault.secret(waiting["id"]) == secret
+
+    model.call_tool("console__vault", {"op": "list"})
+    model.say("Thanks, I have it now. [[setup]]")
+    await from_the_card(hass, hass_ws_client, "ok I typed it in")
+    assert told(model, 3)["entries"] == console.vault.rows()
+    await console.async_save_now()
+    assert secret not in json.dumps(model.calls) and secret not in caplog.text
+    assert secret not in everywhere(hass_storage, console.data) and secret not in json.dumps(events)
+
+    # The same screen again, for a name the house already keeps, is a new key for it: there's still one entry.
+    newer = made()
+    assert (await http.post("/api/console/screen/secret", json={**screen, "secret": newer})).status == 200
+    assert len(console.vault.rows()) == 1 and console.vault.secret(waiting["id"]) == newer
+    # And a name it doesn't keep yet is a new entry, a login when the screen asked for a password.
+    assert (await http.post("/api/console/screen/secret", json={"label": "Spotify password", "kind": "password", "site": "spotify.com", "username": "sam@example.com", "secret": made()})).status == 200
+    new = next(row for row in console.vault.rows() if row["label"] == "Spotify password")
+    assert new == {"id": new["id"], "label": "Spotify password", "kind": "login", "site": "spotify.com", "username": "sam@example.com"}
+    # A vault that can't take it says so in the screen's own words, never the vault's: those could hold what was typed.
+    full = await http.post("/api/console/screen/secret", json={"label": "Too long", "secret": "x" * (vault.SECRET_MAX + 1)})
+    assert full.status == 400 and screens.SECRET == vault.SECRET_MAX and screens.LABEL == vault.LABEL_MAX
+
+
+async def test_asking_for_a_key_anywhere_else_puts_a_button_to_the_keys_tab_under_the_reply(hass, console, model, admin, hass_client):
+    """Where a screen can't be shown (here: Assist in the app), the typing happens in Console settings."""
+    from custom_components.console.const import PATH_ASSIST
+
     handed(console)
     model.call_tool("console__vault", {"op": "ask", "label": "Tibber token", "kind": "key", "site": "tibber.com"})
     model.say("I need the key from your Tibber account to read your prices. [[setup]]")
-    reply = await chat(hass, admin, "connect my tibber account please")
+    await chat(hass, admin, "connect my tibber account please", path=PATH_ASSIST)
     waiting = console.vault.rows()[0]
-    assert waiting == {"id": waiting["id"], "label": "Tibber token", "kind": "key", "site": "tibber.com", "username": "", "empty": True}
-    assert reply.endswith(f"[Type it in: Tibber token](/console#keys={waiting['id']})")
     asked = told(model, 1)
-    assert asked["status"] == "needs_person" and asked["entry"] == waiting
-    # The one line that decides how a person is asked: the chat's own screen takes its place when it lands.
-    assert vault.ASK_WITH is vault.ask_by_link
+    assert asked == {"ok": True, "status": "needs_person", "entry": waiting, "needs": wording.VAULT_ASKED,
+                     "link": f"/console#keys={waiting['id']}", "label": "Type it in: Tibber token"}
 
     # They type it in Console settings; the agent can then use it by its id, and still doesn't see it.
     secret = made()
@@ -403,8 +457,82 @@ async def test_asking_for_a_key_puts_a_button_under_the_reply_and_the_typing_hap
     assert status == 200 and "empty" not in changed["entry"] and secret not in json.dumps(changed)
     model.call_tool("console__vault", {"op": "list"})
     model.say("Thanks, I have it now. [[setup]]")
-    await chat(hass, admin, "ok I typed it in")
+    await chat(hass, admin, "ok I typed it in", path=PATH_ASSIST)
     assert secret not in json.dumps(model.calls)
+
+
+async def test_with_the_loop_in_the_cloud_the_relay_gets_names_and_never_a_secret(hass, console, model, relay, hass_ws_client, hass_client):  # noqa: F811
+    """harness.py: the same tools answer, so what passes through the relay is what a model here would read."""
+    from .test_chat import chat as from_the_card
+
+    secret = made()
+    kept = await console.vault.add(label="Spotify login", kind="login", site="spotify.com", username="sam@example.com", secret=secret, note="family plan " + secret)
+    seen = {}
+
+    async def script(turn) -> None:
+        await turn.call("c1", "console__vault", op="list")
+        await turn.call("c2", "console__vault", op="ask", label="Tibber token", kind="key", site="tibber.com")
+        seen.update(await turn.results(2))
+        await turn.say("You keep a Spotify login. The box for the Tibber key is below. [[setup]]")
+        await turn.done()
+
+    relay.play(script)
+    _, events = await from_the_card(hass, hass_ws_client, "what keys and passwords does the house keep, and I need to give you the tibber key")
+    assert seen["c1"]["data"]["entries"][0] == kept and set(seen["c2"]["data"]) == {"ok", "status", "entry", "needs"}, "nothing of the screen either"
+    screen = next(e for e in reversed(events) if e["kind"] == "meta")["screen"]
+    typed = made()
+    assert (await (await hass_client()).post("/api/console/screen/secret", json={**screen, "secret": typed})).status == 200
+    await relay.all_ended()
+    passed = json.dumps([relay.turns, relay.heard])
+    assert "Spotify login" in passed and secret not in passed and typed not in passed and model.calls == []
+
+
+def sunrise_points_here() -> bool:
+    """Whether the Sunrise checkout beside this one is new enough to send a refused secret to Console's vault."""
+    const = test_kept.SUNRISE / "sunrise" / "const.py"
+    return const.is_file() and "VAULT_SINCE" in const.read_text()
+
+
+@pytest.mark.skipif(not sunrise_points_here(), reason="that Sunrise is from before it pointed a secret to the vault")
+async def test_sunrise_itself_sends_a_secret_in_a_note_to_this_vault(hass, console, model, admin, monkeypatch):
+    """Not a stand-in: Sunrise from its checkout. A note that holds a secret is refused there, and what it tells the
+    agent to do next is something this vault does: op=ask, an entry with an id to write as vault:<id>, never the secret."""
+    from homeassistant.helpers import llm
+    from homeassistant.loader import async_get_integration
+
+    from .test_harness import real_sunrise
+
+    handed(console)
+    await real_sunrise(hass, monkeypatch)
+    ctx = llm.LLMContext(platform="console", context=Context(user_id=admin.id), language="en", assistant="conversation", device_id=None)
+    sunrise = await llm.async_get_api(hass, "sunrise", ctx)
+    code = str(100000 + secrets.randbelow(900000))  # a new one each run, so none is in this file
+
+    async def refused() -> dict:
+        note = {"name": "house.md", "text": f"# House\nThe alarm code: pin = {code}", "reason": "they told me"}
+        answer = (await sunrise.async_call_tool(llm.ToolInput(tool_name="memory_write", tool_args=note))).data
+        assert answer["ok"] is False and code not in str(answer)
+        return answer
+
+    # Sunrise points here from the Console that ships the vault (its const.VAULT_SINCE). This checkout's number is the
+    # release's to raise, so both sides of that line are held: below it, a secret stays with its person.
+    here = await async_get_integration(hass, DOMAIN)
+    since = (test_kept.SUNRISE / "sunrise" / "const.py").read_text().split('VAULT_SINCE = "')[1].split('"')[0]
+    assert since == "0.42.0"
+    if str(here.version) < since:
+        assert "vault" not in str(await refused())
+    monkeypatch.setitem(here.manifest, "version", since)
+    here.__dict__.pop("version", None)
+    told_next = (await refused())["next"]
+    assert "vault tool, op=ask" in told_next and "vault:<id>" in told_next
+
+    # And the agent, doing as it was told, gets exactly that, in a request that never named a key.
+    model.call_tool("console__more_tools", {"kind": "keys"})
+    model.call_tool("console__vault", {"op": "ask", "label": "Alarm code", "kind": "key"}, "call_2")
+    model.say("That goes in the house's keys, not in my notes. The box for it is below. [[customization]]")
+    await chat(hass, admin, "the alarm code is something you should hold on to for us from now on")
+    asked = told(model, 2)
+    assert asked["status"] == "needs_person" and re.fullmatch(r"[0-9a-f]{12}", asked["entry"]["id"]) and "console__vault" in [t["function"]["name"] for t in model.calls[1]["tools"]]
 
 
 async def test_forgetting_one_takes_the_persons_own_yes(hass, console, model, admin):
@@ -471,9 +599,10 @@ async def test_a_setups_field_is_filled_from_the_vault_by_reference(hass, consol
     assert SECRET not in json.dumps(model.calls) + caplog.text + json.dumps(hass_storage, default=str) + json.dumps(setup.view()) + repr(setup)
 
 
-async def test_the_agent_connects_something_with_a_key_it_never_sees(hass, console, model, admin, pretend, monkeypatch, caplog):  # noqa: F811
+async def test_the_agent_connects_something_with_a_key_it_never_sees(hass, console, model, admin, pretend, monkeypatch, caplog, hass_ws_client):  # noqa: F811
     from custom_components.console import connect
 
+    from .test_chat import chat as from_the_card
     from .test_installer import SECRET
 
     caplog.set_level(logging.DEBUG)
@@ -497,7 +626,11 @@ async def test_the_agent_connects_something_with_a_key_it_never_sees(hass, conso
         model.call_tool("console__vault", {"op": "list"}, "call_2")
         model.call_tool("console__connect", {"what": "hue", "fill": {"username": f"vault:{login['id']}", "password": f"vault:{login['id']}"}}, "call_3")
         model.say("Hue is connected, with the login you keep for it. [[setup]]")
-        reply = await chat(hass, admin, "the hue lights should use the login the house keeps for them, please sort that out")
+        _, events = await from_the_card(hass, hass_ws_client, "the hue lights should use the login the house keeps for them, please sort that out")
+        reply, beside = events[-1]["reply"], next(e for e in reversed(events) if e["kind"] == "meta")
+        # In the chat, connect first showed the setup's question on a screen (screens.py). Answered from the house's keys,
+        # there is nothing left to ask, so no screen stays under the reply.
+        assert "screen" not in beside, beside
         # A model that writes a key itself is turned away before anything is started.
         model.call_tool("console__connect", {"what": "hue", "fill": {"password": "hunter2-not-a-reference"}})
         model.say("I can't do it that way. [[setup]]")
@@ -585,13 +718,27 @@ async def test_a_new_key_follows_the_old_one_to_what_uses_it_and_says_what_it_co
         await chat(hass, admin, "use the new tibber key everywhere")
         rolled = told(model, 1)
         assert rolled["updated"] == ["Tibber", "Shelly"] and rolled["not_updated"] == ["Old camera"] and rolled["entry"]["id"] == row["id"]
+        assert rolled["next"] == wording.VAULT_PUSH_SCREEN, "in the chat, what couldn't be updated has a screen of its own: its sign-in"
         assert console.vault.row(fresh["id"]) is None and console.vault.secret(row["id"]) == newest and entries["tibber"].data["api_key"] == newest
 
         # One that the integration refuses is said plainly, and nothing is left open.
         await console.vault.change(row["id"], secret="bad-" + made())
         assert entries["tibber"].data["api_key"] == newest and not hass.config_entries.flow.async_progress()
+
+        # When the old key stopped working, Home Assistant asked for the sign-in itself. That one is gone on with (as
+        # installer.py's `change` does for the sign-in screen), and it's left open for its person if the key is refused.
+        entries["tibber"].async_start_reauth(hass)
+        await hass.async_block_till_done()
+        asked = [flow["flow_id"] for flow in hass.config_entries.flow.async_progress()]
+        assert len(asked) == 1
+        _row, pushed = await console.vault.change(row["id"], secret="bad-" + made())
+        assert pushed.failed == ("Tibber", "Old camera") and [flow["flow_id"] for flow in hass.config_entries.flow.async_progress()] == asked
+        last = made()
+        _row, pushed = await console.vault.change(row["id"], secret=last)
+        await hass.async_block_till_done()
+        assert pushed.updated == ("Tibber", "Shelly") and entries["tibber"].data["api_key"] == last and not hass.config_entries.flow.async_progress()
     seen = json.dumps(model.calls) + caplog.text
-    assert old not in seen and new not in seen and newest not in seen
+    assert old not in seen and new not in seen and newest not in seen and last not in seen
 
 
 # --- Console settings: the Keys tab's commands ------------------------------------------------------------------------

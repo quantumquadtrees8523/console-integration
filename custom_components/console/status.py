@@ -7,7 +7,7 @@ from typing import Any
 
 from homeassistant.core import HomeAssistant
 
-from . import dashboard, updates, wording
+from . import dashboard, harness, updates, wording
 from .const import VERSION
 from .credits import credits
 from .state import ConsoleData, next_reset
@@ -56,7 +56,8 @@ def status(hass: HomeAssistant, data: ConsoleData) -> dict[str, Any]:
         "agent": data.feature("agent"),
         "credits": {"used": credits(data.spend_usd), "allowed": credits(data.cap_usd)},
         "site": data.data.get("site"),
-        "onboarding": dict(data.data["onboarding"]),
+        "passes": harness.told(data),  # what passes through the relay, in a house whose agent is run from there
+        "onboarding": {k: bool(data.data["onboarding"].get(k)) for k in ("offered", "done")},  # never who is setting it up
         "learned": len(data.data["learned"]),
         "dashboard": {"url": f"/{dashboard.URL_PATH}", "written": bool((data.data.get("dashboard") or {}).get("written"))},
     }

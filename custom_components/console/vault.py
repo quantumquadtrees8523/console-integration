@@ -56,7 +56,8 @@ from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.storage import Store
 
 from . import extras, wording
-from .const import DOMAIN
+from .const import DOMAIN, PATH_CHAT
+from .state import PATH
 
 if TYPE_CHECKING:
     from .state import ConsoleData
@@ -605,13 +606,21 @@ class Vault:
 
         flows = self.hass.config_entries.flow
         for source in (SOURCE_REAUTH, SOURCE_RECONFIGURE):
-            flow_id = None
+            flow_id, asked = None, None
             try:
-                result = await flows.async_init(
-                    config_entry.domain, context={"source": source, "entry_id": config_entry.entry_id, "unique_id": config_entry.unique_id,
-                                                  "title_placeholders": {"name": config_entry.title}},
-                    data=dict(config_entry.data) if source == SOURCE_REAUTH else None,
-                )
+                if source == SOURCE_REAUTH:
+                    # Home Assistant may have asked for the sign-in already, when the old key stopped working: that one
+                    # is gone on with, as installer.py's `change` does. A second one would only be told the first is open.
+                    asked = next((flow["flow_id"] for flow in flows.async_progress_by_handler(
+                        config_entry.domain, match_context={"source": SOURCE_REAUTH, "entry_id": config_entry.entry_id})), None)
+                if asked:
+                    result = await flows.async_configure(asked)
+                else:
+                    result = await flows.async_init(
+                        config_entry.domain, context={"source": source, "entry_id": config_entry.entry_id, "unique_id": config_entry.unique_id,
+                                                      "title_placeholders": {"name": config_entry.title}},
+                        data=dict(config_entry.data) if source == SOURCE_REAUTH else None,
+                    )
                 for _ in range(PAGES):
                     flow_id = result.get("flow_id")
                     if result["type"] is FlowResultType.ABORT:
@@ -639,7 +648,7 @@ class Vault:
                 pass  # it has no such way in, or it broke: the other is tried
             except Exception:  # noqa: BLE001  (any integration's own code runs in here)
                 _LOGGER.warning("Console: %s couldn't be given a new key (its own setup failed)", config_entry.domain)
-            if flow_id:
+            if flow_id and flow_id != asked:  # one Home Assistant opened itself stays, for its person (the sign-in screen)
                 with contextlib.suppress(FlowError):
                     flows.async_abort(flow_id)
         return False
@@ -677,12 +686,38 @@ def takes(field: str, label: str = "", hidden: bool = False) -> str | None:
 
 def ask_by_link(row: dict[str, Any]) -> dict[str, Any]:
     """A button under the reply that opens Console settings on this entry, with only the secret left to type."""
-    return {"link": f"/console#keys={row['id']}", "label": wording.vault_type_it(row["label"])}
+    return {"needs": wording.VAULT_ASKED, "link": f"/console#keys={row['id']}", "label": wording.vault_type_it(row["label"])}
 
 
-# One line to change when the chat has screens of its own (the `screen` tool, show="secret"): point this at a function
-# that takes the entry's row and returns what that tool needs, in place of the link.
-ASK_WITH = ask_by_link
+def ask_on_screen(row: dict[str, Any]) -> dict[str, Any]:
+    """In Console's own chat, the box to type it in is shown under the reply (screens.py's `secret` screen, the way
+    connect.py's `_came_of` shows a setup's question there). What is typed goes to `put_from_screen` and never to a
+    model. Anywhere a screen can't be shown (a call, another agent's app), it's the button to the Keys tab."""
+    if PATH.get() != PATH_CHAT:
+        return ask_by_link(row)
+    return {"needs": wording.VAULT_ASKED_HERE, "screen": {
+        "show": "secret", "label": row["label"], "title": row["label"], "kind": "key" if row["kind"] == "key" else "password",
+        "site": row["site"], "username": row["username"]}}
+
+
+ASK_WITH = ask_on_screen  # how a person is asked for a secret: this one line
+
+
+async def put_from_screen(hass: HomeAssistant, *, label: str, kind: str, site: str, username: str, secret: str) -> str:
+    """What a person typed on the chat's `secret` screen (screens.connect_vault): into the entry that waits for it, the
+    one `ask` made under that name, or else the one entry that goes by that name (a new key for it, which follows to
+    what uses it), or else a new one. The id it's kept under. Any refusal is a HomeAssistantError, as screens.py expects."""
+    vault: Vault = hass.data[DOMAIN].vault
+    named = [entry for entry in vault._entries.values() if entry["label"] == label.strip() and entry["kind"] != "note"]  # noqa: SLF001
+    waiting = [entry for entry in named if not entry.get("secret")]
+    try:
+        if into := (waiting[-1] if waiting else named[0] if len(named) == 1 else None):
+            row, _pushed = await vault.change(into["id"], secret=secret)
+        else:
+            row = await vault.add(label=label, kind="key" if kind == "key" else "login", site=site, username=username, secret=secret)
+    except Refused as refused:
+        raise HomeAssistantError(str(refused)) from None
+    return row["id"]
 
 
 # --- the agent's tool -----------------------------------------------------------------------------------------
@@ -699,8 +734,8 @@ class VaultTool(llm.Tool):
         "words: you see id, label, kind, site and username, and write vault:<id> where a value goes (connect's fill; "
         "browse signs in with what's kept for a website by itself). op=list shows them. op=ask when something needs a "
         "key or password the person has: give label, kind (login, key or note), and site and username if you know them; "
-        "Console puts a button under your reply where they type it, so say in one sentence what it's for, and use the id "
-        "it gives you once they say it's done. op=generate makes a new password nobody has seen (label, site, username), "
+        "Console shows where to type it under your reply (a screen in the chat, a button anywhere else), so say in one "
+        "sentence what it's for, and use the id it gives you once they say it's done. op=generate makes a new password nobody has seen (label, site, username), "
         "for an account Console is creating. op=forget (id) removes one: Console asks the person itself, so add nothing. "
         "op=roll (id) after a key was replaced: gives the entry's secret to everything in the house that uses it and "
         "says what couldn't be updated; with from=vault:<other id> it first takes that entry's secret (one browse just "
@@ -742,7 +777,7 @@ class VaultTool(llm.Tool):
             if op == "generate":
                 return {"ok": True, "made": await vault.generate(**parts), "note": "its password is in the vault; nobody has seen it"}
             row = await vault.add(**parts, made_by=AGENT)
-            return {"ok": True, "status": "needs_person", "entry": row, "needs": wording.VAULT_ASKED} | ASK_WITH(row)
+            return {"ok": True, "status": "needs_person", "entry": row} | ASK_WITH(row)
         row = vault.row(entry_id)
         if row is None:
             return {"ok": False, "why": wording.VAULT_GONE}
@@ -755,8 +790,14 @@ class VaultTool(llm.Tool):
                 return {"ok": False, "why": wording.VAULT_GONE}
             _row, pushed = await vault.change(entry_id, secret=vault.secret(other))
             await vault.forget(other)
-            return {"ok": True, "entry": vault.row(entry_id)} | (pushed or await vault.push(entry_id)).view()
-        return {"ok": True, "entry": row} | (await vault.push(entry_id)).view()
+            return {"ok": True, "entry": vault.row(entry_id)} | _pushed(pushed or await vault.push(entry_id))
+        return {"ok": True, "entry": row} | _pushed(await vault.push(entry_id))
+
+
+def _pushed(pushed: Pushed) -> dict[str, Any]:
+    """What became of a new key, for the agent. Where a screen can be shown, what couldn't be updated has one: its own
+    sign-in, asked in the chat (screens.py, installer.py's `change`), which the person fills in."""
+    return pushed.view() | ({"next": wording.VAULT_PUSH_SCREEN} if pushed.failed and PATH.get() == PATH_CHAT else {})
 
 
 # --- Console settings: the Keys tab (www/console-keys.js). Administrators only. --------------------------------

@@ -235,6 +235,9 @@
             "browse": {
               "$ref": "#/$defs/cell"
             },
+            "screen": {
+              "$ref": "#/$defs/cell"
+            },
             "vault": {
               "$ref": "#/$defs/cell"
             },
@@ -738,6 +741,7 @@
               "timings",
               "more_tools",
               "browse",
+              "screen",
               "vault",
               "search"
             ]
@@ -1035,6 +1039,7 @@
                 "routines",
                 "rules",
                 "run",
+                "screen",
                 "screens",
                 "scripts",
                 "search",

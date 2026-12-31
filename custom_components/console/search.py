@@ -93,7 +93,7 @@ def said(text: str) -> str:
     """A reply written after reading the web, with nothing in it to tap or load: a stranger's page may have had a hand
     in it. A picture goes, and a link or an address becomes its words or the website's name. Console adds the links."""
     text = _LINKS[0].sub("", text)
-    return _LINKS[2].sub(r"\1", _LINKS[1].sub(r"\1", text)).strip()
+    return re.sub(r"[ \t]+(?=\n)", "", _LINKS[2].sub(r"\1", _LINKS[1].sub(r"\1", text))).strip()  # and no space left where one stood
 
 
 def quoted(rows: list[dict[str, Any]]) -> str:

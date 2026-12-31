@@ -34,6 +34,7 @@ from homeassistant.helpers.json import json_dumps
 from homeassistant.util import slugify
 
 from . import browse, connect, features, kept, metrics, openrouter, preferences, router, search, timings, toolbox, tools, topics, wording
+from . import screens  # a screen under the reply (owner, 2026-12-30)
 from .const import (
     AGENT_NAME,
     BROWSE_WHOLE_S,
@@ -68,6 +69,7 @@ from .const import (
     WRAP_UP_S,
 )
 from .extras import Extra
+from . import harness  # the loop in the cloud, for a house set to it
 from .plain import guarded
 from .state import ASKER, CHAT, PATH, STARTED, ConsoleData
 from .stop import GRACE_S, Stop, Stopped
@@ -213,8 +215,10 @@ class Turn:
     website: bool = False  # a website had a hand in the reply
     outside: bool = False  # it has read what a web search found: from here on it can only search again and answer (search.py)
     view: str | None = None  # the web browser to show under the reply (browse.py)
+    screen: dict[str, Any] | None = None  # the screen to show under the reply (screens.py): Console's own, never a model's
     choices: list[str] = field(default_factory=list)  # what can be said back with a tap: Console's own, never a model's
     stop: Stop = field(default_factory=Stop)
+    cloud: harness.Cloud | None = None  # its link to the loop in the cloud, in a house set to it (harness.py)
     words: str = ""  # what it has written of its reply so far
     model: str = ""  # the name of the model at work, when the person picked one: shown under the reply
 
@@ -534,8 +538,8 @@ class ConsoleAgent(conversation.ConversationEntity):
             return self._stopped(user_input, chat_log, trail, stop, Turn(ROUTE_LOCAL), len(chat_log.content))
         if said is not None:
             trail.step("Answered at home", "Console helps with adding things by itself: no AI, no internet.")
-            turn = Turn(ROUTE_LOCAL, choices=said.choices)
-            return self._say(user_input, chat_log, with_links(said.words, said.links), ROUTE_LOCAL, "setup", said.ok, trail, turn)
+            turn = Turn(ROUTE_LOCAL, choices=said.choices, screen=screens.beside({"screen": said.screen}))
+            return self._say(user_input, chat_log, with_links(said.words, {} if turn.screen else said.links), ROUTE_LOCAL, "setup", said.ok, trail, turn)
         if user_input.text in (wording.EXTRA_YES, wording.EXTRA_NO):  # a button from a while ago
             return self._say(user_input, chat_log, wording.EXTRA_PASSED, ROUTE_LOCAL, "setup", True)
         try:
@@ -634,6 +638,7 @@ class ConsoleAgent(conversation.ConversationEntity):
         began = time.time()
         stronger = (self.data.feature(features.PRO) or strong == quick) and not unattended
         turn.model = MODEL_NAMES[model] if chosen else ""
+        turn.cloud = harness.for_turn(self.hass, self.data, turn, trail, strong if stronger else None)
         kind = router.first_words(user_input.text)
         if kind:
             # On a call a reply is heard when all of it is written, and a silence is longer than a wait on a screen.
@@ -680,6 +685,8 @@ class ConsoleAgent(conversation.ConversationEntity):
         except Stopped:
             self.data.installer.cancel_since(user_id, started)
             return self._stopped(user_input, chat_log, trail, stop, turn, keep)
+        except harness.Dropped:
+            return harness.dropped(self, user_input, chat_log, trail, turn, keep)
         except openrouter.LimitReached:
             self.data.limit_reached()
             del chat_log.content[keep:]
@@ -706,6 +713,7 @@ class ConsoleAgent(conversation.ConversationEntity):
         finally:
             if turn.outside:  # what the search found is in the reply now, as a quote: nothing later reads it raw
                 put_away(chat_log.content)
+            harness.over(turn)
             trail.settled()
             if trail.first_at is not None:
                 self._first_said[kind] += 1
@@ -715,7 +723,7 @@ class ConsoleAgent(conversation.ConversationEntity):
         category = turn.label or router.category_for_tools(turn.calls)
         topic = topics.for_turn(self._with_kinds(turn.calls), category)
         self.data.count_turn(turn.route, category, True, topic=topic)
-        trail.meta(route=turn.route, cost_usd=turn.cost_usd, model_calls=turn.model_calls, **({"choices": turn.choices} if turn.choices else {}), **({"browser": turn.view} if turn.view else {}), **({"website": True} if turn.website else {}), **({"model": turn.model} if turn.model else {}))
+        trail.meta(route=turn.route, cost_usd=turn.cost_usd, model_calls=turn.model_calls, **({"choices": turn.choices} if turn.choices else {}), **({"browser": turn.view} if turn.view else {}), **({"screen": turn.screen} if turn.screen else {}), **({"website": True} if turn.website else {}), **({"model": turn.model} if turn.model else {}))
         _LOGGER.debug(
             "Console turn: route=%s category=%s model_calls=%s cost=%.5f ms=%d",
             turn.route, category, turn.model_calls, turn.cost_usd, (time.monotonic() - started) * 1000,
@@ -746,6 +754,8 @@ class ConsoleAgent(conversation.ConversationEntity):
         key = trail.begin(wording.extra_getting(extra.name), "You said yes, so Console gets it and sets it up.")
         came = await connect.fetch(self.hass, extra, user_input.context.user_id)
         trail.end(key, {"did": came.get("did", []), "status": came["status"]}, False)
+        if screen := screens.beside(came):
+            return self._say(user_input, chat_log, connect.says(came), ROUTE_LOCAL, "setup", came["ok"], trail, Turn(ROUTE_LOCAL, screen=screen))
         reply = with_links(connect.says(came), {came["link"]: came["label"]} if came.get("link") else {})
         return self._say(user_input, chat_log, reply, ROUTE_LOCAL, "setup", came["ok"])
 
@@ -895,6 +905,8 @@ class ConsoleAgent(conversation.ConversationEntity):
     ) -> conversation.ConversationResult:
         if (running := TRAIL.get()) is not None and (how := "failed" if not ok else "asks" if turn and turn.choices else "done" if done else None):
             running.outcome(how)
+        if turn is not None and turn.outside:  # words begun after reading the web (a request that was stopped or dropped): nothing in them to tap
+            words = search.said(words)
         chat_log.async_add_assistant_content_without_tools(
             conversation.AssistantContent(agent_id=user_input.agent_id, content=words, native=WEBSITE if turn and turn.website else None)
         )
@@ -902,7 +914,7 @@ class ConsoleAgent(conversation.ConversationEntity):
         response.async_set_speech(words)
         self.data.count_turn(route, category, ok, topic=topic)
         if trail is not None and turn is not None:
-            trail.meta(route=route, cost_usd=turn.cost_usd, model_calls=turn.model_calls, **({"choices": turn.choices} if turn.choices else {}), **({"browser": turn.view} if turn.view else {}), **({"website": True} if turn.website else {}), **({"model": turn.model} if turn.model else {}))
+            trail.meta(route=route, cost_usd=turn.cost_usd, model_calls=turn.model_calls, **({"choices": turn.choices} if turn.choices else {}), **({"browser": turn.view} if turn.view else {}), **({"screen": turn.screen} if turn.screen else {}), **({"website": True} if turn.website else {}), **({"model": turn.model} if turn.model else {}))
         return conversation.ConversationResult(response=response, conversation_id=chat_log.conversation_id)
 
     async def _run(
@@ -959,7 +971,7 @@ class ConsoleAgent(conversation.ConversationEntity):
             asked = time.monotonic()
             try:
                 async with asyncio.timeout(WRAP_UP_S if enough else max(WRAP_UP_S, turn.until - time.monotonic())):
-                    done = await turn.stop.race(openrouter.complete(
+                    done = await turn.stop.race((turn.cloud.complete if turn.cloud else openrouter.complete)(
                         session, inference, model, messages, offered, effort,
                         timeout_s=MODEL_TIMEOUT_HIGH_S if effort in (EFFORT_MEDIUM, EFFORT_HIGH) else MODEL_TIMEOUT_S,
                         on_delta=on_delta if trail.live else None,
@@ -1060,8 +1072,14 @@ class ConsoleAgent(conversation.ConversationEntity):
                 shown = result.result.data
                 found = _bare(result.tool_name) == "search" and isinstance(shown, dict) and "quote" in shown
                 trail.end(key, None if found or isinstance(shown, dict) and "say" in shown and browsing else shown, bool(result.result.error))
-                if _bare(result.tool_name) in ("connect", "vault") and isinstance(result.result.data, dict) and result.result.data.get("link"):
+                if _bare(result.tool_name) in ("connect", "screen", "vault") and (screen := screens.beside(shown)):
+                    turn.screen = screen  # shown under the reply, in the chat: what's asked there never comes back here
+                    chat_log.content[chat_log.content.index(result)] = replace(result, result=llm.ToolResult(data={k: v for k, v in shown.items() if k != "screen"}, error=False))
+                elif _bare(result.tool_name) in ("connect", "vault") and isinstance(result.result.data, dict) and result.result.data.get("link"):
                     turn.links[result.result.data["link"]] = result.result.data["label"]
+                elif (_bare(result.tool_name) == "connect" and isinstance(shown, dict) and turn.screen and turn.screen.get("show") == "setup"
+                      and shown.get("service") == turn.screen.get("title") and shown.get("status") in ("done", "stopped")):
+                    turn.screen = None  # the setup that screen asked for went on without it (answered from the house's keys): nothing is left to ask
                 if found:  # it has read other people's words now. The links under the reply are Console's own, from the search.
                     turn.outside = turn.website = True
                     for source in shown["sources"]:

@@ -79,7 +79,7 @@ def _fresh() -> dict[str, Any]:
         "learned": [],
         "phrases": {},
         "support": {"on": False, "until": None, "log": []},
-        "onboarding": {"offered": False, "done": False},
+        "onboarding": {"offered": False, "done": False, "by": None, "name": "", "stage": 0, "at": None},
         "dashboard": {},
         "made": {},  # dashboards made through the agent's `dashboard` tool, by url path
         "linked_at": None,
@@ -100,6 +100,8 @@ def _fresh() -> dict[str, Any]:
         "features": {},  # features.py: the AI features switched away from their defaults
         "preferences": {},  # preferences.py: how hard Console thinks, when someone here changed it
         "picks": {},  # preferences.py: the model and thinking each administrator last picked in the chat
+        "harness": "box",  # harness.py: where the agent's loop runs, "box" or "cloud": the operator's choice, said in the handover
+        "agent": None,  # harness.py: what opens a request's turn at the relay when it's "cloud", handed over like the key
         "browser": None,  # browse.py: what opens a web browser at Console's site, handed over like the key
         "browser_people": {},  # user id -> True: whose website sign-ins may be saved, until they're erased
         "browser_owed": [],  # user ids whose saved sign-ins are still to be erased
@@ -403,6 +405,9 @@ class ConsoleData:
             self.data["relay_spend"] = config["spend"]
         if isinstance(config.get("site"), str) and config["site"].startswith("https://"):
             self.data["site"] = config["site"].rstrip("/")
+        # Where the agent's loop runs (harness.py). Whatever isn't plainly "cloud" is the box, and so is a handover without it.
+        self.data["harness"] = "cloud" if config.get("harness") == "cloud" else "box"
+        self.data["agent"] = config.get("agent") if isinstance(config.get("agent"), dict) else None
         if isinstance(config.get("topics_applied"), str):
             self.topics_counted(config["topics_applied"])
         # The relay knows what OpenRouter has counted: it says whether the month's allowance is spent.

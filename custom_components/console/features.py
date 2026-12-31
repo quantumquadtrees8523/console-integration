@@ -85,7 +85,7 @@ def _spent(data, feature: Feature) -> dict[str, Any]:
 
 
 def listing(hass: HomeAssistant, data) -> dict[str, Any]:
-    from . import preferences  # noqa: PLC0415 (it reads this file's switches)
+    from . import harness, preferences  # noqa: PLC0415 (it reads this file's switches)
 
     rows = []
     for feature in FEATURES:
@@ -100,4 +100,4 @@ def listing(hass: HomeAssistant, data) -> dict[str, Any]:
             row["last_run"] = data.style.state.get("last_run")
         rows.append(row)
     return {"features": rows, "period": data.period, "credits": {"used": credits(data.spend_usd), "allowed": credits(data.cap_usd)},
-            "about": wording.FEATURES_ABOUT, "settings": preferences.listing(data)}
+            "about": " ".join(filter(None, [wording.FEATURES_ABOUT, harness.passes(data)])), "settings": preferences.listing(data)}

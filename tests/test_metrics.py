@@ -254,7 +254,7 @@ async def test_what_was_never_used_is_what_exists_here_less_what_was_counted(has
     assert "act" not in exists["tools"] and exists["skills"] == [], "no Sunrise on this box: its tools don't exist here"
     assert "music" not in exists["tools"] and "music_panel" not in exists["screens"], "nor Music Assistant"
     assert exists["tools"] == ["dashboard", "about", "chat_history", "console_handoff", "console_escalate", "settings", "connect", "timings",
-                               "more_tools", "browse", "vault", "search"]  # fmt: skip
+                               "more_tools", "browse", "screen", "vault", "search"]  # fmt: skip
 
     model.call_tool("console__about", {})
     model.say("You're on the Free plan. [[status]]")

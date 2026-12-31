@@ -92,8 +92,9 @@ the login you keep for it, and connects a service with its key. You never copy a
 out loud. **Console settings → Keys** is where the people who manage the house see them, add one, change one and forget one.
 
 - **No AI model ever sees one.** A model sees a name ("Spotify login"), the website and the username. Where the password
-  goes, it writes a reference and the box puts the value in. When Console needs one you have, a button under its reply
-  opens the Keys page with only that left to type. It's never typed in the chat.
+  goes, it writes a reference and the box puts the value in. When Console needs one you have, a box to type it in
+  appears under its reply and what you type goes straight to the house's keys (outside the chat, a button opens the Keys
+  page with only that left to type). It's never typed into the chat itself.
 - **Sealed on the box.** Everything is in one encrypted file (`.storage/console_vault`, AES-256-GCM). The key that opens it
   is a file of its own outside `.storage` (`.console/vault.key`, readable only by Home Assistant), so a copy of `.storage`
   alone opens nothing. A whole Home Assistant backup has both; Console's backups are encrypted.
@@ -289,6 +290,9 @@ Console tells the household's phones, once per problem, with two buttons:
 - **Try to fix**: one turn of the cloud agent following Sunrise's `device-diagnosis` (or `wifi-diagnosis` when
   several dropped together). It fixes what it can without anyone's hands and says what it found.
 - **Show me how**: the steps a person does by hand. A lock, alarm or garage door only ever gets this one.
+
+[Console's desktop app](https://console-home.fly.dev) shows the same, with the same buttons, on any computer where
+someone has it open. One that was asleep hears on waking what is still true, and nothing that is already over.
 
 The answer comes back as a push and in Home Assistant's notifications. Watching and telling cost nothing;
 only a tap spends credits. When the thing answers again, the push is taken back and a short one says so.

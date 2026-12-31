@@ -30,6 +30,7 @@ def async_setup(hass: HomeAssistant) -> None:
     for command in (
         ws_status,
         ws_onboarding_offered,
+        ws_onboarding_hold,
         ws_knows,
         ws_profile,
         ws_profile_end,
@@ -85,7 +86,9 @@ def async_setup(hass: HomeAssistant) -> None:
 async def ws_status(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     data = hass.data[DOMAIN]
     answer = status(hass, data) | {"is_admin": connection.user.is_admin}
-    answer["onboarding"] = await knows.onboarding(hass, data)
+    answer["onboarding"] = await knows.onboarding(hass, data, connection.user)
+    # Console's own look (owner, 2026-12-30): what it's built on, and for someone who manages the house the way to its screens.
+    answer["about"] = {"credit": wording.CREDIT, "advanced": wording.ADVANCED if connection.user.is_admin else None}
     connection.send_result(msg["id"], answer)
 
 
@@ -105,6 +108,14 @@ def ws_onboarding_offered(hass: HomeAssistant, connection: websocket_api.ActiveC
     data.data["onboarding"]["offered"] = True
     data.changed()
     connection.send_result(msg["id"], {"ok": True})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "console/onboarding/hold", vol.Optional("take_over"): bool})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_onboarding_hold(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Start the welcome, go on with it, or take it over: one person sets the house up at a time (knows.py)."""
+    connection.send_result(msg["id"], await knows.hold_onboarding(hass, hass.data[DOMAIN], connection.user, bool(msg.get("take_over"))))
 
 
 @websocket_api.websocket_command({vol.Required("type"): "console/knows"})
@@ -361,7 +372,7 @@ async def ws_chat(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
     kept = live.kept
     data.history.add(
         user_id, "console", speech, thread_id, after=asked,
-        failed=failed, steps=kept.steps, meta={k: kept.meta.get(k) for k in ("route", "cost_usd", "choices", "model", "browser", "website") if k in kept.meta} | {"ms": ms} | ({"first": kept.first} if kept.first else {}),
+        failed=failed, steps=kept.steps, meta={k: kept.meta.get(k) for k in ("route", "cost_usd", "choices", "model", "browser", "website", "screen") if k in kept.meta} | {"ms": ms} | ({"first": kept.first} if kept.first else {}),
     )  # fmt: skip
     live.emit({"kind": "done", "reply": speech, "thread_id": thread_id, "conversation_id": thread_id, "error": failed, "ms": ms, "stopped": live.stop.worked})
 

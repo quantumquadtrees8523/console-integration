@@ -113,6 +113,7 @@ class Said:
     choices: list[str] = field(default_factory=list)
     links: dict[str, str] = field(default_factory=dict)
     ok: bool = True
+    screen: dict[str, Any] | None = None  # the setup to show under the reply, where a screen can be (screens.py)
 
 
 @dataclass
@@ -307,12 +308,13 @@ class Guide:
         if out.get("status") == "ask_first":
             return Said(out["ask"], [wording.EXTRA_YES, wording.EXTRA_NO])
         words = connect.says(out, fetched=False) if out.get("status") else str(out.get("why") or out.get("steps") or "")
-        return Said(words, links={out["link"]: out["label"]} if out.get("link") else {}, ok=bool(out.get("ok")))
+        return Said(words, links={out["link"]: out["label"]} if out.get("link") else {}, ok=bool(out.get("ok")), screen=out.get("screen"))
 
     async def _add(self, user_id: str, rows: list[dict[str, Any]]) -> Said:
         """Add what was found: each its own setup, all at once."""
         came = await asyncio.gather(*(connect.start_found(self.hass, row["domain"], row["flow_id"], row["label"], user_id) for row in rows))
-        return Said("\n\n".join(dict.fromkeys(connect.says(out, fetched=False) for out in came)), links={out["link"]: out["label"] for out in came if out.get("link")}, ok=all(out["ok"] for out in came))
+        return Said("\n\n".join(dict.fromkeys(connect.says(out, fetched=False) for out in came)), links={out["link"]: out["label"] for out in came if out.get("link")}, ok=all(out["ok"] for out in came),
+                    screen=next((out["screen"] for out in came if out.get("screen")), None) if len(came) == 1 else None)
 
     async def _found(self) -> list[dict[str, Any]]:
         """What's in the house that nobody added yet, each with a name to say. The same name twice is one offer."""
