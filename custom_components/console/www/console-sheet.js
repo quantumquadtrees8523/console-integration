@@ -64,7 +64,7 @@ export function need(ask, words = {}) {
   const bad = ask.error ? `<p class="bad" role="alert">${esc(ask.error)}</p>` : "";
   const top = `<p class="label">Your turn</p><h3>${esc(ask.title)}</h3>${ask.text ? `<p>${esc(ask.text)}</p>` : ""}${bad}`;
   if (ask.kind === "sign_in") return `<div class="turn">${top}<a class="go" href="${esc(ask.link)}" target="_blank" rel="noopener">${esc(ask.label)}</a></div>`;
-  if (ask.kind === "wait") return `<div class="turn">${top}${links}<p class="safe"><span class="spin"></span>I'll carry on as soon as it's done.</p></div>`;
+  if (ask.kind === "wait") return `<div class="turn" role="status">${top}${links}<p class="safe"><span class="spin"></span>${ask.listening ? "I'm listening for it. I'll carry on by myself." : "I'll carry on as soon as it's done."}</p></div>`;
   if (ask.kind === "do") return `<div class="turn">${top}${links}<button class="go" data-act="did">${esc(ask.label)}</button></div>`;
   if (ask.kind === "choose") return `<div class="turn">${top}<div class="pick">${ask.options.map((o) => `<button data-act="choose" data-value="${esc(o.value)}">${esc(o.label)}</button>`).join("")}</div></div>`;
   const again = ask.again ? `<button class="go quiet" type="button" data-act="relook">${esc(words.look_again || "Look again")}</button>` : "";
@@ -358,7 +358,7 @@ class ConsoleSheet extends HTMLElement {
         this._lines.push(r.why);
         const out = r.link && /^https?:/.test(r.link);
         this._head(title, `<p class="lead" role="status">${esc(r.why)}</p>
-          ${r.link ? (out ? `<a class="go" href="${esc(r.link)}" target="_blank" rel="noopener noreferrer">${esc(r.label)}</a>` : `<button class="go" data-act="link" data-to="${esc(r.link)}">${esc(r.label)}</button>`) : ""}<button class="go quiet" data-act="close">Close</button>`);
+          ${r.link ? (out ? `<a class="go" href="${esc(r.link)}" target="_blank" rel="noopener noreferrer">${esc(r.label)}</a>` : `<button class="go" data-act="link" data-to="${esc(r.link)}">${esc(r.label)}</button>`) : ""}<button class="go quiet" data-act="close">${r.skip ? "Skip it for now" : "Close"}</button>`);
         return;
       }
       this._head(title, `<ul class="did" role="status"></ul><div class="need"></div>`);

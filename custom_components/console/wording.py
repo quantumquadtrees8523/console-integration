@@ -458,6 +458,9 @@ SETUP_ADMIN = "Someone who manages this house can add things."
 SETUP_OVER = "That setup is over. Start it again."
 SETUP_DID_IT = "Done, go on"
 SETUP_GO_ON = "Go on"
+SETUP_START = "Start"
+SETUP_THEN_PRESS = "Then I'll tell you what to do there."
+SETUP_NOT_NOTICED = "I didn't notice anything that time. Let's try once more."
 SETUP_WHICH = "Which one is it?"
 # Said over a choice that Console never makes for anyone, because one of the ways undoes something.
 SETUP_ASK_FIRST = {
@@ -735,6 +738,10 @@ def setup_filled(labels: list[str]) -> str:
 
 def setup_chose(label: str) -> str:
     return f"Chose “{label}”."
+
+
+def setup_stand_by(name: str) -> str:
+    return f"Go to where {name} is, then tap {SETUP_START}."
 
 
 def setup_already(name: str) -> str:
@@ -1630,15 +1637,7 @@ SCREEN_PARTS = {
 
 def setup_cant_draw(name: str, part: str = "") -> str:
     what = f" ({SCREEN_PARTS[part]})" if part in SCREEN_PARTS else ""
-    return (
-        f"One page of {name}'s setup has a part I can't show here yet{what}. The one way left is the setup window of Home Assistant, "
-        f"which Console is built on. The button opens it at {name}: finish that page there, then come back, and I'll find what it "
-        "added and put it in its room."
-    )
-
-
-def setup_open_window(name: str) -> str:
-    return f"Open {name} in Home Assistant"
+    return f"One page of {name}'s setup has a part I can't show here yet{what}, so I stopped. Nothing was changed, and everything else works without it."
 
 
 SCREEN_ADMIN = "Someone who manages this house can change that."

@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "integration": "lutron_caseta",
+  "tier": "vetted",
+  "rev": 1,
+  "setup": {
+    "asks": [
+      {"field": "host", "how": "find", "say": "Where your Lutron bridge answers on your network. Console looks for it first."}
+    ],
+    "hands": [
+      {"step": "link", "when": "during", "ready": "Stand by your Lutron bridge, then tap Start.", "say": "Press the small black button on the back now."}
+    ]
+  },
+  "shape": {
+    "kind": "lights",
+    "main": [{"domain": "light"}, {"domain": "fan"}, {"domain": "cover"}, {"domain": "switch"}],
+    "more": [{"domain": "scene"}, {"domain": "binary_sensor"}],
+    "hide": [{"domain": "button"}]
+  },
+  "proof": [
+    {"has_entity": {"platform": "lutron_caseta"}}
+  ]
+}

@@ -39,6 +39,20 @@
           "type": "object",
           "required": ["site", "say"],
           "properties": {"site": {"type": "string", "pattern": "^[a-z0-9.-]{3,100}$"}, "say": {"$ref": "#/$defs/words"}}
+        },
+        "hands": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "type": "object",
+            "required": ["step", "when", "say"],
+            "properties": {
+              "step": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$"},
+              "when": {"enum": ["before", "during"]},
+              "say": {"$ref": "#/$defs/words"},
+              "ready": {"$ref": "#/$defs/words"}
+            }
+          }
         }
       }
     },

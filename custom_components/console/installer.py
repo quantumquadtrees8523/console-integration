@@ -74,6 +74,12 @@ HANDS = re.compile(
     r"put .* in(to)? pairing|pairing mode|enter pin|pin code|accept the|within \d+ seconds)\b|\{(auth_?)?url\}|\{(pin|code|user_code)\}",
     re.IGNORECASE,
 )
+# A page whose own words put what the hands do after it's sent: the device only listens from then on. For an app with
+# no adapter that says so (adapters.hands). Read from Home Assistant's own pages, 2026-12-31: four of them do it.
+AFTERWARDS = re.compile(
+    r"\b(?:after|once) (?:you )?(?:submit(?:ting)?|select|click|press)\b[*_ ]*(?:submit[*_]*|this form)?,?\s*|"
+    r"^\s*(?:select|click|press) [*_]*submit[*_]*, then\s+", re.IGNORECASE,
+)
 # Where a device is on the network. Asked only when nothing was found by itself.
 WHERE = re.compile(r"^(host|hostname|ip|ip_address|address|url|device_input)$", re.IGNORECASE)
 ONLINE = re.compile(r"user|e-?mail|login|phone", re.IGNORECASE)
@@ -126,6 +132,7 @@ class Setup:
     pages: int = 0  # answered by Console since its person last did
     turn: int = 0  # how often it has been handed over
     extra: extras.Extra | None = None  # the add-on it was fetched with, after a yes to exactly that
+    then: str = ""  # what to do at the device once the page has been sent, while it listens; never shown before
     from_vault: dict[str, str] = field(default_factory=dict)  # field -> the vault entry its value came from (vault.py)
     how: str = "add"  # or a change to something already here: options, reauth (signing in again), reconfigure
 
@@ -155,7 +162,7 @@ def asked_as_passwords(setup: Setup) -> set[str]:
 
 def _kind(row: dict[str, Any]) -> str:
     """text, password, number, boolean, select, many, lines, time, date, datetime, duration, color, location, constant, or
-    "window" for one only Home Assistant can draw."""
+    "window" for one that can't be drawn here."""
     if selector := row.get("selector"):
         name, how = next(iter(selector.items()))
         how = how or {}
@@ -245,6 +252,11 @@ def _shown(text: str | None, placeholders: dict[str, Any] | None) -> str:
     out = re.sub(r"(?m)^\s*<?https?://\S+>?\s*$\n?", "", out)  # an address on a line of its own is a button instead
     out = re.sub(r"\b(select|click|press|tap)( on)? [*'\"]*submit[*'\"]*", f"tap {wording.SETUP_GO_ON}", out, flags=re.IGNORECASE)
     return re.sub(r"[*`_#]{1,3}(?=\S)|(?<=\S)[*`]{1,3}", "", out).strip()
+
+
+def _first_up(text: str) -> str:
+    """Each sentence with its capital, after the words that opened it were taken out."""
+    return re.sub(r"(^|\. )([a-z])", lambda found: found[1] + found[2].upper(), text)
 
 
 def _links(text: str | None, placeholders: dict[str, Any] | None) -> list[str]:
@@ -407,6 +419,14 @@ class Installer:
                 else:
                     sent[name] = value
             self._go(setup, self._configure(setup, sent))
+        elif setup.then:  # the device listens from now on, so now is when it's pressed
+            self._go(setup, self._configure(setup, {}))
+            self._needs(setup, {"kind": "wait", "title": setup.then, "text": "", "links": [], "listening": True})
+            setup.then = ""
+            return setup
+        elif asked.get("listening"):  # nothing to answer: the device does, and one page is never sent twice at once
+            setup.ask, setup.status = asked, "yours"
+            return setup
         else:  # they did what the page asked: pressed the button, signed in
             self._go(setup, self._configure(setup, {} if kind == "do" else None))
         self.changed(setup)
@@ -460,10 +480,15 @@ class Installer:
     @callback
     def _leave(self, setup: Setup) -> None:
         """Leave Home Assistant's own setup window as it was: nothing half done stays open. Something it had found by
-        itself stays found, unless the person already typed into it. A change to something already here is left the same way."""
+        itself stays found: one its person had answered goes, with what they typed, and is found afresh. A change to something already here is left the same way."""
         if setup.flow_id and (setup.how != ADD or not setup.entry_id) and (setup.given or not setup.found):
+            flows = self._flows(setup)
+            again = getattr(flows, "_progress", {}).get(setup.flow_id) if setup.found and setup.how == ADD else None
             with contextlib.suppress(UnknownFlow):
-                self._flows(setup).async_abort(setup.flow_id)
+                flows.async_abort(setup.flow_id)
+                if again is not None:  # nothing would find it a second time, and "skip it" isn't "never"
+                    context = {k: v for k, v in again.context.items() if k in ("source", "discovery_key")}
+                    self.hass.async_create_task(flows.async_init(setup.domain, context=context, data=again.init_data), f"console found {setup.domain}")
 
     def _taken(self, flow_id: str, mine: Setup) -> bool:
         return any(s is not mine and s.flow_id == flow_id and s.status in ("working", "yours") for s in self.setups.values())
@@ -528,10 +553,11 @@ class Installer:
         self.changed(setup)
 
     @callback
-    def _stop(self, setup: Setup, why: str, link: str | None = None, label: str | None = None) -> None:
+    def _stop(self, setup: Setup, why: str, link: str | None = None, label: str | None = None, skip: bool = False) -> None:
+        """`skip`: trying again would end the same way, so a screen offers to go on without it."""
         self._leave(setup)
         setup.status, setup.ask, setup.filled, setup.step, setup.schema = "stopped", None, {}, None, None
-        setup.result = {"why": why} | ({"link": link, "label": label} if link else {})
+        setup.result = {"why": why} | ({"link": link, "label": label} if link else {}) | ({"skip": True} if skip else {})
         self.changed(setup)
 
     @callback
@@ -590,8 +616,11 @@ class Installer:
             await self._ask_page(setup, step, fields_of(schema), {}, {name: wording.SETUP_CHECK_FIELD for name in names})
             return
         except UnknownFlow:
-            self._stop(setup, wording.setup_expired(setup.name))
+            if not setup.over:
+                self._stop(setup, wording.setup_expired(setup.name))
             return
+        if setup.status == "yours" and not setup.over:  # it listened, and heard something or gave up: Console's turn again
+            setup.ask, setup.status = None, "working"
         await self._read(setup, result)
 
     @callback
@@ -906,10 +935,20 @@ class Installer:
         return words.get(f"{setup.page}.step.{step.get('step_id')}.{at}") or last.replace("_", " ").capitalize()
 
     async def _ask_hands(self, setup: Setup, step: dict[str, Any], errors: dict[str, str], did: bool = True) -> None:
-        """A page with nothing to fill in that's theirs: something to do with their hands, or to say yes to."""
-        words = await self._words(setup, setup.language)
+        """A page with nothing to fill in that's theirs: something to do with their hands, or to say yes to. One thing at
+        a time: when the device only listens once the page is sent, they first get to it, and hear what to press then."""
+        words, english = await self._words(setup, setup.language), await self._words(setup, "en")
         page, blanks = f"{setup.page}.step.{step['step_id']}", step.get("description_placeholders")
-        text = words.get(f"{page}.description")
+        text, setup.then = words.get(f"{page}.description"), ""
+        hands = adapters.hands(self.hass, setup.domain, step["step_id"])
+        if hands.get("when") == "during" or (not hands and AFTERWARDS.search(english.get(f"{page}.description") or "")):
+            setup.then = hands.get("say") or _first_up(_shown(AFTERWARDS.sub("", text or ""), blanks))
+            self._needs(setup, {"kind": "do", "title": hands.get("ready") or wording.setup_stand_by(setup.name), "text": wording.SETUP_THEN_PRESS, "links": [],
+                                "error": wording.SETUP_NOT_NOTICED if errors else None, "label": wording.SETUP_START})
+            return
+        if hands:
+            self._needs(setup, {"kind": "do", "title": hands["say"], "text": "", "links": [], "error": wording.SETUP_NOT_NOTICED if errors else None, "label": wording.SETUP_DID_IT})
+            return
         self._needs(setup, {"kind": "do", "title": _shown(words.get(f"{page}.title"), blanks) or wording.SETUP_YOUR_TURN,
                             "text": _shown(text, blanks) or wording.SETUP_TRY_AGAIN, "links": _links(text, blanks),
                             "error": self._error(setup, words, errors.get("base")), "label": wording.SETUP_DID_IT if did else wording.SETUP_GO_ON})
@@ -918,10 +957,8 @@ class Installer:
         """Give the person the fields Console can't answer, in Console's look. What it knows stays filled in."""
         rows = _opened(rows, known)
         if cant := next((r for r in rows if r["name"] not in known and _kind(r) == "window" and r.get("required")), None):
-            # Truly one only Home Assistant can draw. Said plainly, with the one way left (the button names where it goes).
-            window = connect.ADD if setup.how == ADD else connect.ENTRY
-            self._stop(setup, wording.setup_cant_draw(setup.name, next(iter(cant.get("selector") or {}), "")), link=window + setup.domain,
-                       label=wording.setup_open_window(setup.name))
+            # Said plainly, and left out for now. Nobody is sent to Home Assistant's own windows to finish it (owner, 2026-12-31).
+            self._stop(setup, wording.setup_cant_draw(setup.name, next(iter(cant.get("selector") or {}), "")), skip=True)
             return
         words, english = await self._words(setup, setup.language), await self._words(setup, "en")
         page, blanks = f"{setup.page}.step.{step.get('step_id')}", step.get("description_placeholders")
