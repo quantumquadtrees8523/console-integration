@@ -1,5 +1,7 @@
-// Music Assistant in Home Assistant's sidebar (music_app.py): its own app, relayed by Home Assistant at
+// Music in Home Assistant's sidebar (music_app.py): Music Assistant's own app, relayed by Home Assistant at
 // /console_music/, signed in with the Home Assistant login. The words come from wording.py (panel config).
+// While the house's music has no Spotify account, a strip offers the one thing to do: Connect Spotify, which
+// opens Console's own setup of it on the Add tab (music_spotify.py).
 const MA_TOKEN = "ma_access_token"; // where Music Assistant's app keeps its sign-in (same origin, through the relay)
 
 function heldToken(raw) {
@@ -35,6 +37,7 @@ class ConsoleMusicPanel extends HTMLElement {
     this._phase = "loading";
     this._src = "";
     this._haLogin = true;
+    this._spotify = null; // false: the house's music has no Spotify account yet
     this._note = "";
     this._linking = false;
     this._started = false;
@@ -50,7 +53,7 @@ class ConsoleMusicPanel extends HTMLElement {
 
   set panel(panel) {
     this._words = (panel && panel.config && panel.config.words) || {};
-    this._title = (panel && panel.config && panel.config.title) || "Music Assistant";
+    this._title = (panel && panel.config && panel.config.title) || "Music";
     this._render();
   }
 
@@ -75,7 +78,7 @@ class ConsoleMusicPanel extends HTMLElement {
     try {
       const s = await this._post("/api/console/music/session", { fresh: !heldToken(localStorage.getItem(MA_TOKEN)) });
       if (!s.up) this._phase = "down";
-      else { this._haLogin = !!s.ha_login; this._show(s.path || "/console_music/", s.code); }
+      else { this._haLogin = !!s.ha_login; this._spotify = s.spotify; this._show(s.path || "/console_music/", s.code); }
     } catch (e) {
       this._note = e.message || String(e);
       this._phase = "error";
@@ -102,14 +105,15 @@ class ConsoleMusicPanel extends HTMLElement {
 
   _render() {
     const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-    const header = `<header><button id="menu" aria-label="Menu">☰</button>${esc(this._title || "Music Assistant")}</header>`;
+    const header = `<header><button id="menu" aria-label="Menu">☰</button>${esc(this._title || "Music")}</header>`;
     let body;
     if (this._phase === "loading") body = `<p class="center">${esc(this._w("opening"))}</p>`;
     else if (this._phase === "down") body = `<div class="center"><p>${esc(this._w("down"))}</p><button class="act" id="retry">${esc(this._w("retry"))}</button></div>`;
     else if (this._phase === "error") body = `<div class="center"><p>${esc(this._w("failed"))} ${esc(this._note)}</p><button class="act" id="retry">${esc(this._w("retry"))}</button></div>`;
     else {
-      const strip = this._haLogin ? "" : `<div class="strip"><p>${esc(this._w("link"))}${this._note ? `<br><span class="bad">${esc(this._note)}</span>` : ""}</p>
-        <button class="act" id="link" ${this._linking ? "disabled" : ""}>${esc(this._linking ? this._w("linking") : this._w("link_button"))}</button></div>`;
+      const strip = !this._haLogin ? `<div class="strip"><p>${esc(this._w("link"))}${this._note ? `<br><span class="bad">${esc(this._note)}</span>` : ""}</p>
+        <button class="act" id="link" ${this._linking ? "disabled" : ""}>${esc(this._linking ? this._w("linking") : this._w("link_button"))}</button></div>`
+        : this._spotify === false ? `<div class="strip"><p>${esc(this._w("spotify"))}</p><button class="act" id="spotify">${esc(this._w("spotify_button"))}</button></div>` : "";
       const frame = this.shadowRoot.querySelector("iframe");
       if (frame && frame.getAttribute("src") === this._src) {
         // Keep the running app: only the strip changes.
@@ -129,6 +133,7 @@ class ConsoleMusicPanel extends HTMLElement {
     const on = (id, fn) => { const el = this.shadowRoot.getElementById(id); if (el) el.onclick = fn; };
     on("retry", () => this._open());
     on("link", () => this._link());
+    on("spotify", () => { history.pushState(null, "", "/console-home/add?setup=spotify"); window.dispatchEvent(new CustomEvent("location-changed", { bubbles: true, composed: true })); });
     on("menu", () => this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true })));
   }
 }

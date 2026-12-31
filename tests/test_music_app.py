@@ -16,6 +16,8 @@ from homeassistant.setup import async_setup_component
 from custom_components.console import music_app
 from custom_components.console.const import DOMAIN
 
+from .music_server import ITS_OWN, VERIFIER, Server
+
 MA_URL = "http://ma.test:8095"
 MA_CLIENT = "http://10.0.0.5:8095"  # Music Assistant's own address: its OAuth client_id
 MA_TOKEN = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJzdXJ5YSJ9.c2lnbmF0dXJl"
@@ -45,6 +47,8 @@ def _ma(aioclient_mock, linked: bool = True):
     async def api(method, url, data):
         from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMockResponse
 
+        if data["command"] == "config/providers":  # the Spotify accounts it has: none
+            return AiohttpClientMockResponse(method, url, json=[])
         state["rpc"].append(data)
         if data["command"] == "config/providers/setup":
             return AiohttpClientMockResponse(method, url, json={"flow_id": "f1", "step_id": "user", "type": "form"})
@@ -70,7 +74,7 @@ async def test_admins_get_a_music_assistant_entry_in_the_sidebar(hass, aioclient
     _ma(aioclient_mock)
     await _setup(hass)
     panel = hass.data[frontend.DATA_PANELS][music_app.PANEL_URL]
-    assert panel.sidebar_title == "Music Assistant" and panel.require_admin
+    assert panel.sidebar_title == "Music" and panel.require_admin
     assert panel.config["_panel_custom"]["name"] == "console-music-panel"
 
 
@@ -124,6 +128,26 @@ async def test_the_home_assistant_login_signs_them_in_without_a_password(
     assert traded.status == 200
     token = hass.auth.async_validate_access_token((await traded.json())["access_token"])
     assert token is not None and token.user.id == hass_admin_user.id  # the admin who opened the panel
+
+
+async def test_the_sign_in_carries_music_assistants_pkce_challenge(hass, aioclient_mock, hass_client, hass_client_no_auth, hass_admin_user):
+    """Music Assistant 2.11.3 sends a PKCE verifier when it trades the code, and Home Assistant from 2026.10
+    refuses that for a code made without the challenge. So the code is made with it."""
+    server = Server(aioclient_mock, at=MA_URL, users={"sam": "a password"}, linked=True)
+    await _setup(hass)
+    admin, anyone = await hass_client(), await hass_client_no_auth()
+    trade = {"grant_type": "authorization_code", "client_id": ITS_OWN}
+
+    assert (await (await admin.post("/api/console/music/session", json={"fresh": True})).json())["code"]
+    code = server.codes[-1]["code"]
+    without = await anyone.post("/auth/token", data=trade | {"code": code})
+    assert without.status == 400  # the challenge is kept with the code: nobody without the verifier can use it
+
+    assert (await (await admin.post("/api/console/music/session", json={"fresh": True})).json())["code"]
+    traded = await anyone.post("/auth/token", data=trade | {"code": server.codes[-1]["code"], "code_verifier": VERIFIER})
+    assert traded.status == 200
+    token = hass.auth.async_validate_access_token((await traded.json())["access_token"])
+    assert token is not None and token.user.id == hass_admin_user.id
 
 
 async def test_connecting_music_assistant_to_home_assistant_once(hass, aioclient_mock, hass_client):
