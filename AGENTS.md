@@ -185,7 +185,9 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   will go, and a kind that is no laughing matter (`urgent`) comes before "good question". English only so far.
 - **A chat can have several requests at once** (`overlap.py`, up to `MOST`): a new one never waits for the words of the last,
   it gets what they are written from. Home Assistant keeps only the last log to finish, so each chat's requests are put
-  together there. What belongs to one running request is keyed by its context id, never by its chat.
+  together there. What belongs to one running request is keyed by its context id, never by its chat. What a request
+  read from outside the house (a search's quote, a website's words) is never among what another is handed
+  (`overlap.without_outside`): the request that read it lost the house's tools, and the one beside it still has them.
 - **An administrator can pick the model and how much it thinks**, at the top of the chat (`preferences.PICKS`; owner,
   2026-12-24), for their own chats and calls; the last pick stays. Open models only. A picked model never hands up for a
   request being hard, only when it can't be reached. Everybody else, and everything outside the chat, uses the house's own.
@@ -246,7 +248,7 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   instruction, and **once a request has read one it is offered only `search` and Console's own two tools**, a call to
   anything else is dropped, and the stronger model can't be handed to (`Turn.outside`). Its reply is kept as a website's
   words, the links under it are Console's own, and what was found is taken out of the chat's memory when the request ends
-  (`put_away`). A page is read only if a search in the same chat found it. For members and administrators, not guests, and
+  (`put_away`), and is never handed to a request that joins the chat while this one is still running (`overlap.py`). A page is read only if a search in the same chat found it. For members and administrators, not guests, and
   for Console's own agent only: another agent's loop doesn't take the tools away. `browse` stays for doing something on a
   website for someone; looking something up is `search`'s.
 - **The person is not technical and never needs to be** (owner, 2026-12-30). Console does a step itself whenever it can,
