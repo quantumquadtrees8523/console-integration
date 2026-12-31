@@ -96,8 +96,11 @@ def _group_sections(hass: HomeAssistant, entity_ids: list[str], by_room: bool) -
 
 def _exposed_things(hass: HomeAssistant) -> list[str]:
     domains = tuple(d for _, _, group in GROUPS for d in group)
+    # Something its person hid (a device's screen, screens.py) isn't on the House screens, whatever else it's shared with.
+    hidden = {e.entity_id for e in er.async_get(hass).entities.values() if e.hidden_by}
     # adapters.shown: what an app's own record calls noise isn't a card. Home Assistant's own record of it is untouched.
-    return [s.entity_id for s in hass.states.async_all(domains) if s.entity_id not in OWN and _exposed(hass, s.entity_id) and adapters.shown(hass, s.entity_id)]
+    return [s.entity_id for s in hass.states.async_all(domains)
+            if s.entity_id not in OWN and s.entity_id not in hidden and _exposed(hass, s.entity_id) and adapters.shown(hass, s.entity_id)]  # fmt: skip
 
 
 FULL = {"columns": "full"}  # a card as wide as its section

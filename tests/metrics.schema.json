@@ -238,6 +238,9 @@
             "app": {
               "$ref": "#/$defs/cell"
             },
+            "screen": {
+              "$ref": "#/$defs/cell"
+            },
             "assist_intent": {
               "$ref": "#/$defs/cell"
             },
@@ -732,7 +735,8 @@
               "timings",
               "more_tools",
               "browse",
-              "app"
+              "app",
+              "screen"
             ]
           }
         },
@@ -1029,6 +1033,7 @@
                 "routines",
                 "rules",
                 "run",
+                "screen",
                 "screens",
                 "scripts",
                 "self",

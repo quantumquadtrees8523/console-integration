@@ -10,10 +10,13 @@ people here, in one place, each thing editable or deletable.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from homeassistant.core import HomeAssistant
+from homeassistant.util import dt as dt_util
 
+from . import wording
 from .state import ConsoleData
 
 AUTHOR = "user"
@@ -95,9 +98,16 @@ async def memory_delete(hass: HomeAssistant, name: str) -> None:
     await hass.async_add_executor_job(lambda: store.memory_delete(name, author=AUTHOR, reason=REASON))
 
 
-async def onboarding(hass: HomeAssistant, data: ConsoleData) -> dict[str, Any]:
-    """How far Sunrise's welcome got, read from the first line of its own note (onboarding.md), and
-    whether the chat card has offered it yet."""
+def _stage(line: str) -> int:
+    """The last stage of the welcome that was finished, from Sunrise's note ("Onboarding: stage 2 of 4 done, ...")."""
+    found = re.search(r"stage (\d+) of \d+", line.lower())
+    return int(found.group(1)) if found else 0
+
+
+async def onboarding(hass: HomeAssistant, data: ConsoleData, user: Any = None) -> dict[str, Any]:
+    """How far Sunrise's welcome got, read from the first line of its own note (onboarding.md), whether the
+    chat card has offered it yet, and who is setting the house up. The welcome is for the people who look after
+    the house, one of them at a time: `user` is who is looking, and it's only theirs to start when they're one."""
     store = sunrise_store(hass)
     line = ""
     if store is not None:
@@ -105,10 +115,36 @@ async def onboarding(hass: HomeAssistant, data: ConsoleData) -> dict[str, Any]:
         line = next((f.get("first_line") or "" for f in files if f.get("name") == "onboarding.md"), "")
     lowered = line.lower()
     state = "finished" if "finished" in lowered else "started" if lowered.startswith("onboarding") else "new"
+    kept = data.data["onboarding"]
+    holder = await hass.auth.async_get_user(kept["by"]) if kept.get("by") else None
+    if kept.get("by") and (state == "finished" or holder is None):  # it's over, or they've left: nobody holds it
+        kept.update(by=None, name="", at=None)
+        data.changed()
+        holder = None
+    admin = user is None or bool(user.is_admin)
     return {
-        "available": store is not None,
-        "offered": bool(data.data["onboarding"].get("offered")),
+        "available": store is not None and admin,
+        "offered": bool(kept.get("offered")),
         "state": state,
         "progress": line,
         "done": state == "finished",
+        "stage": _stage(line),
+        "by": {"name": kept.get("name") or wording.ONBOARDING["someone"], "you": bool(user and user.id == holder.id)} if holder and admin else None,
     }
+
+
+async def hold_onboarding(hass: HomeAssistant, data: ConsoleData, user: Any, take_over: bool = False) -> dict[str, Any]:
+    """Start the welcome, go on with it, or take it over from the person who began: one person sets the house up
+    at a time (BUILD.md, 3). Free, already theirs or taken over: {"ok": True, "say"}, where `say` is what the chat
+    sends for them, so the welcome carries on from the stage Sunrise's note has. Someone else's, and not taken over:
+    {"ok": False, "by"}. A hold never ends by itself: only the welcome finishing, or a take-over, ends it."""
+    seen = await onboarding(hass, data, user)
+    if not seen["available"] or seen["done"]:
+        return {"ok": False, "by": None, "why": wording.ONBOARDING["admins"]}
+    theirs = seen["by"] is not None and not seen["by"]["you"]
+    if theirs and not take_over:
+        return {"ok": False, "by": seen["by"], "why": wording.onboarding_held(seen["by"]["name"])}
+    data.data["onboarding"].update(by=user.id, name=user.name or "", stage=seen["stage"], at=dt_util.utcnow().isoformat(), offered=True)
+    data.changed()
+    return {"ok": True, "took_over": theirs, "stage": seen["stage"], "say": wording.onboarding_resume(seen["stage"]),
+            **({"said": wording.ONBOARDING["took_over"]} if theirs else {})}

@@ -2,12 +2,15 @@
 // room by room, the routines (automations, scenes and scripts), and the notifications.
 //
 // Like the Home cards (console.js) these are ordinary dashboard cards: they show what Home Assistant
-// says and act through its services. Changing a device or writing a routine is Home Assistant's own
-// page, opened from here; nothing is edited in a second place.
+// says and act through its services. Nothing here sends anyone to Home Assistant's own settings (owner,
+// 2026-12-30): a device is changed on Console's own screen (console-sheet.js), something new is added on
+// the Add screen, and a routine is written or changed by asking Console.
 import { HearthCard, esc, icon, ids, nameOf, register, unreachable } from "./console-hearth.js";
+import "./console-sheet.js";
 import { mainOf, shape, shown } from "./console-shape.js";
 
 const GRID = { columns: 12, rows: "auto", min_columns: 6 };
+const ADD = "/console-home/add", CHAT = "/console-home/home"; // dashboard.py: Console's Add screen, and the chat
 const go = (path) => { history.pushState(null, "", path); window.dispatchEvent(new CustomEvent("location-changed", { bubbles: true, composed: true })); };
 const ago = (when) => {
   const then = new Date(when).getTime();
@@ -127,7 +130,9 @@ class ConsoleDevicesCard extends HearthCard {
     const out = [];
     for (const device of Object.values(hass.devices)) {
       if (device.disabled_by || device.entry_type === "service" || !mine[device.id]) continue;
-      const main = mainOf(mine[device.id], roles, FIRST);
+      // What its person chose on its screen comes first; else what its app's own record calls a main control.
+      const chosen = (this._mains || {})[device.id];
+      const main = mine[device.id].includes(chosen) ? chosen : mainOf(mine[device.id], roles, FIRST);
       out.push({ id: device.id, name: device.name_by_user || device.name || "Unnamed device", maker: [device.manufacturer, device.model].filter(Boolean).join(" "), area: device.area_id || null, main });
     }
     return out.sort((a, b) => a.name.localeCompare(b.name));
@@ -135,9 +140,39 @@ class ConsoleDevicesCard extends HearthCard {
   watched() { this._list = this._devices(); return this._list.map((d) => d.main); }
   set hass(hass) {
     if (this._hass && (hass.devices !== this._hass.devices || hass.areas !== this._hass.areas || hass.entities !== this._hass.entities)) this._seen = null;
+    if (this._sheet) this._sheet.hass = hass;
+    const first = !this._hass;
     super.hass = hass;
+    if (first) this._chosen();
   }
   get hass() { return super.hass; }
+  // The main control someone chose for a device on its screen (screens.py), where they chose one.
+  async _chosen() {
+    try { this._mains = (await this._hass.callWS({ type: "console/screen/mains" })).mains || {}; } catch (e) { return; }
+    this._seen = null; this.draw();
+  }
+  draw() { if (this._sheet) { this._late = true; return; } super.draw(); }   // its screen is open over the list: the list waits
+  // A device's own screen, over the list: its name, room, parts, more settings and Remove (console-sheet.js).
+  _open(id, name) {
+    const dialog = document.createElement("dialog"), sheet = document.createElement("console-sheet");
+    dialog.className = "over"; dialog.setAttribute("aria-label", name);
+    sheet.hass = this._hass;
+    dialog.appendChild(sheet);
+    this.shadowRoot.appendChild(dialog);
+    this._sheet = sheet;
+    sheet.addEventListener("console-sheet-closed", (event) => {
+      this._sheet = null; this._seen = null;
+      if (dialog.open) dialog.close();
+      this.draw();
+      const back = this.shadowRoot.querySelector(`[data-k="${CSS.escape(`dev:${id}`)}"]`);
+      if (back) back.focus({ preventScroll: true });
+      if (event.detail.changed) { this.said(event.detail.said); this._chosen(); }
+    });
+    dialog.addEventListener("cancel", (event) => { event.preventDefault(); sheet.close(); });
+    dialog.addEventListener("click", (event) => { if (event.target === dialog) sheet.close(); });
+    dialog.showModal();
+    sheet.open({ show: "device", device: id, title: name });
+  }
   styles() {
     return `
       .kick { margin: 0 0 2px; font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--h-muted-fg); }
@@ -155,6 +190,9 @@ class ConsoleDevicesCard extends HearthCard {
       .dev .badge { width: 40px; height: 40px; border-radius: 14px; background: var(--h-secondary); color: var(--h-fg); }
       .dev .badge.dead { background: var(--h-muted); color: var(--h-muted-fg); }
       .dev .name { font-size: 15px; }
+      dialog.over { border: 0; padding: 0; background: none; color: inherit; font: inherit; width: min(520px, 100vw); max-width: 100vw; max-height: min(92vh, 820px); overflow: hidden auto; border-radius: 24px; }
+      dialog.over::backdrop { background: #1a120caa; backdrop-filter: blur(6px); }
+      @media (max-width: 560px) { dialog.over { margin: auto auto 0; width: 100vw; border-radius: 24px 24px 0 0; } }
     `;
   }
   render() {
@@ -177,7 +215,7 @@ class ConsoleDevicesCard extends HearthCard {
         const hot = st && ["on", "playing", "open", "unlocked", "heat", "cool"].includes(st.state);
         const says = dead ? "Can't reach" : { on: "On", off: "Off", playing: "Playing", paused: "Paused", idle: "Quiet", locked: "Locked", unlocked: "Unlocked", open: "Open", closed: "Closed", home: "Home", not_home: "Away" }[st.state]
           || (st.attributes.unit_of_measurement ? `${st.state} ${st.attributes.unit_of_measurement}` : st.state.replace(/_/g, " "));
-        return `<button class="dev" data-act="open" data-id="${esc(d.id)}" data-main="${esc(d.main)}" data-k="dev:${esc(d.id)}" aria-label="${esc(d.name)}: ${esc(says)}">
+        return `<button class="dev" data-act="open" data-id="${esc(d.id)}" data-name="${esc(d.name)}" data-main="${esc(d.main)}" data-k="dev:${esc(d.id)}" aria-label="${esc(d.name)}: ${esc(says)}">
           <span class="badge${dead ? " dead" : hot ? " hot" : ""}">${icon(dead ? "wifi-off" : GLYPH[domain] || "devices")}</span>
           <span><span class="name">${esc(d.name)}</span><span class="sub">${esc([d.maker, says].filter(Boolean).join(" · "))}</span></span>${icon("chevron-right")}</button>`;
       }).join("")}</div></section>`;
@@ -190,10 +228,10 @@ class ConsoleDevicesCard extends HearthCard {
   }
   act(name, at) {
     const admin = Boolean(this._hass.user && this._hass.user.is_admin);
-    if (name === "add") go("/config/integrations/dashboard");
-    // An administrator lands on Home Assistant's page for the device (rename, move to a room, hide parts
-    // of it, remove it). Anyone else gets its controls and history.
-    else if (name === "open" && admin) go(`/config/devices/device/${at.dataset.id}`);
+    if (name === "add") go(ADD);
+    // Someone who manages the house gets the device's own screen (rename, move to a room, hide parts of it,
+    // more settings, remove it). Anyone else gets its controls and history.
+    else if (name === "open" && admin) this._open(at.dataset.id, at.dataset.name);
     else if (name === "open") this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: at.dataset.main }, bubbles: true, composed: true }));
   }
 }
@@ -241,12 +279,11 @@ class ConsoleRoutinesCard extends HearthCard {
       const last = kind === "scene" ? (unreachable(st) ? "" : st.state) : st.attributes.last_triggered;
       const name = nameOf(st, id);
       const ran = this._ran === id;
-      const edit = kind === "automation" ? (st.attributes.id ? `/config/automation/edit/${st.attributes.id}` : "") : kind === "scene" ? (st.attributes.id ? `/config/scene/edit/${st.attributes.id}` : "") : `/config/script/edit/${id.split(".")[1]}`;
       return `<article class="surface${on ? "" : " offed"}">
         <div class="hd"><div><p class="label" style="margin:0">${KIND_NAME[kind]}</p><h2 title="${esc(name)}">${esc(name)}</h2></div>
           ${kind === "automation" ? `<button class="switch" role="switch" aria-checked="${st.state === "on"}" aria-label="${esc(name)} on or off" data-act="flip" data-id="${esc(id)}" data-k="flip:${esc(id)}" ${dead ? "disabled" : ""}></button>` : ""}</div>
         <div class="ft"><span class="soft" role="status">${ran ? "Ran just now" : dead ? "Can't reach" : last ? `Ran ${esc(ago(last))}` : "Hasn't run yet"}</span><div>
-          ${admin && edit ? `<button class="pill" data-act="edit" data-path="${esc(edit)}" data-k="edit:${esc(id)}" aria-label="Edit ${esc(name)}">Edit</button>` : ""}
+          ${admin ? `<button class="pill" data-act="edit" data-say="${esc(`Change the ${KIND_NAME[kind].toLowerCase()} “${name}”: `)}" data-k="edit:${esc(id)}" aria-label="Change ${esc(name)}">Change</button>` : ""}
           <button class="pill" data-act="run" data-id="${esc(id)}" data-k="run:${esc(id)}" aria-label="Run ${esc(name)}" ${dead ? "disabled" : ""}>${icon("play")} Run</button></div></div>
       </article>`;
     }).join("");
@@ -258,8 +295,9 @@ class ConsoleRoutinesCard extends HearthCard {
   act(name, at) {
     const id = at.dataset.id;
     if (name === "kind") { this._kind = at.dataset.kind; this.draw(); }
-    else if (name === "new") go("/config/automation/edit/new");
-    else if (name === "edit") go(at.dataset.path);
+    // Console writes routines and changes them: the chat opens with the first words in the box, theirs to finish.
+    else if (name === "new") go(`${CHAT}?say=${encodeURIComponent("Make a new routine: ")}`);
+    else if (name === "edit") go(`${CHAT}?say=${encodeURIComponent(at.dataset.say)}`);
     else if (name === "flip") this.call("automation", at.getAttribute("aria-checked") === "true" ? "turn_off" : "turn_on", { entity_id: id });
     else if (name === "run") {
       const kind = id.split(".")[0];

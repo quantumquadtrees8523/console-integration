@@ -45,6 +45,7 @@ async def erase_data(hass: HomeAssistant, confirm: str) -> dict:
     suggested = await data.suggestions.dismiss_all() if getattr(data, "suggestions", None) else 0
     chats = await data.history.async_erase()
     data.overlaps.forget()
+    data.desktops.clear()
     await data.timings.async_erase()
     voices = await data.voices.async_erase()
     await data.browsers.close_all()

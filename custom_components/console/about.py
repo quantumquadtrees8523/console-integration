@@ -8,7 +8,7 @@ from typing import Any
 from homeassistant.const import __version__ as HA_VERSION
 from homeassistant.core import HomeAssistant
 
-from . import features, music, preferences, wording
+from . import features, harness, music, preferences, wording
 from .const import DOMAIN, MODEL_NAMES, VERSION
 from .credits import credits
 from .state import next_reset
@@ -80,6 +80,7 @@ async def facts(hass: HomeAssistant, user_id: str | None = None) -> dict[str, An
             f"4. {strong}, when the first model fails or asks for help, or when the house asked for the most thinking.",
             f"5. {spare}, only when neither of those can be reached.",
         ],
+        **({"where_the_agent_runs": harness.passes(data)} if harness.passes(data) else {}),  # only in a house set to the cloud
         "music": {"music_assistant": music.entry_id(hass) is not None, "speakers": [p["name"] for p in music.players(hass)]},
         "this_chat_can": [
             "switch and set anything exposed to Assist, with a read-back",
