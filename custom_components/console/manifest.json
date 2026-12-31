@@ -1,7 +1,7 @@
 {
   "domain": "console",
   "name": "Console",
-  "after_dependencies": ["assist_pipeline", "backup", "marketplace", "mcp_server", "person", "sunrise", "usb"],
+  "after_dependencies": ["assist_pipeline", "backup", "marketplace", "mcp_server", "person", "recorder", "sunrise", "usb"],
   "codeowners": ["@quantumquadtrees8523"],
   "config_flow": true,
   "dependencies": ["auth", "conversation", "http", "frontend", "panel_custom", "homeassistant", "lovelace", "persistent_notification"],
