@@ -14,6 +14,7 @@ from jsonschema import Draft202012Validator
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry, MockModule, async_fire_time_changed, async_mock_service, flush_store, mock_config_flow, mock_integration, mock_platform
 
+import homeassistant.components
 from homeassistant import config_entries
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import EntityCategory, __version__ as HA_VERSION
@@ -254,7 +255,7 @@ def test_what_a_box_declines_beyond_the_format(monkeypatch):
 
 def test_every_adapter_console_ships_is_one():
     shipped = sorted(SHIPPED.glob("*.json"))
-    assert [file.stem for file in shipped] == ["music_assistant"], "the one vetted app"
+    assert [file.stem for file in shipped] == ["lutron_caseta", "music_assistant"], "the vetted apps"
     for file in shipped:
         record = json.loads(file.read_text())
         assert VALID.is_valid(record) and adapters.declined(record, file.stem) is None and record["tier"] == "vetted"
@@ -265,8 +266,8 @@ def test_every_adapter_console_ships_is_one():
 
 
 async def test_the_shipped_ones_are_loaded_and_wait_for_their_integration(hass, console):
-    assert set(console.adapters.vetted) == {"music_assistant"} and console.adapters.fetched == {}
-    assert console.adapters.state == {"music_assistant": adapters.WAITING}
+    assert set(console.adapters.vetted) == {"lutron_caseta", "music_assistant"} and console.adapters.fetched == {}
+    assert console.adapters.state == dict.fromkeys(("lutron_caseta", "music_assistant"), adapters.WAITING)
     assert console.adapters.of("music_assistant") is None, "nothing is shaped by an adapter that hasn't proved"
     assert console.adapters.of("music_assistant", setting_up=True)["tier"] == "vetted", "a setup may use it: that is what brings the integration"
 
@@ -1119,7 +1120,22 @@ console.log(JSON.stringify({
     assert 'sheet.open({ show: "device", device: id' in card, "and a device still opens Console's own screen"
 
 
-# --- the one vetted adapter: Music Assistant -------------------------------------------------------------------------
+# --- a vetted adapter: Lutron ---------------------------------------------------------------------------------------
+
+
+def test_the_lutron_adapter_is_about_the_page_home_assistant_really_has():
+    """The page it names is in Home Assistant's own setup of Lutron, which still wants the press after it's sent."""
+    record = json.loads((SHIPPED / "lutron_caseta.json").read_text())
+    folder = Path(homeassistant.components.__path__[0]) / "lutron_caseta"
+    steps = json.loads((folder / "strings.json").read_text())["config"]["step"]
+    (link,) = record["setup"]["hands"]
+    assert link["when"] == "during" and "after submitting" in steps[link["step"]]["description"]
+    assert {ask["field"] for ask in record["setup"]["asks"]} == set(steps["user"]["data"])
+    kinds = {path.stem for path in folder.glob("*.py")}
+    assert {match["domain"] for part in ("main", "more", "hide") for match in record["shape"][part]} <= kinds
+
+
+# --- the other: Music Assistant -------------------------------------------------------------------------
 
 
 async def music_house(hass) -> str:

@@ -458,6 +458,9 @@ SETUP_ADMIN = "Someone who manages this house can add things."
 SETUP_OVER = "That setup is over. Start it again."
 SETUP_DID_IT = "Done, go on"
 SETUP_GO_ON = "Go on"
+SETUP_START = "Start"
+SETUP_THEN_PRESS = "Then I'll tell you what to do there."
+SETUP_NOT_NOTICED = "I didn't notice anything that time. Let's try once more."
 SETUP_WHICH = "Which one is it?"
 # Said over a choice that Console never makes for anyone, because one of the ways undoes something.
 SETUP_ASK_FIRST = {
@@ -735,6 +738,10 @@ def setup_filled(labels: list[str]) -> str:
 
 def setup_chose(label: str) -> str:
     return f"Chose “{label}”."
+
+
+def setup_stand_by(name: str) -> str:
+    return f"Go to where {name} is, then tap {SETUP_START}."
 
 
 def setup_already(name: str) -> str:
@@ -1463,7 +1470,8 @@ VAULT_WORDS = {
     "phrase_make": "Show my recovery phrase", "phrase_again": "Make a new phrase",
     "phrase_again_sure": "Make a new recovery phrase? The old one stops working.",
     "phrase_once": "This is shown once. Save it somewhere that isn't this box.",
-    "phrase_download": "Save it as a file", "phrase_done": "I've saved it",
+    "phrase_kept": "This Mac keeps it for you, locked with its Keychain, so there's nothing to write down. If you could lose both this Mac and the box, save a copy too.",
+    "phrase_download": "Save it as a file", "phrase_done": "I've saved it", "phrase_ok": "Done",
     "phrase_file": "Console recovery phrase\n\n{phrase}\n\nKeep this somewhere safe that isn't your Console box.\nIf the box is ever replaced, open Console settings, choose Keys, and type these words to bring your keys back.\nNobody else has this phrase. Without it, the keys can't be opened.\n",
     "locked_title": "Bring your keys back",
     "locked": "This house has keys kept from before, and this box can't open them yet. Type the recovery phrase to bring them back.",
@@ -1630,15 +1638,7 @@ SCREEN_PARTS = {
 
 def setup_cant_draw(name: str, part: str = "") -> str:
     what = f" ({SCREEN_PARTS[part]})" if part in SCREEN_PARTS else ""
-    return (
-        f"One page of {name}'s setup has a part I can't show here yet{what}. The one way left is the setup window of Home Assistant, "
-        f"which Console is built on. The button opens it at {name}: finish that page there, then come back, and I'll find what it "
-        "added and put it in its room."
-    )
-
-
-def setup_open_window(name: str) -> str:
-    return f"Open {name} in Home Assistant"
+    return f"One page of {name}'s setup has a part I can't show here yet{what}, so I stopped. Nothing was changed, and everything else works without it."
 
 
 SCREEN_ADMIN = "Someone who manages this house can change that."

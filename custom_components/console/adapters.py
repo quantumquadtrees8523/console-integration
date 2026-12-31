@@ -128,6 +128,20 @@ FORMAT_1: dict[str, Any] = {
                     "required": ["site", "say"],
                     "properties": {"site": {"type": "string", "pattern": "^[a-z0-9.-]{3,100}$"}, "say": _WORDS},
                 },
+                "hands": {
+                    "type": "array",
+                    "maxItems": 10,
+                    "items": {
+                        "type": "object",
+                        "required": ["step", "when", "say"],
+                        "properties": {
+                            "step": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$"},
+                            "when": {"enum": ["before", "during"]},
+                            "say": _WORDS,
+                            "ready": _WORDS,
+                        },
+                    },
+                },
             },
         },
         "shape": {
@@ -749,6 +763,11 @@ class Adapters:
             return None
         return {"say": needs["say"], "link": f"https://{needs['site']}" if record["tier"] == "vetted" else None}
 
+    def hands(self, integration: str, step: str) -> dict[str, Any]:
+        """What an adapter says a person does at the device for one page of its setup: {when, say, ready}, or nothing."""
+        record = self.of(integration, setting_up=True)
+        return next((one for one in ((record or {}).get("setup") or {}).get("hands", ()) if one["step"] == step), {})
+
     # --- Console's site ---------------------------------------------------------------------------------------
 
     def _token(self) -> str | None:
@@ -989,6 +1008,10 @@ def ask_of(hass: HomeAssistant, integration: str, field: Any) -> dict[str, Any]:
 
 def needs_key(hass: HomeAssistant, integration: str) -> dict[str, Any] | None:
     return found.needs_key(integration) if (found := get(hass)) is not None else None
+
+
+def hands(hass: HomeAssistant, integration: str, step: Any) -> dict[str, Any]:
+    return found.hands(integration, str(step)) if (found := get(hass)) is not None else {}
 
 
 def key_from(hass: HomeAssistant, integration: str, name: str) -> tuple[str, str]:

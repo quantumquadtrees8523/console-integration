@@ -108,6 +108,9 @@ class ConsoleKeys extends HTMLElement {
       } else if (what === "phrase") {
         if (this._got.phrase_at && !confirm(w.phrase_again_sure)) return;
         this._phrase = (await this._ask({ do: "phrase" })).phrase;
+        // Console's Mac app can keep it, sealed with that Mac's Keychain. It says true only when it did.
+        const keep = window.consoleNative && window.consoleNative.keepCode;
+        this._kept = keep ? (await keep("keys", this._phrase, this._hass.config.location_name).catch(() => false)) === true : false;
       } else if (what === "phrase-file") {
         const link = document.createElement("a");
         link.href = URL.createObjectURL(new Blob([w.phrase_file.replace("{phrase}", this._phrase)], { type: "text/plain" }));
@@ -173,9 +176,9 @@ class ConsoleKeys extends HTMLElement {
       return;
     }
     if (this._phrase) {
-      this._page.innerHTML = `<section class="surface"><h2>${esc(w.phrase_title)}</h2><p class="about">${esc(w.phrase_once)}</p>
+      this._page.innerHTML = `<section class="surface"><h2>${esc(w.phrase_title)}</h2><p class="about">${esc(this._kept ? w.phrase_kept : w.phrase_once)}</p>
         <ol class="phrase">${this._phrase.split(" ").map((word) => `<li>${esc(word)}</li>`).join("")}</ol>
-        <div class="acts"><button class="pill" data-do="phrase-file">${esc(w.phrase_download)}</button><button class="pill strong" data-do="phrase-done">${esc(w.phrase_done)}</button></div></section>`;
+        <div class="acts"><button class="pill" data-do="phrase-file">${esc(w.phrase_download)}</button><button class="pill strong" data-do="phrase-done">${esc(this._kept ? w.phrase_ok : w.phrase_done)}</button></div></section>`;
       return;
     }
     const rows = g.entries.length ? `<ul class="rows">${g.entries.map((row) => this._row(row)).join("")}</ul>` : `<p class="empty">${esc(w.none)}</p>`;

@@ -675,6 +675,143 @@ async def test_waving_away_something_the_house_found_leaves_it_found(hass, conso
             assert len((await client.receive_json())["result"]["found"]) == sees
 
 
+# --- hands: what a person does at the device, and when ----------------------------------------------------------
+
+PAIR = "To pair with {name} ({host}), after submitting this form, press the pairing button on your bridge or processor."
+
+
+class Bridge:
+    """A bridge the way Home Assistant's Lutron setup talks to one: it hears its button only once the page was sent."""
+
+    def __init__(self) -> None:
+        self.asked, self.pressed, self.heard = 0, asyncio.Event(), True
+
+    def pages(self) -> dict:
+        bridge = self
+
+        async def zeroconf(self, info=None):
+            self.context["title_placeholders"] = {"name": "0123abcd", "host": "10.0.0.9"}
+            return await self.async_step_link()
+
+        async def link_(self, user_input=None):
+            errors = {}
+            if user_input is not None:
+                bridge.asked += 1
+                await bridge.pressed.wait()
+                if bridge.heard:
+                    return self.async_create_entry(title="Bridge", data={})
+                bridge.pressed.clear()
+                errors["base"] = "cannot_connect"
+            return self.async_show_form(step_id="link", errors=errors, description_placeholders={"name": "0123abcd", "host": "10.0.0.9"})
+
+        return {"async_step_zeroconf": zeroconf, "async_step_user": zeroconf, "async_step_link": link_}
+
+
+def record_for_hue(**hands) -> dict:
+    return {"format": 1, "integration": "hue", "tier": "vetted", "rev": 1, "setup": {"hands": [{"step": "link", **hands}]}, "proof": [{"has_entity": {"platform": "hue"}}]}
+
+
+async def until(true) -> None:
+    async with asyncio.timeout(5):
+        while not true():
+            await asyncio.sleep(0)
+
+
+async def test_a_device_listens_before_anyone_is_told_to_press_it(hass, console, model, monkeypatch) -> None:
+    """One thing at a time: get to it, tap Start, and only then the button."""
+    console.adapters.vetted["hue"] = record_for_hue(when="during", ready="Stand by your bridge, then tap Start.", say="Press the small black button on the back now.")
+    console.adapters.prove("hue")
+    bridge, seen = Bridge(), []
+    with pages(hass, monkeypatch, {"config.step.link.description": PAIR}, **bridge.pages()):
+        setup = await run(hass, console)
+        console.installer.follow(setup.id, seen.append)
+        assert (setup.ask["kind"], setup.ask["title"], setup.ask["label"]) == ("do", "Stand by your bridge, then tap Start.", "Start")
+        assert "black button" not in json.dumps(setup.view()) and bridge.asked == 0, "what to press waits until it would work"
+        await console.installer.answer(setup.id, {})
+        assert (setup.status, setup.ask["kind"], setup.ask["title"]) == ("yours", "wait", "Press the small black button on the back now.")
+        await until(lambda: bridge.asked)
+        await console.installer.answer(setup.id, {})  # a second tap sends nothing twice
+        await asyncio.sleep(0)
+        assert bridge.asked == 1 and setup.ask["kind"] == "wait"
+        bridge.pressed.set()
+        await until(lambda: setup.status == "working")
+        assert setup.ask is None, "it was pressed: nothing is asked of them any more"
+        await console.installer.settled(setup, 20)
+    assert setup.status == "done"
+    assert [view["ask"]["title"] for view in seen if view["ask"]] == ["Press the small black button on the back now."]
+
+
+async def test_a_press_nobody_noticed_is_asked_for_again_in_the_same_order(hass, console, model, monkeypatch) -> None:
+    console.adapters.vetted["hue"] = record_for_hue(when="during", ready="Stand by your bridge, then tap Start.", say="Press it now.")
+    console.adapters.prove("hue")
+    bridge = Bridge()
+    bridge.heard = False
+    with pages(hass, monkeypatch, {"config.step.link.description": PAIR, "config.error.cannot_connect": "Failed to connect"}, **bridge.pages()):
+        setup = await run(hass, console)
+        await console.installer.answer(setup.id, {})
+        bridge.pressed.set()  # it gave up
+        await until(lambda: (setup.ask or {}).get("kind") == "do")
+        assert setup.ask["error"] == wording.SETUP_NOT_NOTICED and setup.ask["title"].startswith("Stand by") and setup.ask["label"] == "Start"
+        bridge.heard = True
+        await console.installer.answer(setup.id, {})
+        assert setup.ask["title"] == "Press it now."
+        bridge.pressed.set()
+        await until(lambda: setup.status not in ("yours", "working"))
+    assert setup.status == "done"
+
+
+async def test_what_has_to_be_done_first_is_asked_for_first(hass, console, model, monkeypatch) -> None:
+    console.adapters.vetted["hue"] = record_for_hue(when="before", say="Hold the power button until it blinks.")
+    console.adapters.prove("hue")
+    bridge = Bridge()
+    with pages(hass, monkeypatch, {"config.step.link.description": PAIR}, **bridge.pages()):
+        setup = await run(hass, console)
+        assert (setup.ask["title"], setup.ask["label"], bridge.asked) == ("Hold the power button until it blinks.", wording.SETUP_DID_IT, 0)
+        bridge.pressed.set()
+        await answer(hass, console, setup, {})
+    assert setup.status == "done"
+
+
+@pytest.mark.parametrize(("says", "press"), [
+    # Every page of Home Assistant's own that wants the hands after it was sent (all of them were read, 2026-12-31).
+    (PAIR, "To pair with 0123abcd (10.0.0.9), press the pairing button on your bridge or processor."),
+    ("Select **Submit**, then touch the right arrow on the router to register Freebox with Home Assistant.", "Touch the right arrow on the router to register Freebox with Home Assistant."),
+    ("You must authorize it in Roon. After you select **Submit**, go to Roon and enable it.", "You must authorize it in Roon. Go to Roon and enable it."),
+    ("After submitting, accept the popup on {name} within 30 seconds.", "Accept the popup on 0123abcd within 30 seconds."),
+])  # fmt: skip
+async def test_an_app_without_an_adapter_gets_the_order_from_its_own_words(hass, console, model, monkeypatch, says, press) -> None:
+    bridge = Bridge()
+    with pages(hass, monkeypatch, {"config.step.link.description": says}, **bridge.pages()):
+        setup = await run(hass, console)
+        assert setup.ask["label"] == "Start" and "Philips Hue" in setup.ask["title"] and bridge.asked == 0
+        await console.installer.answer(setup.id, {})
+        assert setup.ask["title"] == press
+        console.installer.cancel(setup.id)
+
+
+async def test_skipping_while_it_listens_adds_nothing_and_leaves_it_found(hass, console, model, monkeypatch) -> None:
+    """Skip it now, and it can still be picked a minute later: nothing would find it a second time."""
+    console.adapters.vetted["hue"] = record_for_hue(when="during", say="Press it now.")
+    console.adapters.prove("hue")
+    bridge = Bridge()
+    with pages(hass, monkeypatch, {"config.step.link.description": PAIR}, **bridge.pages()):
+        first = await discovered(hass)
+        setup = await run(hass, console, flow_id=first)
+        await console.installer.answer(setup.id, {})
+        await until(lambda: bridge.asked)
+        console.installer.cancel(setup.id)
+        await until(lambda: hass.config_entries.flow.async_progress_by_handler("hue"))
+        (again,) = hass.config_entries.flow.async_progress_by_handler("hue")
+        assert again["flow_id"] != first and again["context"]["source"] == config_entries.SOURCE_ZEROCONF
+        bridge.pressed.set()  # pressed after all: nobody is waiting for it now
+        await hass.async_block_till_done()
+        assert not hass.config_entries.async_entries("hue")
+        setup = await run(hass, console, flow_id=again["flow_id"])
+        await answer(hass, console, setup, {})
+        await until(lambda: setup.status not in ("yours", "working"))
+    assert setup.status == "done"
+
+
 async def test_two_people_never_share_one_setup(hass, console, model, monkeypatch) -> None:
     async def zeroconf(self, info=None):
         return self.async_show_form(step_id="login", data_schema=vol.Schema({vol.Required("username"): str}))
@@ -696,8 +833,10 @@ async def test_two_people_never_share_one_setup(hass, console, model, monkeypatc
             assert bob.status == "stopped" and "Elm" not in json.dumps(bob.view())
             console.installer.cancel(bob.id)
         assert ann.status == "yours" and ann.ask["fields"][0]["name"] == "account"
-        console.installer.cancel(ann.id)  # she had typed into it, so it doesn't stay open for the next person
-        assert hass.config_entries.flow.async_progress_by_handler("hue") == []
+        console.installer.cancel(ann.id)  # she had typed into it, so the next person gets it from its first page
+        await hass.async_block_till_done()
+        (left,) = hass.config_entries.flow.async_progress_by_handler("hue")
+        assert left["flow_id"] != flow_id and left["step_id"] == "login"
 
 
 async def test_after_a_setup_breaks_it_can_be_tried_again(hass, console, model, monkeypatch) -> None:

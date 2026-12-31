@@ -538,10 +538,16 @@ class Undrawable(config_entries.ConfigFlow):
         return self.async_show_form(step_id="user", data_schema=vol.Schema({vol.Required("payload"): ObjectSelector()}))
 
 
-async def test_what_truly_cannot_be_drawn_says_so_and_offers_the_one_way_left(hass, console, model, hue):
+async def test_what_truly_cannot_be_drawn_says_so_and_offers_to_skip_it(hass, console, model, hue):
     with mock_config_flow("hue", Undrawable):
         setup = await console.installer.start("hue", "someone", "en")
         await console.installer.settled(setup, 20)
-    assert setup.status == "stopped" and setup.result["link"] == "/config/integrations/dashboard/add?domain=hue"
-    assert setup.result["label"] == "Open Philips Hue in Home Assistant"
-    assert "a part I can't show here yet (a page of settings written out by hand)" in setup.result["why"] and "come back" in setup.result["why"]
+    assert setup.status == "stopped" and setup.result["skip"] is True
+    assert "a part I can't show here yet (a page of settings written out by hand)" in setup.result["why"] and "Nothing was changed" in setup.result["why"]
+    assert "link" not in setup.result and "Home Assistant" not in setup.result["why"], "nobody is sent there to finish it"
+
+
+def test_nothing_of_console_sends_a_person_to_home_assistants_own_setup_windows():
+    ours = Path(screens.__file__).parent
+    for file in [*ours.glob("*.py"), *ours.glob("www/*.js")]:
+        assert "/config/integrations" not in file.read_text(), file.name
