@@ -935,6 +935,15 @@ async def test_a_key_comes_from_the_vault_when_it_has_one_and_from_the_person_wh
 
     monkeypatch.setattr(adapters, "vault_reference", reference)
     monkeypatch.setattr(adapters, "vault_value", value)
+    # An adapter that came from the site is never followed to the house's keys: the vault isn't even asked.
+    mocked, flow = fitted("api_id", "plan")
+    with mocked:
+        setup = await run(hass, console)
+        assert setup.status == "yours" and asked == [] and flow.told == {} and [f["name"] for f in setup.ask["fields"]] == ["api_id"]
+        console.installer.cancel(setup.id)
+    # One that Console ships is.
+    console.adapters.vetted["hue"] = HUE | {"tier": "vetted"}
+    console.adapters.prove("hue")
     mocked, flow = fitted("api_id", "plan")
     with mocked:
         setup = await run(hass, console)

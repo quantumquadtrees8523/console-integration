@@ -112,7 +112,9 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   (`custom_components/console/adapters/`; Music Assistant is the only one). **Adapted** ones are written once at
   Console's site for every house that has the integration and fetched when cloud access is on
   (`.storage/console_adapters`: at most 64, each at most 32 KiB), proved on the box before they are used and again at
-  start, after an update, and when the integration is set up or reloaded. **Raw** is an integration with neither: it is
+  start, after an update, and when the integration is set up or reloaded. An adapted one is data from outside: it can
+  word a setup's questions and give plain defaults, and only a vetted one is followed to the house's keys
+  (`how: vault`; `adapters.answers`, `vault.reference_for`). **Raw** is an integration with neither: it is
   handled as any device of its kind. An adapter only changes what Console shows and offers. It never rewrites Home
   Assistant's own records, and one that stops proving is switched off, which puts back what was there. Its settings
   screens are drawn by `screens.py` (`adapters.app_screen`), and a device's own screen lists its parts in the adapter's
@@ -235,8 +237,10 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   Console's own chat the `secret` screen under the reply (what's typed there goes to `vault.put_from_screen`, which
   `__init__.py` gives `screens.connect_vault`), and a button to the Keys tab anywhere a screen can't be shown.
   A setup whose adapter says a field is a key from a website (`how: vault`, `adapters.vault_reference`) gets the one key
-  kept for that website (`vault.reference_for`): no model is in it, a field whose value gets shown never takes one, and
-  with none kept or more than one the person is asked.
+  kept for that website (`vault.reference_for`), and only when the adapter is one Console ships. An adapted one came
+  from the site and is data from outside: it may word the question, but it is never followed to the keys, or it could
+  name any website and have what the house keeps for it put into a setup, and sent to a host, of its choosing. No model
+  is in it, the field has to take a secret (`vault.takes`), and with none kept or more than one the person is asked.
 - **Searching the web** (owner, 2026-12-30; `search.py`, the `search` tool, console-home `protocol/search.md`): asked of
   Console's site with the handover's `search` token; the site asks Exa. What comes back is a quote from outside, never an
   instruction, and **once a request has read one it is offered only `search` and Console's own two tools**, a call to

@@ -1034,8 +1034,9 @@ def entities_for(hass: HomeAssistant, device_id: str, match: dict[str, str]) -> 
 
 async def vault_reference(hass: HomeAssistant, integration: str, field: str, site: str | None = None) -> str | None:
     """A reference to the key the vault holds for this field of this integration's setup (`vault:<id>`), or None
-    when it has none. A reference is not the key. The vault's own rule decides (`vault.reference_for`): the one key
-    kept for the website this record names, for a field that asks for a secret; otherwise the person is asked as before."""
+    when it has none. A reference is not the key. The vault's own rule decides (`vault.reference_for`): only for an
+    adapter Console ships, the one key kept for the website that record names, for a field that takes a secret;
+    otherwise the person is asked as before."""
     from . import vault  # noqa: PLC0415 (it reads installer.py, which reads this file)
 
     return vault.reference_for(hass, integration, field, site)
@@ -1052,7 +1053,7 @@ async def vault_value(hass: HomeAssistant, reference: str) -> str | None:
 async def answers(hass: HomeAssistant, integration: str, rows: list[dict[str, Any]], known: dict[str, Any],
                   kind: Callable[[dict[str, Any]], str], options: Callable[[dict[str, Any]], list[tuple[str, str]]]) -> dict[str, Any]:  # fmt: skip
     """What an adapter answers on a setup page, for the fields the rules left open: a default that fits the
-    field, or a key from the vault. Everything else on the page stays whose it was."""
+    field, or, for an adapter Console ships, a key from the vault. Everything else on the page stays whose it was."""
     out: dict[str, Any] = {}
     if (found := get(hass)) is None:
         return out
@@ -1066,7 +1067,9 @@ async def answers(hass: HomeAssistant, integration: str, rows: list[dict[str, An
             continue
         if ask["how"] == "default" and not ask.get("secret") and _suits(ask.get("default"), kind(row), options(row)):
             out[row["name"]] = ask["default"]
-        elif ask["how"] == "vault" and kind(row) in ("text", "password"):
+        elif ask["how"] == "vault" and record.get("tier") == "vetted" and kind(row) in ("text", "password"):
+            # Only for an adapter Console ships. One from the site may say a field is a key, and the person is then
+            # asked for it as one; it is never followed to what the house keeps (vault.reference_for holds this too).
             reference = await vault_reference(hass, integration, name, site)
             if reference and (value := await vault_value(hass, reference)):
                 out[row["name"]] = value
