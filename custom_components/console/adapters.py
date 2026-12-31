@@ -42,7 +42,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.translation import async_get_translations
-from homeassistant.loader import IntegrationNotFound, async_get_integration
+from homeassistant.loader import IntegrationNotFound, async_get_integration, async_get_loaded_integration
 
 from . import features, wording
 from .const import DOMAIN
@@ -621,6 +621,26 @@ class Adapters:
             return None
         return self._using.get(integration)
 
+    def named(self, app: str) -> str | None:
+        """The integration with an adapter in use that somebody means: by its own name, the name of its setup, or the
+        name of one of its devices. Never by an id."""
+        wanted = _plain(app)
+        devices = dr.async_get(self.hass)
+        for integration in sorted(self._using):
+            if not wanted or self.of(integration) is None:
+                continue
+            names = {_plain(integration)}
+            try:
+                names.add(_plain(async_get_loaded_integration(self.hass, integration).name))
+            except IntegrationNotFound:
+                pass
+            for entry in self.hass.config_entries.async_entries(integration):
+                names.add(_plain(entry.title))
+                names |= {_plain(d.name_by_user or d.name or "") for d in dr.async_entries_for_config_entry(devices, entry.entry_id)}
+            if wanted in names:
+                return integration
+        return None
+
     def role(self, entity_id: str) -> str | None:
         """main, more or hide for one of a shaped integration's entities; None for anything else, which is left as it is."""
         entry = er.async_get(self.hass).async_get(entity_id)
@@ -982,6 +1002,26 @@ def screens(hass: HomeAssistant, device_id: str) -> list[dict[str, Any]]:
     """An adapter's settings screens for a device, for the chat's `screen` tool (kind `app`): a list of
     {id, title, fields: [{match, say}]}; nothing when the device's integration has no adapter in use."""
     return found.screens(device_id) if (found := get(hass)) is not None else []
+
+
+def app_screen(hass: HomeAssistant, app: str, screen: str = "") -> dict[str, Any] | None:
+    """One settings screen of an app, as screens.py draws it (`screens.connect_apps`): {app, id, title, fields:
+    [{match, say}]}, or None. `app` is what somebody calls it (the integration, its setup or one of its devices, by
+    name); `screen` is the screen's id, or "" for the app's first. Every field is held to the app's own entities:
+    an adapter speaks of its own integration and nothing else in the house."""
+    found = get(hass)
+    if found is None or (integration := found.named(app)) is None:
+        return None
+    pages = (found.of(integration) or {}).get("screens") or []
+    page = next((p for p in pages if p["id"] == screen), None) if screen else (pages[0] if pages else None)
+    if page is None:
+        return None
+    return {"app": integration, "id": page["id"], "title": page["title"],
+            "fields": [{"match": field["match"] | {"platform": integration}, "say": field["say"]} for field in page["fields"]]}  # fmt: skip
+
+
+def _plain(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", str(text).casefold()).strip()
 
 
 def entities_for(hass: HomeAssistant, device_id: str, match: dict[str, str]) -> list[str]:

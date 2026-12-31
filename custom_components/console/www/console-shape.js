@@ -32,3 +32,10 @@ export function mainOf(ids, by, first) {
   };
   return ids.filter((id) => shown(id, by)).sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))[0];
 }
+
+// A device's main control on the Devices card: the one its person chose on its screen (screens.py) when Console
+// still shows it, else what `mainOf` says.
+export function mainFor(ids, by, first, chosen) {
+  const mine = ids.filter((id) => shown(id, by));
+  return mine.includes(chosen) ? chosen : mainOf(mine, by, first);
+}

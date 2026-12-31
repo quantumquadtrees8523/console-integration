@@ -7,7 +7,7 @@
 // the Add screen, and a routine is written or changed by asking Console.
 import { HearthCard, esc, icon, ids, nameOf, register, unreachable } from "./console-hearth.js";
 import "./console-sheet.js";
-import { mainOf, shape, shown } from "./console-shape.js";
+import { mainFor, shape, shown } from "./console-shape.js";
 
 const GRID = { columns: 12, rows: "auto", min_columns: 6 };
 const ADD = "/console-home/add", CHAT = "/console-home/home"; // dashboard.py: Console's Add screen, and the chat
@@ -131,8 +131,7 @@ class ConsoleDevicesCard extends HearthCard {
     for (const device of Object.values(hass.devices)) {
       if (device.disabled_by || device.entry_type === "service" || !mine[device.id]) continue;
       // What its person chose on its screen comes first; else what its app's own record calls a main control.
-      const chosen = (this._mains || {})[device.id];
-      const main = mine[device.id].includes(chosen) ? chosen : mainOf(mine[device.id], roles, FIRST);
+      const main = mainFor(mine[device.id], roles, FIRST, (this._mains || {})[device.id]);
       out.push({ id: device.id, name: device.name_by_user || device.name || "Unnamed device", maker: [device.manufacturer, device.model].filter(Boolean).join(" "), area: device.area_id || null, main });
     }
     return out.sort((a, b) => a.name.localeCompare(b.name));

@@ -1070,7 +1070,7 @@ def test_the_devices_card_shows_main_controls_first_and_no_noise(tmp_path):
     import subprocess
 
     run_js = """
-const { mainOf, shown, shape } = await import(process.argv[1]);
+const { mainOf, mainFor, shown, shape } = await import(process.argv[1]);
 const first = ["light", "media_player", "switch", "sensor"];
 const roles = { "sensor.b": "main", "light.a": "more", "switch.c": "hide", "sensor.d": "more" };
 const asked = [];
@@ -1085,6 +1085,10 @@ console.log(JSON.stringify({
   only_more: mainOf(["sensor.d", "light.a", "switch.c"], roles, first),
   unshaped_before_more: mainOf(["sensor.x", "light.a"], roles, first),
   nothing: mainOf(["switch.c"], roles, first) === undefined,
+  chosen: mainFor(["sensor.b", "light.a", "switch.c"], roles, first, "light.a"),
+  chosen_noise: mainFor(["sensor.b", "light.a", "switch.c"], roles, first, "switch.c"),
+  chosen_gone: mainFor(["sensor.b", "light.a"], roles, first, "light.gone"),
+  none_chosen: mainFor(["sensor.b", "light.a"], {}, first, undefined),
   shown: [shown("switch.c", roles), shown("light.a", roles), shown("switch.c", {})],
   at_first, later, asked, redrawn,
 }));
@@ -1095,10 +1099,15 @@ console.log(JSON.stringify({
     assert done.returncode == 0, done.stderr
     assert json.loads(done.stdout) == {
         "plain": "light.a", "shaped": "sensor.b", "only_more": "light.a", "unshaped_before_more": "sensor.x", "nothing": True,
+        # What its person chose on the device's screen comes before what the adapter says; noise is never a main control.
+        "chosen": "light.a", "chosen_noise": "sensor.b", "chosen_gone": "sensor.b", "none_chosen": "light.a",
         "shown": [False, True, True], "at_first": {}, "asked": ["console/adapters/shape"], "redrawn": 1,
         "later": {"sensor.b": "main", "light.a": "more", "switch.c": "hide", "sensor.d": "more"},
     }  # fmt: skip
-    assert 'from "./console-shape.js"' in (SHAPE_JS.parent / "console-screens.js").read_text()
+    card = (SHAPE_JS.parent / "console-screens.js").read_text()
+    assert 'import { mainFor, shape, shown } from "./console-shape.js"' in card and 'import "./console-sheet.js"' in card
+    assert "!shown(entry.entity_id, roles)" in card and "mainFor(mine[device.id], roles, FIRST, (this._mains || {})[device.id])" in card
+    assert 'sheet.open({ show: "device", device: id' in card, "and a device still opens Console's own screen"
 
 
 # --- the one vetted adapter: Music Assistant -------------------------------------------------------------------------
@@ -1497,3 +1506,101 @@ async def test_a_device_with_no_adapter_gets_one_asked_for_and_the_house_is_told
     assert "app" not in [tool.name for tool in api.tools], "nothing to run and nobody to ask: the tool isn't there"
     assert await console.apps.offered("", "Quokka the vacuum") == {"apps": [], "say": wording.APP_NOT_WANTED}
     assert aioclient_mock.mock_calls == []
+
+
+# --- with the screens in the chat (screens.py): an app's settings screen, and a device's own ---------------------------
+
+
+async def _ws(client, **message) -> dict:
+    await client.send_json_auto_id(message)
+    answer = await client.receive_json()
+    assert answer["success"], answer
+    return answer["result"]
+
+
+async def test_the_screen_tool_draws_the_music_assistant_adapters_screen_and_sets_a_field(hass, console, model, hass_ws_client, hass_admin_user):
+    """`screen` with show=app: the screen is the vetted adapter's, over this house's own speaker, and a tap sets it."""
+    from custom_components.console import screens
+
+    from .test_chat import chat
+
+    link(console)
+    await music_house(hass)
+    assert console.adapters.prove("music_assistant") == adapters.OK
+    hass.states.async_set("number.den_speaker_bass", "2", {"min": -10, "max": 10, "step": 1})
+    hass.states.async_set("select.den_speaker_equalizer_mode", "off", {"options": ["off", "manual", "auto"]})
+    # Somebody else's amplifier has a bass too. It isn't Music Assistant's, so it isn't on Music Assistant's screen.
+    other = er.async_get(hass).async_get_or_create("number", "other_amp", "bass", translation_key="bass", entity_category=EntityCategory.CONFIG)
+    hass.states.async_set(other.entity_id, "5", {"min": 0, "max": 9})
+
+    model.call_tool("console__screen", {"show": "app", "name": "Music Assistant"})
+    model.say("The sound settings are right below. [[setup]]")
+    _result, events = await chat(hass, hass_ws_client, "the den speaker is too boomy")
+    beside = next(e for e in reversed(events) if e["kind"] == "meta")["screen"]
+    assert beside == {"show": "app", "app": "music_assistant", "page": "sound", "title": "Sound settings"}
+    told = model.calls[-1]["messages"][-1]["content"]
+    assert "den_speaker" not in told and "Bass" not in told, "the agent hears that it's shown, and nothing of what is on it"
+
+    client = await hass_ws_client(hass)
+    view = await _ws(client, type="console/screen/open", screen=beside)
+    assert view["title"] == "Sound settings"
+    assert [(f["say"], f["kind"], f["id"], f["value"]) for f in view["fields"]] == [
+        ("Bass", "number", "number.den_speaker_bass", "2"), ("Treble", "number", "number.den_speaker_treble", "0"),
+        ("Equalizer mode", "select", "select.den_speaker_equalizer_mode", "off"), ("Party mode", "switch", "switch.den_speaker_party_mode", False),
+    ], "the settings this speaker has, in the adapter's words and order; the ones it hasn't aren't drawn"
+    set_, picked = async_mock_service(hass, "number", "set_value"), async_mock_service(hass, "select", "select_option")
+    came = await _ws(client, type="console/screen/change", screen=beside, change={"entity": "number.den_speaker_bass", "value": "-2"})
+    assert (came["ok"], came["said"]) == (True, "Bass: -2.") and set_[0].data == {"entity_id": "number.den_speaker_bass", "value": -2.0}
+    assert set_[0].context.user_id == hass_admin_user.id, "as the person who tapped"
+    came = await _ws(client, type="console/screen/change", screen=beside, change={"entity": "select.den_speaker_equalizer_mode", "value": "manual"})
+    assert came["said"] == "Equalizer mode: manual." and picked[0].data["option"] == "manual"
+    came = await _ws(client, type="console/screen/change", screen=beside, change={"entity": other.entity_id, "value": "1"})
+    assert (came["ok"], came["said"]) == (False, wording.SCREEN_GONE) and len(set_) == 1, "nothing but the app's own things can be set from its screen"
+
+    # The app is found by what people call it: its name, the integration, or one of its devices. Never anything else.
+    token = screens.PATH.set(screens.PATH_CHAT)
+    try:
+        for name in ("music assistant", "music_assistant", "Den speaker"):
+            assert (await screens.pick(hass, {"show": "app", "name": name}))["screen"] == beside, name
+        assert (await screens.pick(hass, {"show": "app", "name": "Music Assistant", "page": "sound"}))["screen"] == beside
+        for args in ({"name": "Plex"}, {"name": "Music Assistant", "page": "lighting"}, {"name": ""}):
+            assert await screens.pick(hass, {"show": "app"} | args) == {"ok": False, "why": wording.SCREEN_NO_APPS}, args
+    finally:
+        screens.PATH.reset(token)
+    # An adapter that stops proving has no screen: the one beside the old reply says so and draws nothing.
+    hass.services.async_remove("music_assistant", "search")
+    assert console.adapters.prove("music_assistant") == adapters.FAILED
+    assert await _ws(client, type="console/screen/open", screen=beside) == {"gone": wording.SCREEN_NO_APPS}
+
+
+async def test_a_devices_own_screen_lists_what_it_has_in_the_adapters_order_with_the_noise_left_out(hass, console, hass_ws_client):
+    """screens.py's device screen and adapters.py's shape, together: main first, lesser controls last, noise not listed."""
+    entry = await vacbot(hass)
+    (device,) = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
+    client, screen = await hass_ws_client(hass), {"show": "device", "device": device.id}
+    plain = await _ws(client, type="console/screen/open", screen=screen)
+    assert [part["id"] for part in plain["parts"]] == [
+        "switch.quokka_child_lock", "vacuum.quokka_vacuum", "sensor.quokka_battery", "button.quokka_find_me",
+        "sensor.quokka_rssi", "select.quokka_mop_mode",
+    ], "with no adapter: everything it has, as the device screen always listed it"
+    assert next(part["id"] for part in plain["parts"] if part["main"]) == "switch.quokka_child_lock"
+    kept = records(hass)
+    assert console.adapters.add(ADAPTER, "vacbot") is None
+    shaped = await _ws(client, type="console/screen/open", screen=screen)
+    assert [part["id"] for part in shaped["parts"]] == ["vacuum.quokka_vacuum", "sensor.quokka_battery", "button.quokka_find_me", "select.quokka_mop_mode"]
+    assert [part["id"] for part in shaped["parts"] if part["main"]] == ["vacuum.quokka_vacuum"], "its main control is the adapter's"
+    assert shaped["left"] == 0 and "child_lock" not in json.dumps(shaped) and "rssi" not in json.dumps(shaped)
+    # What isn't listed can't be changed from the screen either.
+    came = await _ws(client, type="console/screen/change", screen=screen, change={"entity": "switch.quokka_child_lock", "op": "hide"})
+    assert came["ok"] is False
+    # A main control its person chose there still comes first for them, on the screen and on the Devices card.
+    came = await _ws(client, type="console/screen/change", screen=screen, change={"entity": "button.quokka_find_me", "op": "main"})
+    assert came["ok"], came
+    again = await _ws(client, type="console/screen/open", screen=screen)
+    assert [part["id"] for part in again["parts"] if part["main"]] == ["button.quokka_find_me"]
+    assert (await _ws(client, type="console/screen/mains"))["mains"] == {device.id: "button.quokka_find_me"}
+    # Home Assistant's own records were never touched, and with the adapter gone the screen is as it was.
+    assert records(hass) == kept
+    console.adapters.remove("vacbot")
+    back = await _ws(client, type="console/screen/open", screen=screen)
+    assert [part["id"] for part in back["parts"]] == [part["id"] for part in plain["parts"]]

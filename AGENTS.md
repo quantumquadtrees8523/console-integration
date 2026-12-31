@@ -83,7 +83,8 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   never writes a field and never reads one: what's typed goes to Home Assistant's setup, to the registry through
   Sunrise's `registry_edit` (so it's in its list of changes and can be undone), or to the house's keys. Only in
   Console's own chat, only for administrators, one open at a time, and when it closes the card says in a line
-  what was done. Three small joins are the integrator's: `screens.connect_vault`, `screens.connect_apps`, and
+  what was done. Three small joins are the integrator's: `screens.connect_vault`, `screens.connect_apps` (connected
+  in `__init__.py` to `adapters.app_screen`), and
   `screens._by_hand`, which does enable, disable, hide and show until Sunrise's `registry_edit` has those ops.
 - **Console's own look** (owner, 2026-12-30: "they should be ours"; `www/console-shell.js`, loaded on every page):
   Home Assistant's sidebar is hidden through its own always-hide setting, the sidebar lists Console's pages
@@ -107,8 +108,9 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   (`.storage/console_adapters`: at most 64, each at most 32 KiB), proved on the box before they are used and again at
   start, after an update, and when the integration is set up or reloaded. **Raw** is an integration with neither: it is
   handled as any device of its kind. An adapter only changes what Console shows and offers. It never rewrites Home
-  Assistant's own records, and one that stops proving is switched off, which puts back what was there. A new
-  per-integration fix-up is an adapter first, and code only when data can't say it.
+  Assistant's own records, and one that stops proving is switched off, which puts back what was there. Its settings
+  screens are drawn by `screens.py` (`adapters.app_screen`), and a device's own screen lists its parts in the adapter's
+  order with the noise left out. A new per-integration fix-up is an adapter first, and code only when data can't say it.
 - **A request always ends** (`_enough` in `conversation.py`): one that goes in circles, takes too long or costs too
   much gets a last model call with no tools, to say what's done and what isn't. A tool that never comes back ends it
   too. Nobody waits on a spinner, and one request can't use up the month.
