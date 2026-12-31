@@ -7,6 +7,7 @@
 // The box does the work (installer.py). What's typed here goes to Home Assistant's own setup over plain HTTP,
 // and is forgotten here as soon as it's sent.
 import { BASE, TOKENS, esc, follow, icon, register } from "./console-hearth.js";
+import { SHEET, brought, need as draw, post, ready, roomy } from "./console-sheet.js"; // the questions themselves: one renderer, here and in the chat
 
 const go = (path) => { history.pushState(null, "", path); window.dispatchEvent(new CustomEvent("location-changed", { bubbles: true, composed: true })); };
 const MORE = 60;   // how many of a long list are drawn at a time
@@ -45,28 +46,10 @@ const STYLE = `
   dialog::backdrop { background: #1a120caa; backdrop-filter: blur(6px); }
   dialog[open] { animation: h-rise .28s cubic-bezier(.2,.7,.2,1) both; }
   @media (max-width: 560px) { dialog { margin: auto auto 0; max-width: 100vw; width: 100vw; max-height: 92vh; border-radius: 28px 28px 0 0; } .sheet { padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px)) !important; } }
-  .sheet { --tint: var(--h-ember); padding: 28px 24px; text-align: center; background: radial-gradient(110% 280px at 50% -40px, color-mix(in srgb, var(--tint) 50%, transparent), transparent 80%); }
+  ${SHEET}
   .sheet .logo { width: 88px; height: 88px; border-radius: 24px; margin: 4px auto 0; font-size: 38px; } .sheet .logo img { padding: 11px; }
-  .sheet h2 { font-size: 28px; margin: 16px 0 0; } .sheet .lead { margin: 8px auto 0; max-width: 25em; color: var(--h-muted-fg); font-size: 16px; white-space: pre-line; overflow-wrap: anywhere; }
   .close { position: absolute; z-index: 1; top: 14px; right: 14px; width: 44px; height: 44px; }
-  .go { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 52px; margin-top: 22px; padding: 0 20px; border: 0; border-radius: 26px; background: var(--h-ember); color: var(--h-ember-fg); font-size: 17px; font-weight: 600; text-decoration: none; }
-  .go.quiet { background: var(--h-secondary); color: var(--h-fg); margin-top: 10px; font-weight: 500; } .go:active { transform: scale(.985); }
-  .sheet .link { min-height: 44px; margin-top: 8px; padding: 0 12px; }
-  .did { list-style: none; margin: 22px auto 0; padding: 0; display: grid; gap: 10px; text-align: start; max-width: 22em; font-size: 15.5px; }
-  .did li { display: grid; grid-template-columns: 22px 1fr; gap: 10px; align-items: start; animation: h-rise .3s both; } .did ha-icon { color: var(--h-sage); --mdc-icon-size: 20px; margin-top: 1px; }
-  .spin { width: 16px; height: 16px; margin: 3px; border-radius: 50%; border: 2.5px solid var(--h-ember-soft); border-top-color: var(--h-ember); animation: turn .8s linear infinite; } @keyframes turn { to { transform: rotate(1turn); } }
-  .turn { margin-top: 22px; padding: 20px 18px 18px; border-radius: 22px; background: var(--h-bg); border: 1px solid var(--h-border); text-align: start; animation: h-rise .3s both; }
-  .turn .label { color: var(--h-ember); margin: 0 0 6px; } .turn h3 { margin: 0; font: 400 21px/1.25 var(--h-display); } .turn p { margin: 8px 0 0; font-size: 15.5px; white-space: pre-line; overflow-wrap: anywhere; }
-  .turn .bad { color: var(--h-danger); font-weight: 500; } .turn .safe { display: flex; gap: 8px; font-size: 13px; color: var(--h-muted-fg); } .turn .safe ha-icon { --mdc-icon-size: 16px; margin-top: 1px; }
-  .turn .go { margin-top: 16px; }
-  .f { display: block; margin-top: 16px; font-size: 14px; font-weight: 600; } .f small { display: block; font-weight: 400; font-size: 13px; color: var(--h-muted-fg); margin-top: 5px; } .f small.bad { color: var(--h-danger); }
-  .f input:not([type=checkbox]), .f select { display: block; width: 100%; min-height: 50px; margin-top: 6px; padding: 0 16px; border-radius: 16px; border: 1px solid var(--h-border); background: var(--h-card); color: var(--h-fg); font: inherit; font-size: 16px; font-weight: 400; outline: none; }
-  .f input:focus, .f select:focus { border-color: var(--h-ember); } .f.check { display: flex; align-items: center; gap: 12px; min-height: 44px; } .f.check input { width: 22px; height: 22px; accent-color: var(--h-ember); }
-  .pick { display: grid; gap: 10px; margin-top: 16px; } .pick button { min-height: 52px; border-radius: 18px; border: 1px solid var(--h-border); background: var(--h-card); font-size: 16px; font-weight: 500; padding: 8px 16px; } .pick button:hover { border-color: var(--h-ember); }
-  .tick { width: 88px; height: 88px; border-radius: 50%; margin: 4px auto 0; display: grid; place-items: center; background: var(--h-sage-soft); color: var(--h-sage); animation: pop .45s cubic-bezier(.2,1.6,.4,1) both; } .tick ha-icon { --mdc-icon-size: 46px; } .tick.wait { background: var(--h-ember-soft); color: var(--h-ember); } @keyframes pop { from { transform: scale(.5); opacity: 0; } }
-  .new { margin-top: 20px; text-align: start; display: grid; gap: 8px; } .new div { display: flex; align-items: center; gap: 12px; justify-content: space-between; min-height: 48px; padding: 4px 6px 4px 16px; border-radius: 18px; background: var(--h-bg); border: 1px solid var(--h-border); font-weight: 500; }
-  .new span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .new select { flex: none; max-width: 50%; min-height: 40px; border: 0; border-radius: 14px; background: var(--h-secondary); color: var(--h-fg); font: inherit; font-size: 14px; padding: 0 10px; }
-  @media (prefers-reduced-motion: reduce) { .tile, .did li, .turn, .tick, dialog[open], .spin { animation: none; transition: none; } }
+  @media (prefers-reduced-motion: reduce) { .tile, dialog[open] { animation: none; transition: none; } }
 `;
 
 // The colour of a logo, from its own pixels: the strongest one that isn't white, black or grey.
@@ -260,13 +243,7 @@ class ConsoleAddCard extends HTMLElement {
     }
   }
 
-  // Over plain HTTP with the address this house is open at: some makers send the person back to it.
-  async _post(path, body) {
-    const reply = await this._hass.fetchWithAuth(`/api/console/setup${path}`, { method: "POST", headers: { "Content-Type": "application/json", "HA-Frontend-Base": location.origin }, body: JSON.stringify(body) });
-    const said = await reply.json().catch(() => ({}));
-    if (!reply.ok) throw new Error(said.message || "");
-    return said;
-  }
+  _post(path, body) { return post(this._hass, `/api/console/setup${path}`, body); }
 
   _show(setup, row) {
     this._setup = setup;
@@ -284,47 +261,7 @@ class ConsoleAddCard extends HTMLElement {
     for (let i = did.children.length; i < Math.max(last, 0); i += 1) did.insertAdjacentHTML("beforeend", `<li>${icon("check")}<span>${esc(setup.log[i].text)}</span></li>`);
     if (working && setup.log.length) did.insertAdjacentHTML("beforeend", `<li class="busy"><span class="spin"></span><span>${esc(setup.log[last].text)}</span></li>`);
     const key = `${setup.turn} ${JSON.stringify(setup.ask)}`; // the same question asked again is a new one: its buttons work again
-    if (this._drawn.ask !== key) { this._drawn.ask = key; need.innerHTML = setup.ask ? this._need(setup.ask) : ""; this._ready(need); }
-  }
-
-  _need(ask) {
-    const links = (ask.links || []).map((u, i) => `<a class="go${ask.kind === "wait" && !i ? "" : " quiet"}" href="${esc(u)}" target="_blank" rel="noopener noreferrer">Open ${esc(new URL(u).hostname.replace(/^www\./, ""))}</a>`).join("");
-    const bad = ask.error ? `<p class="bad" role="alert">${esc(ask.error)}</p>` : "";
-    const top = `<p class="label">Your turn</p><h3>${esc(ask.title)}</h3>${ask.text ? `<p>${esc(ask.text)}</p>` : ""}${bad}`;
-    if (ask.kind === "sign_in") return `<div class="turn">${top}<a class="go" href="${esc(ask.link)}" target="_blank" rel="noopener">${esc(ask.label)}</a></div>`;
-    if (ask.kind === "wait") return `<div class="turn">${top}${links}<p class="safe"><span class="spin"></span>I'll carry on as soon as it's done.</p></div>`;
-    if (ask.kind === "do") return `<div class="turn">${top}${links}<button class="go" data-act="did">${esc(ask.label)}</button></div>`;
-    if (ask.kind === "choose") return `<div class="turn">${top}<div class="pick">${ask.options.map((o) => `<button data-act="choose" data-value="${esc(o.value)}">${esc(o.label)}</button>`).join("")}</div></div>`;
-    const again = ask.again ? `<button class="go quiet" type="button" data-act="relook">${esc(this._catalog.look_again)}</button>` : "";
-    return `<form class="turn" novalidate>${top}${links}${ask.fields.map((f, i) => this._field(f, i)).join("")}
-      ${ask.secret ? `<p class="safe">${icon("lock-outline")}<span>This goes straight into your own house's setup. The AI never sees it.</span></p>` : ""}<button class="go" type="submit">${esc(ask.label)}</button>${again}</form>`;
-  }
-
-  _field(f, i) {
-    const name = `name="f${i}"`, help = f.error ? `<small class="bad">${esc(f.error)}</small>` : f.help ? `<small>${esc(f.help)}</small>` : "", label = `${esc(f.label)}${f.required ? "" : ` <span class="soft">(optional)</span>`}`;
-    if (f.kind === "boolean") return `<label class="f check"><input type="checkbox" ${name}${f.value ? " checked" : ""}><span>${label}${help}</span></label>`;
-    if (f.kind === "select" || f.kind === "many") return `<label class="f">${label}<select ${name}${f.kind === "many" ? " multiple size=4" : ""}>${f.kind === "select" && f.value === undefined ? `<option value="">Choose…</option>` : ""}${(f.options || []).map((o) => `<option value="${esc(o.value)}"${String(f.value) === String(o.value) || (Array.isArray(f.value) && f.value.includes(o.value)) ? " selected" : ""}>${esc(o.label)}</option>`).join("")}</select>${help}</label>`;
-    const code = /code|pin|otp|2fa/i.test(f.name), mail = /mail/i.test(f.name) || /mail/i.test(f.label);
-    const kind = f.kind === "password" ? `type="password" autocomplete="current-password"` : code ? `type="text" inputmode="${/pin|2fa|otp/i.test(f.name) ? "numeric" : "text"}" autocomplete="one-time-code"` : f.kind === "number" ? `type="text" inputmode="decimal"` : mail ? `type="email" autocomplete="username"` : /user/i.test(f.name) ? `type="text" autocomplete="username"` : `type="text" autocomplete="off"`;
-    return `<label class="f">${label}<input ${name} ${kind} autocapitalize="none" spellcheck="false" value="${esc(f.value ?? "")}">${help}</label>`;
-  }
-
-  _ready(need) {
-    const form = need.querySelector("form");
-    if (!form) return;
-    form.addEventListener("submit", (event) => {
-      event.preventDefault();
-      const fields = this._setup.ask.fields, values = {}; let missing = null;
-      fields.forEach((f, i) => {
-        const at = form.elements[`f${i}`];
-        const value = f.kind === "boolean" ? at.checked : f.kind === "many" ? [...at.selectedOptions].map((o) => o.value) : at.value;
-        if (value === "" || value === undefined) { if (f.required && !missing) missing = at; } else values[f.name] = value;
-      });
-      if (missing) { missing.focus(); missing.style.borderColor = "var(--h-danger)"; return; }
-      this._answer(values);
-    });
-    const first = form.querySelector("input:not([type=checkbox]), select");
-    if (first && matchMedia("(pointer: fine)").matches) first.focus();
+    if (this._drawn.ask !== key) { this._drawn.ask = key; need.innerHTML = setup.ask ? draw(setup.ask, this._catalog) : ""; if (setup.ask) ready(need, setup.ask, (values) => this._answer(values)); }
   }
 
   async _answer(values) {
@@ -341,13 +278,10 @@ class ConsoleAddCard extends HTMLElement {
   }
 
   _done(setup, row) {
-    const r = setup.result, rooms = (now) => `<option value="">Which room?</option>${r.rooms.map((a) => `<option value="${esc(a.id)}"${a.id === now ? " selected" : ""}>${esc(a.name)}</option>`).join("")}`;
-    const news = r.rooms.length ? r.devices.map((d) => `<div><span>${esc(d.name)}</span><select data-device="${esc(d.id)}" aria-label="Room for ${esc(d.name)}">${rooms(d.room)}</select></div>`).join("") : "";
+    const r = setup.result;
     this._sheet.innerHTML = `<div class="tick${r.working ? "" : " wait"}">${icon(r.working ? "check" : "timer-sand")}</div><h2 id="what">${esc(row.name)}</h2><p class="lead" role="status">${esc(r.says)}</p>
-      ${news ? `<div class="new">${news}</div>` : ""}<button class="go" data-act="close">Done</button><button class="link" data-act="remove">Take it out again</button>`;
-    this._sheet.querySelectorAll("select").forEach((at) => at.addEventListener("change", () => {
-      if (at.value) this._hass.callWS({ type: "console/setup/room", setup_id: setup.id, device_id: at.dataset.device, area_id: at.value }).catch(() => { at.value = ""; });
-    }));
+      ${brought(r)}<button class="go" data-act="close">Done</button><button class="link" data-act="remove">Take it out again</button>`;
+    roomy(this._sheet, this._hass, setup);
     this._changed = true;
   }
 

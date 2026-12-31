@@ -22,7 +22,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from . import theme, wording
+from . import adapters, music_app, theme, wording
 from .const import STATIC_URL
 
 URL_PATH = "console-home"
@@ -96,14 +96,19 @@ def _group_sections(hass: HomeAssistant, entity_ids: list[str], by_room: bool) -
 
 def _exposed_things(hass: HomeAssistant) -> list[str]:
     domains = tuple(d for _, _, group in GROUPS for d in group)
-    return [s.entity_id for s in hass.states.async_all(domains) if s.entity_id not in OWN and _exposed(hass, s.entity_id)]
+    # Something its person hid (a device's screen, screens.py) isn't on the House screens, whatever else it's shared with.
+    hidden = {e.entity_id for e in er.async_get(hass).entities.values() if e.hidden_by}
+    # adapters.shown: what an app's own record calls noise isn't a card. Home Assistant's own record of it is untouched.
+    return [s.entity_id for s in hass.states.async_all(domains)
+            if s.entity_id not in OWN and s.entity_id not in hidden and _exposed(hass, s.entity_id) and adapters.shown(hass, s.entity_id)]  # fmt: skip
 
 
 FULL = {"columns": "full"}  # a card as wide as its section
 
 
 def _sorted(hass: HomeAssistant, entity_ids: list[str]) -> list[str]:
-    return sorted(entity_ids, key=lambda eid: ((hass.states.get(eid).name if hass.states.get(eid) else eid).lower(), eid))
+    # adapters.role: a device's main controls before the rest of what its app brings.
+    return sorted(entity_ids, key=lambda eid: (adapters.role(hass, eid) == "more", (hass.states.get(eid).name if hass.states.get(eid) else eid).lower(), eid))
 
 
 def _by_room(hass: HomeAssistant, entity_ids: list[str]) -> list[dict[str, Any]]:
@@ -158,6 +163,8 @@ def build(hass: HomeAssistant, admins: list[str] | None = None) -> dict[str, Any
              "icon_height": "24px", "grid_options": {"columns": 4, "rows": 2}}
             for s in screens
         ),
+        # Music's own page (music_app.py), where the house has music: a button for the people who manage the house.
+        *music_app.home_button(hass, admins),
     ]})
     chat = {"type": "custom:console-chat-card", "title": "", "front": True, "lights": greeting["lights"], "locks": greeting["locks"]}
     talk = {"type": "panel", "title": wording.SCREEN_CHAT, "path": "home", "theme": theme.NAME, "cards": [chat]}

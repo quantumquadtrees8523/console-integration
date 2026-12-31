@@ -73,3 +73,28 @@ async def test_the_status_command_says_what_the_card_needs(hass, console, hass_w
     result = (await ws.receive_json())["result"]
     assert result["cloud_agent"] == "not_linked" and result["banner"]["kind"] == "offline"
     assert result["plan"]["tier_name"] == "Free" and result["usage"]["turns"] == 0
+
+
+async def test_the_handover_keeps_each_token_for_consoles_site_and_drops_what_was_not_sent(hass, console, hass_client, aioclient_mock):
+    """The vault's, web search's and the adapters' tokens are kept the way the browser's is: each for one thing, good
+    until it says, and gone when a handover comes without it."""
+    aioclient_mock.get("https://console.example/_console/vault", status=404)
+    until = (datetime.now(UTC) + timedelta(hours=6)).isoformat()
+    client = await hass_client()
+    tokens = {name: {"token": f"{name}-1", "expires_at": until} for name in ("browser", "vault", "search", "adapters")}
+    answer = await client.post("/api/console/relay/config", json=HANDOVER | {"site": "https://console.example"} | tokens)
+    said = await answer.text()
+    assert answer.status == 200 and not any(f"{name}-1" in said for name in tokens)
+    assert [console.handed(name) for name in ("vault", "search", "adapters")] == ["vault-1", "search-1", "adapters-1"]
+    # One that has run out isn't used, and neither is one with no site to use it at.
+    console.data["search"]["expires_at"] = (datetime.now(UTC) - timedelta(minutes=1)).isoformat()
+    assert console.handed("search") is None and console.handed("vault") == "vault-1" and console.handed("nothing") is None
+    site, console.data["site"] = console.data["site"], None
+    assert console.handed("vault") is None
+    console.data["site"] = site
+    # The next handover has only the vault's: the others are gone, and something that isn't a token is never kept.
+    await client.post("/api/console/relay/config", json=HANDOVER | {"vault": {"token": "vault-2", "expires_at": until}, "search": "search-3"})
+    assert console.handed("vault") == "vault-2" and console.data["search"] is None and console.data["adapters"] is None
+    # And erasing Console's data forgets them.
+    await console.async_erase()
+    assert [console.data[name] for name in ("vault", "search", "adapters")] == [None, None, None]

@@ -1,0 +1,134 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://console-home.fly.dev/schemas/adapter.schema.json",
+  "title": "Adapter, format 1",
+  "description": "How one Home Assistant integration fits Console. Data only. Nothing of any house: no names, rooms, entity ids, addresses or serials. Unknown keys are ignored by a reader; a part listed in `requires` must be understood or the whole adapter is declined.",
+  "type": "object",
+  "required": ["format", "integration", "tier", "rev", "proof"],
+  "properties": {
+    "format": {"const": 1},
+    "integration": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$"},
+    "tier": {"enum": ["vetted", "adapted"]},
+    "rev": {"type": "integer", "minimum": 1, "maximum": 1000000},
+    "proven_on": {
+      "type": "object",
+      "properties": {
+        "integration": {"type": "array", "maxItems": 20, "items": {"type": "string", "maxLength": 40}},
+        "home_assistant": {"type": "array", "maxItems": 20, "items": {"type": "string", "maxLength": 20}}
+      }
+    },
+    "requires": {"type": "array", "maxItems": 5, "uniqueItems": true, "items": {"enum": ["setup", "shape", "actions", "screens", "upkeep"]}},
+    "setup": {
+      "type": "object",
+      "properties": {
+        "asks": {
+          "type": "array", "maxItems": 40,
+          "items": {
+            "type": "object",
+            "required": ["field", "how"],
+            "properties": {
+              "field": {"type": "string", "pattern": "^[A-Za-z0-9_.-]{1,64}$"},
+              "how": {"enum": ["find", "ask", "vault", "default"]},
+              "say": {"$ref": "#/$defs/words"},
+              "default": {"type": ["string", "number", "boolean", "null"]},
+              "secret": {"type": "boolean"}
+            }
+          }
+        },
+        "needs_key": {
+          "type": "object",
+          "required": ["site", "say"],
+          "properties": {"site": {"type": "string", "pattern": "^[a-z0-9.-]{3,100}$"}, "say": {"$ref": "#/$defs/words"}}
+        }
+      }
+    },
+    "shape": {
+      "type": "object",
+      "properties": {
+        "kind": {"enum": ["speakers", "tv", "lights", "plugs", "cameras", "climate", "locks", "blinds", "vacuum", "appliances", "printers", "sensors", "music", "other"]},
+        "main": {"$ref": "#/$defs/matches"},
+        "more": {"$ref": "#/$defs/matches"},
+        "hide": {"$ref": "#/$defs/matches"}
+      }
+    },
+    "actions": {
+      "type": "array", "maxItems": 30,
+      "items": {
+        "type": "object",
+        "required": ["id", "say", "service"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,39}$"},
+          "say": {"$ref": "#/$defs/words"},
+          "service": {"type": "string", "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$"},
+          "on": {"enum": ["main", "more", "none"]},
+          "data": {"type": "object", "maxProperties": 20},
+          "args": {
+            "type": "object", "maxProperties": 10,
+            "additionalProperties": {
+              "type": "object",
+              "required": ["type"],
+              "properties": {
+                "type": {"enum": ["string", "number", "boolean"]},
+                "say": {"$ref": "#/$defs/words"},
+                "options": {"type": "array", "maxItems": 40, "items": {"type": ["string", "number"]}}
+              }
+            }
+          },
+          "asks_first": {"type": "boolean"}
+        }
+      }
+    },
+    "screens": {
+      "type": "array", "maxItems": 10,
+      "items": {
+        "type": "object",
+        "required": ["id", "title", "fields"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,39}$"},
+          "title": {"$ref": "#/$defs/words"},
+          "fields": {
+            "type": "array", "maxItems": 30,
+            "items": {
+              "type": "object",
+              "required": ["match", "say"],
+              "properties": {"match": {"$ref": "#/$defs/match"}, "say": {"$ref": "#/$defs/words"}}
+            }
+          }
+        }
+      }
+    },
+    "upkeep": {
+      "type": "object",
+      "properties": {"quiet": {"$ref": "#/$defs/matches"}}
+    },
+    "proof": {
+      "type": "array", "minItems": 1, "maxItems": 20,
+      "items": {
+        "type": "object",
+        "minProperties": 1, "maxProperties": 1,
+        "properties": {
+          "has_entity": {"$ref": "#/$defs/match"},
+          "has_service": {"type": "string", "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$"}
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "$defs": {
+    "words": {"type": "string", "minLength": 1, "maxLength": 200},
+    "match": {
+      "type": "object",
+      "minProperties": 1,
+      "properties": {
+        "domain": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,39}$"},
+        "device_class": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,39}$"},
+        "translation_key": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_]{0,63}$"},
+        "entity_category": {"enum": ["config", "diagnostic"]},
+        "platform": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$"},
+        "unit": {"type": "string", "maxLength": 20}
+      },
+      "additionalProperties": false
+    },
+    "matches": {"type": "array", "maxItems": 40, "items": {"$ref": "#/$defs/match"}}
+  }
+}

@@ -19,8 +19,9 @@ from homeassistant.helpers import config_entry_oauth2_flow
 from homeassistant.loader import async_get_application_credentials, async_get_custom_components, async_get_integration_descriptions
 from homeassistant.util import slugify
 
-from . import extras, wording
-from .const import DOMAIN
+from . import adapters, extras, vault, wording
+from .const import DOMAIN, PATH_CHAT
+from .state import PATH
 
 if TYPE_CHECKING:
     from .installer import Setup
@@ -28,6 +29,7 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 ADD = "/config/integrations/dashboard/add?domain="  # Home Assistant's own setup window
+ENTRY = "/config/integrations/integration/"  # and its own page of one thing that's already here
 SCREEN = "/console-home/add?setup="  # Console's: it only opens a setup that's already going, or offers to start one
 CREDENTIALS = "application_credentials"  # where Home Assistant keeps the keys somebody saved
 PROVIDER_S = 5  # how long Home Assistant's cloud has to say which services it signs in to
@@ -146,9 +148,11 @@ async def _to_phones(hass: HomeAssistant, setup: Setup) -> list[str]:
     return sent
 
 
-async def start(hass: HomeAssistant, what: str, user_id: str | None, agent: bool = False, confirmed: bool = False) -> dict[str, Any]:
+async def start(hass: HomeAssistant, what: str, user_id: str | None, agent: bool = False, confirmed: bool = False,
+                fill: dict[str, Any] | None = None) -> dict[str, Any]:
     """Everything needed to connect one thing: the link, where it was sent, and what to tell the person. `agent` is
-    another agent than Console's own (Claude), and `confirmed` its word that its person said yes to an add-on."""
+    another agent than Console's own (Claude), and `confirmed` its word that its person said yes to an add-on. `fill` is
+    Console's own agent answering the page a setup waits on from the vault: field -> "vault:<id>" (installer.fill)."""
     site = hass.data[DOMAIN].data.get("site")
     words = set(re.findall(r"[a-z]+", what.lower())) - FILLER
     if words and words <= PHONES:
@@ -181,10 +185,21 @@ async def start(hass: HomeAssistant, what: str, user_id: str | None, agent: bool
         out["what_it_gives"] = wording.CONNECT_GIVES[service.domain]
     if have := [entry.title for entry in hass.config_entries.async_entries(service.domain)]:
         out["already_connected"] = have
+    # --- the house's own music (music_spotify.py): there, Spotify is a sign-in, and no key of anyone's to register ---
+    from . import music_spotify  # noqa: PLC0415 (it reads the installer, which reads this file)
+
+    if await music_spotify.takes(hass, service.domain):
+        setup = await hass.data[DOMAIN].installer.start(service.domain, user_id, hass.config.language)
+        return await _came_of(hass, setup, out | {"what_it_gives": wording.MUSIC_SPOTIFY_GIVES}, SOON_S, agent)
     if await needs_key(hass, service.domain):
-        return out | {"ok": False, "needs_key": True, "why": wording.connect_needs_key(service.name),
-                      "link": f"https://www.home-assistant.io/integrations/{service.domain}/", "label": wording.connect_key_label(service.name)}
-    setup = await hass.data[DOMAIN].installer.start(service.domain, user_id, hass.config.language)
+        why, link = adapters.key_from(hass, service.domain, service.name)  # the app's own record may say where its key comes from
+        return out | {"ok": False, "needs_key": True, "why": why, "link": link, "label": wording.connect_key_label(service.name)}
+    installer = hass.data[DOMAIN].installer
+    setup = await installer.start(service.domain, user_id, hass.config.language)
+    if fill and not agent:
+        await installer.settled(setup, SOON_S)
+        if why := await installer.fill(setup.id, fill):
+            return await _came_of(hass, setup, out | {"not_filled": why}, SOON_S, agent)
     return await _came_of(hass, setup, out, SOON_S, agent)
 
 
@@ -197,6 +212,10 @@ async def fetch(hass: HomeAssistant, extra: extras.Extra, user_id: str | None, a
 async def _came_of(hass: HomeAssistant, setup: Setup, out: dict[str, Any], wait: float, agent: bool) -> dict[str, Any]:
     """What a setup came to, once it's over, needs its person, or has taken as long as a reply can wait."""
     name, screen = out["service"], f"{SCREEN}{setup.domain}&at={setup.id}"
+    # In Console's own chat the question is shown under the reply (screens.py), so nothing is sent to a phone.
+    here = PATH.get() == PATH_CHAT and not agent
+    needs = wording.SETUP_NEEDS_HERE if here else wording.SETUP_NEEDS
+    shown = {"screen": {"show": "setup", "domain": setup.domain, "title": name}} if here else {}
     if agent:  # opened from another app, so with the house's own address in front
         screen = f"{hass.data[DOMAIN].data.get('site') or ''}{screen}"
     await hass.data[DOMAIN].installer.settled(setup, wait)
@@ -204,13 +223,20 @@ async def _came_of(hass: HomeAssistant, setup: Setup, out: dict[str, Any], wait:
     if setup.status == "done":
         return out | {"ok": True, "status": "done", "did": did, "says": setup.result["says"]}
     if setup.status == "stopped" and setup.result.get("broke"):  # a few only start from a page (Plex): the button opens it there
-        return out | {"ok": True, "status": "needs_person", "needs": wording.SETUP_NEEDS["start"], "kind": "start", "link": screen, "label": wording.setup_start(name)}
+        return out | {"ok": True, "status": "needs_person", "needs": needs["start"], "kind": "start"} | (shown or {"link": screen, "label": wording.setup_start(name)})
     if setup.status == "stopped":
         return out | {"ok": False, "status": "stopped", "why": setup.result["why"]} | {k: setup.result[k] for k in ("link", "label") if k in setup.result}
     waiting = setup.status == "yours"
-    return out | {"ok": True, "status": "needs_person" if waiting else "working", "did": did, "link": screen,
-                  "label": wording.setup_go_on_with(name) if waiting else wording.setup_watch(name),
-                  **({"needs": wording.SETUP_NEEDS[setup.ask["kind"]], "kind": setup.ask["kind"], "sent_to": await _to_phones(hass, setup)} if waiting else {})}
+    if waiting and not agent and setup.ask["kind"] == "fields":  # what the vault could answer: names only, never a value
+        from .installer import asked_as_passwords  # noqa: PLC0415 (it reads this file)
+
+        dots = asked_as_passwords(setup)
+        out = out | {"fields": [{"field": row["name"], "label": row["label"], "takes": takes} for row in setup.ask["fields"]
+                                if row["kind"] in ("text", "password") and (takes := vault.takes(row["name"], row["name"] in dots))]}
+    to_tap = {} if here and waiting else {"link": screen, "label": wording.setup_go_on_with(name) if waiting else wording.setup_watch(name)}
+    return out | {"ok": True, "status": "needs_person" if waiting else "working", "did": did, **to_tap,
+                  **({"needs": needs[setup.ask["kind"]], "kind": setup.ask["kind"], "sent_to": [] if here else await _to_phones(hass, setup),
+                      **({"screen": shown["screen"] | {"id": setup.id}} if here else {})} if waiting else {})}
 
 
 async def start_found(hass: HomeAssistant, domain: str, flow_id: str, name: str, user_id: str | None) -> dict[str, Any]:
@@ -226,5 +252,6 @@ def says(came: dict[str, Any], fetched: bool = True) -> str:
     if came["status"] == "stopped":
         return came["why"]
     if came["status"] == "needs_person":
-        return f"{(wording.setup_is_in if fetched else wording.setup_is_ready)(came['service'])} {wording.SETUP_NOW[came['kind']]}"
+        now = wording.SETUP_HERE if PATH.get() == PATH_CHAT and came.get("screen") else wording.SETUP_NOW
+        return f"{(wording.setup_is_in if fetched else wording.setup_is_ready)(came['service'])} {now[came['kind']]}"
     return wording.setup_still(came["service"])

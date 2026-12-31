@@ -17,7 +17,8 @@ import probatio as vol
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import llm
 
-from . import browse, connect, dashboard, kept, music, preferences, toolbox, wording
+from . import app, browse, connect, dashboard, kept, music, preferences, search, toolbox, vault, wording
+from . import screens  # a screen in the chat (owner, 2026-12-30)
 from .const import DOMAIN, NAME, PATH_CHAT
 from .state import CHAT, PATH
 from .stop import Stop, Stopped
@@ -206,20 +207,31 @@ class ConnectTool(llm.Tool):
         "Set something up in the house: a service, an account, a brand of device, or the person's own phone (\"connect "
         "Ring\", \"add my Hue lights\", \"connect my iPhone\"). what is its name as they said it. This does the setup itself, "
         "as far as it can. status=done: say what it brought. status=needs_person: say in one sentence what is needed "
-        "(needs); Console shows the button under your reply and has sent it to the phones in sent_to, so never write a "
+        "(needs); Console shows it under your reply (the question itself, or a button also sent to the phones in sent_to), so never write a "
         "link yourself. ok=false says why in words: pass that on, with the closest names if there are some. "
         "needs_key means the maker wants a key first: say so. status=ask_first: Console "
         "asks them itself, so add nothing. Say what_it_gives "
-        "when it's there. Never ask for a password, code or key."
+        "when it's there. Never ask for a password, code or key in words. When needs_person comes with fields (what "
+        "the page wants typed) and the house's keys hold it (the vault tool), call this again with the same what and "
+        "fill={field: \"vault:<id>\"}: Console puts the values in itself, and you never see them."
     )
-    parameters = vol.Schema({vol.Required("what", description="what to connect, by name"): str})
+    parameters = vol.Schema(
+        {
+            vol.Required("what", description="what to connect, by name"): str,
+            vol.Optional("fill", description="fields of the setup's page answered from the house's keys: {field: \"vault:<id>\"}. Only vault references, never a value"): {str: str},
+        }
+    )
     annotations = llm.ToolAnnotations(read_only=False, destructive=False, idempotent=True, open_world=False)
 
     async def async_call(self, hass: HomeAssistant, tool_input: llm.ToolInput, llm_context: llm.LLMContext) -> llm.ToolResult:
         if not await _admin(hass, llm_context):
             return llm.ToolResult(data={"error": wording.SETTINGS_ADMIN}, error=False)
         user_id = llm_context.context.user_id if llm_context.context else None
-        return llm.ToolResult(data=await connect.start(hass, str((tool_input.tool_args or {}).get("what") or ""), user_id), error=False)
+        args = dict(tool_input.tool_args or {})
+        fill = args.get("fill") if isinstance(args.get("fill"), dict) and llm_context.platform == DOMAIN else None
+        if fill and not all(vault.ref(value) for value in fill.values()):  # a model never writes a key itself
+            return llm.ToolResult(data={"ok": False, "why": "fill takes only vault:<id> references. A key or password never goes through you: use the vault tool."}, error=False)
+        return llm.ToolResult(data=await connect.start(hass, str(args.get("what") or ""), user_id, fill=fill), error=False)
 
 
 class BrowseTool(llm.Tool):
@@ -229,12 +241,16 @@ class BrowseTool(llm.Tool):
     name = "browse"
     title = "Use a website"
     description = (
-        "Use a website for the person in a real web browser: look something up on the web, check an order or a booking, "
-        "fill in a form. An agent of its own does it and knows nothing but `task`, so put everything it needs there in one "
+        "Use a website for the person in a real web browser: check an order or a booking, fill in a form, get something "
+        "done in an account. To look something up, use search when you have it: it's quicker. An agent of its own does it "
+        "and knows nothing but `task`, so put everything it needs there in one "
         "to four sentences: what to find out or do, on which website if they said, and the details they gave you. Leave out "
         "anything about the house or its people that the website doesn't need, and never put a password, code or card number "
-        "in it. It asks the person itself where this house wants to be asked, and lets them sign in. Your turn ends with its "
-        "answer, so do the rest of the request first. If a browser is already waiting for them, this goes on in it. "
+        "in it. It signs in by itself with a login the house's keys hold for that website, and can make a key or token in an "
+        "account the house has and keep it in the house's keys without reading it (say so in task). It asks the person itself "
+        "where this house wants to be asked, and before a new account, terms or money. Your turn ends with its "
+        "answer, so do the rest of the request first; only when it kept something do you go on, with kept (vault:<id>) and "
+        "nothing the website said. If a browser is already waiting for them, this goes on in it. "
         "op=erase_sign_ins forgets the websites Console is signed in to for this person. Not for the house, its devices or "
         "the router, and not for connecting a service to the house (connect)."
     )
@@ -264,7 +280,7 @@ class BrowseTool(llm.Tool):
             came = await data.browsers.start(user_id, CHAT.get() or "", task, data.stops.get(context.id) or Stop(), TRAIL.get() or Trail(None))
         except Stopped:
             return llm.ToolResult(data={"ok": False, "closed": "the person pressed Stop, and the browser is closed"}, error=False)
-        return llm.ToolResult(data={"how": came.how, "say": came.words, "choices": came.choices, "view": came.view, "cost_usd": came.cost_usd}, error=False)
+        return llm.ToolResult(data={"how": came.how, "say": came.words, "choices": came.choices, "view": came.view, "cost_usd": came.cost_usd, "kept": came.kept}, error=False)
 
 
 class MoreTools(llm.Tool):
@@ -278,7 +294,8 @@ class MoreTools(llm.Tool):
         "(automations, schedules, what changed, undo, checkpoints), devices (diagnose, fix, network, find and add new "
         "ones, names and rooms), dashboards, console (its settings, facts, usage, speed, updates, this person's "
         "earlier chats), notes_and_skills (remember and forget things, step-by-step skills), rules (what only "
-        "administrators may do here), websites (use a website for them: look things up, fill in forms)."
+        "administrators may do here), websites (use a website for them: fill in forms, do something in an account), "
+        "search (look something up on the web), keys (the house's keys and passwords: keep, use and replace them)."
     )
     parameters = vol.Schema({vol.Required("kind", description="which kind of tools"): vol.In(list(toolbox.GROUPS))})
     annotations = llm.ToolAnnotations(read_only=True, destructive=False, idempotent=True, open_world=False)
@@ -290,6 +307,10 @@ class MoreTools(llm.Tool):
             why = await hass.data[DOMAIN].browsers.why_not(user_id) if PATH.get() == PATH_CHAT else wording.BROWSER_CHAT_ONLY
             if why:
                 return llm.ToolResult(data={"ready": [], "why": why}, error=False)
+        if kind == "search" and (why := await hass.data[DOMAIN].search.why_not(llm_context.context.user_id if llm_context.context else None)):
+            return llm.ToolResult(data={"ready": [], "why": why}, error=False)
+        if kind == "keys" and not await _admin(hass, llm_context):
+            return llm.ToolResult(data={"ready": [], "why": wording.VAULT_ADMINS}, error=False)
         return llm.ToolResult(data={"ready": list(toolbox.GROUPS[kind])}, error=False)
 
 
@@ -333,6 +354,50 @@ class ChatHistoryTool(llm.Tool):
         )
 
 
+# --- a screen in the chat (screens.py; owner, 2026-12-30), one block ----------------------------------
+
+
+class ScreenTool(llm.Tool):
+    """Which screen to put under the reply. Console builds it; the agent never writes a field or reads what's typed."""
+
+    integration = DOMAIN
+    name = "screen"
+    title = "Show a settings screen"
+    description = (
+        "Put a screen under your reply for something the person changes or types themselves. Console builds the screen; "
+        "you only say which one, by name. show=device: one device's own settings (its name, its room, whether it's on the "
+        "House screens, each thing it has, removing it): name is the device as they call it, room its room when two "
+        "share a name; never an id. show=options: what something connected here lets them change (name is the service "
+        "or brand; change=settings, or sign_in when its sign-in stopped working, or connection when it moved to a new "
+        "address). show=secret: one box for a password or key the house needs (name says what it's for, like \"Spotify "
+        "password\"; kind=password or key; site and username if you know them). It goes from their hands to the "
+        "house's keys and never to you, so never ask for one in the chat. show=app: an app's own settings (name is the "
+        "app). ok=true: the screen is under your reply; say so in one short sentence and stop. Never list what's on it. "
+        "ok=false says why in words: pass that on."
+    )
+    parameters = vol.Schema(
+        {
+            vol.Required("show", description="device, options, secret or app"): str,
+            vol.Required("name", description="the device, the service, what the secret is for, or the app, by name"): str,
+            vol.Optional("room", description="device: its room, when two share a name"): str,
+            vol.Optional("change", description="options: settings, sign_in or connection"): str,
+            vol.Optional("kind", description="secret: password or key"): str,
+            vol.Optional("site", description="secret: the website or service it's for"): str,
+            vol.Optional("username", description="secret: the account name it goes with, if known"): str,
+            vol.Optional("page", description="app: which of its screens, when it has several"): str,
+        }
+    )
+    annotations = llm.ToolAnnotations(read_only=True, destructive=False, idempotent=True, open_world=False)
+
+    async def async_call(self, hass: HomeAssistant, tool_input: llm.ToolInput, llm_context: llm.LLMContext) -> llm.ToolResult:
+        if not await _admin(hass, llm_context):
+            return llm.ToolResult(data={"ok": False, "why": wording.SCREEN_ADMIN}, error=False)
+        return llm.ToolResult(data=await screens.pick(hass, dict(tool_input.tool_args or {})), error=False)
+
+
+# --- end of the block ----------------------------------------------------------------------------------
+
+
 def _when(at: Any) -> datetime:
     try:
         when = datetime.fromisoformat(str(at))
@@ -359,4 +424,16 @@ class ConsoleAPI(llm.API):
         user_id = llm_context.context.user_id if llm_context.context else None
         if llm_context.platform == DOMAIN and PATH.get() == PATH_CHAT and await self.hass.data[DOMAIN].browsers.why_not(user_id) is None:
             tools.append(BrowseTool())
+        # What an app can do beyond the generic (app.py): where an adapter in use names anything, or one can be asked for.
+        if self.hass.data[DOMAIN].apps.offered_now():
+            tools.append(app.AppTool())
+        if llm_context.platform == DOMAIN and PATH.get() == PATH_CHAT:  # a screen needs the chat to be shown in (owner, 2026-12-30)
+            tools.append(ScreenTool())
+        # The house's keys and web search (vault.py, search.py): owner, 2026-12-30. For Console's own agent only: it's the
+        # one whose loop takes the house's tools away once it has read from outside (conversation.py).
+        if llm_context.platform == DOMAIN:
+            if await _admin(self.hass, llm_context):
+                tools.append(vault.VaultTool())
+            if await self.hass.data[DOMAIN].search.why_not(user_id) is None:
+                tools.append(search.SearchTool())
         return llm.APIInstance(api=self, api_prompt=PROMPT, llm_context=llm_context, tools=tools)

@@ -1,15 +1,17 @@
-// Console settings, in Home Assistant's sidebar.
-// Tabs: "Your profile" (console-profile.js), "Plan and usage", "What the house knows about you", "AI features", "This box" (administrators) and "General".
+// Console settings: one of Console's own pages.
+// Tabs: "Your profile" (console-profile.js), "Plan and usage", "What the house knows about you", "AI features", "Keys" (console-keys.js, administrators), "This box" (administrators) and "General".
 const CATEGORY_NAMES = { control: "Controlling things", status: "Questions about the house", customization: "Customizing", setup: "Setting up", troubleshooting: "Fixing problems", other: "Other" };
 const ROUTE_NAMES = { local: "Answered at home (no cloud)", flash_fast: "Cloud agent, quick", flash: "Cloud agent", pro: "Cloud agent, stronger model", fallback: "Cloud agent unavailable", other_agent: "Another agent" };
 const AGENT_NAMES = { console: "Console", other_agents: "Other agents" };
 const STATE_NAMES = { ok: "Working", near_limit: "Working, allowance running low", over_limit: "Paused until next month", not_linked: "Not connected", cloud_off: "Off: cloud access is turned off (General → Cloud access)", ai_off: "Off: AI is turned off (General → AI in this house)" };
-const TABS = [["profile", "Your profile"], ["plan", "Plan and usage"], ["knows", "What the house knows about you"], ["features", "AI features"], ["box", "This box"], ["settings", "General"]];
+const TABS = [["profile", "Your profile"], ["plan", "Plan and usage"], ["knows", "What the house knows about you"], ["features", "AI features"], ["keys", "Keys"], ["box", "This box"], ["settings", "General"]];
+const ADMIN_TABS = ["keys", "box"];
 const TITLE = "Console settings";
 
 import { PAGE, PAGE_AFTER, follow } from "./console-hearth.js";
 import "./console-box.js";
 import "./console-profile.js";
+import "./console-keys.js";
 
 const STYLE = PAGE + `
   :host { display: block; background: var(--primary-background-color); min-height: 100vh; color: var(--primary-text-color); font-family: var(--paper-font-body1_-_font-family, Roboto, sans-serif); }
@@ -20,6 +22,7 @@ const STYLE = PAGE + `
   main { max-width: 760px; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: 16px; }
   section { background: var(--card-background-color); border-radius: var(--ha-card-border-radius, 12px); border: 1px solid var(--divider-color); padding: 16px 20px; }
   h2 { font-size: 18px; font-weight: 500; margin: 0 0 10px; }
+  .about { text-align: center; } .about .mark { margin: 0; font-family: var(--h-display); font-size: 28px; line-height: 1.2; } .about .soft { margin: 4px 0 0; } .about .credit { margin: 10px 0 0; font-size: 12.5px; color: var(--secondary-text-color); }
   p { margin: 6px 0; line-height: 22px; }
   .soft { color: var(--secondary-text-color); font-size: 14px; }
   .bar { height: 10px; border-radius: 5px; background: var(--divider-color); overflow: hidden; margin: 10px 0 6px; }
@@ -71,7 +74,12 @@ class ConsolePanel extends HTMLElement {
     super();
     this.attachShadow({ mode: "open" });
     this._status = null; this._knows = null; this._tab = "profile"; this._editing = null; this._said = "";
+    // The Keys tab can be opened from a link, on one entry: /console#keys=<id> (the "Type it in" button under a reply).
+    this._hash = () => { const at = /^#keys(?:=([0-9a-f]{12}))?$/.exec(location.hash); if (at) { this._tab = "keys"; this._key_id = at[1] || null; if (this._hass) this._load(); } };
+    this._hash();
   }
+  connectedCallback() { window.addEventListener("hashchange", this._hash); }
+  disconnectedCallback() { window.removeEventListener("hashchange", this._hash); }
   set hass(hass) {
     const first = !this._hass;
     this._hass = hass;
@@ -79,6 +87,7 @@ class ConsolePanel extends HTMLElement {
     const box = this.shadowRoot.querySelector("console-box");
     if (box) box.hass = hass;
     if (this._profile) this._profile.hass = hass;
+    if (this._keys) this._keys.hass = hass;
     const sensor = hass.states["sensor.console_cloud_agent"];
     const key = sensor ? sensor.state + sensor.attributes.percent_used + (sensor.attributes.support || "") + sensor.attributes.banner_kind : "";
     if (first || key !== this._key) { this._key = key; this._load(); }
@@ -207,23 +216,23 @@ class ConsolePanel extends HTMLElement {
     const memory = k.sunrise
       ? (k.memory.length ? `<table>${k.memory.map((m) => `<tr><td><a href="#" data-do="mem-open" data-name="${esc(m.name)}">${esc(m.name)}</a><div class="soft">${esc(m.first_line || "")}</div></td><td class="soft">${esc(stamp(m.changed))}</td></tr>`).join("")}</table>` : `<p class="soft">Nothing remembered yet.</p>`)
       : `<p class="soft">Sunrise isn't installed, so there are no notes.</p>`;
-    const presence = k.presence.length ? `<table>${k.presence.map((p) => `<tr><td>${esc(p.name)}</td><td>${esc(p.state === "home" ? "Home" : p.state === "not_home" ? "Away" : p.state)} · since ${dayTime(p.since)}</td></tr>`).join("")}</table>` : `<p class="soft">Home Assistant isn't tracking anyone's presence.</p>`;
+    const presence = k.presence.length ? `<table>${k.presence.map((p) => `<tr><td>${esc(p.name)}</td><td>${esc(p.state === "home" ? "Home" : p.state === "not_home" ? "Away" : p.state)} · since ${dayTime(p.since)}</td></tr>`).join("")}</table>` : `<p class="soft">Your house isn't tracking anyone's presence.</p>`;
     const learned = k.learned.length ? `<table>${k.learned.map((l) => `<tr><td>“${esc(l.sentence)}”<div class="soft">${esc(l.names || "")} · learned ${day(l.learned_at)} · used ${l.uses || 0} times</div></td><td>${admin ? `<button class="act" data-do="forget" data-id="${esc(l.id)}">Forget</button>` : ""}</td></tr>`).join("")}</table>` : `<p class="soft">None yet. When you ask for the same thing the same way three times, Console teaches it to Home Assistant so it runs at home.</p>`;
     return `
       <section><h2>Notes the agents keep</h2>
         <p class="soft">Sunrise's memory: what Console and any other agent have written down about this house and what you prefer. Kept on this box only. Open a note to read, change or delete it.</p>${memory}</section>
       <section><h2>Who's home</h2>
-        <p class="soft">What Home Assistant thinks right now. To change who is tracked, or how: Settings → People.</p>${presence}
-        <div class="row"><a href="/config/person">Open People</a></div></section>
+        <p class="soft">What your house thinks right now.${s.is_admin ? " Who is tracked, and how, is under Advanced on the General tab." : " Someone who manages the house can change who is tracked."}</p>${presence}</section>
       <section><h2>Your own things</h2>
         <p class="soft">Your chats, your voice, your website sign-ins and your devices are on <a href="#profile" data-do="profile">your profile</a>.</p></section>
       <section><h2>The last voice requests</h2>
-        <p class="soft">Home Assistant itself holds the last few voice requests in memory for its own debug view, until it restarts. Right now it holds <b>${k.assist_runs}</b>.</p>
+        <p class="soft">Your house holds the last few voice requests in memory, until it restarts. Right now it holds <b>${k.assist_runs}</b>.</p>
         ${admin ? `<div class="row"><button class="act" data-do="assist-clear" ${k.assist_runs ? "" : "disabled"}>Clear them now</button></div>` : ""}</section>
       <section><h2>Learned sentences</h2>
-        <p class="soft">Phrasings this household says often, taught to Home Assistant's own agent so they run at home without the cloud.</p>${learned}</section>
+        <p class="soft">Phrasings this household says often, taught to the house's own agent so they run at home without the cloud.</p>${learned}</section>
       <section><h2>What is sent out</h2>
         <p class="soft">Once in a while Console sends these things to Console's relay, and nothing else: no messages, no device names, no rooms, no times of day.</p>
+        ${s.passes ? `<p class="soft"><b>${esc(s.passes.besides)}</b> ${esc(s.passes.about)}</p>` : ""}
         <p class="soft"><b>1. This month's totals for this house.</b> This is exactly what is sent (<code>spend_usd</code> is in dollars: 0.12 there is 12 credits):</p>
         <pre>${esc(JSON.stringify(k.usage, null, 2))}</pre>
         <p class="soft"><b>2. What kind of thing each request was</b>, as a label from a fixed list, such as <code>lights.on_off</code> or <code>automations.create</code>. Console works the label out from what was done, not from your words. The relay adds these counts to one total for all houses together and does not keep them for this house. These are the counts on this box waiting to be sent:</p>
@@ -255,7 +264,7 @@ class ConsolePanel extends HTMLElement {
     const admin = s.is_admin;
     return `
       <section><h2>Your house's name</h2>
-        ${admin ? `<p class="soft"><label for="house-name">What this house is called here, in Home Assistant and on Console's site. If it runs on an Arduino board, the board takes the name too, within a minute: “Lake House” is <code>lake-house</code> on your network.</label></p>
+        ${admin ? `<p class="soft"><label for="house-name">What this house is called here and on Console's site. If it runs on an Arduino board, the board takes the name too, within a minute: “Lake House” is <code>lake-house</code> on your network.</label></p>
         <form class="row" id="house-form"><input type="text" id="house-name" maxlength="60" autocomplete="off" value="${esc(this._houseName ?? this._hass.config.location_name)}" style="flex:1;min-width:180px;width:auto"><button class="act" type="submit">Save</button></form>` : `<p><b>${esc(this._hass.config.location_name)}</b></p><p class="soft">Someone who looks after this house can change it.</p>`}
         <p class="soft" role="status">${esc(this._houseSaid || "")}</p></section>
       <section><h2>Home dashboard</h2>
@@ -266,11 +275,12 @@ class ConsolePanel extends HTMLElement {
         <p class="soft">These two switch everything off at once. To switch off one use of AI and keep the rest, see the AI features tab.</p>
         <p><b>Cloud access: ${s.switches.cloud ? "on" : "off"}</b></p>
         <p class="soft">Off: this house is off Console's relay. Nothing reaches it from outside: no opening it away from home, no other agent through the connector, no access for Console's operator. And Console sends nothing out: its cloud agent is off, no key is renewed, no usage totals are reported. Plain commands still work. <b>It can only be turned back on from inside the house</b>, on your home network. It is not a firewall: other things on this box that use the internet by themselves (Home Assistant Cloud, a music service, HACS) carry on.</p>
+        ${s.passes ? `<p class="soft">${esc(s.passes.about)}</p>` : ""}
         <div class="row"><button class="act ${s.switches.cloud ? "danger" : ""}" data-do="switch" data-entity="switch.console_cloud_access" data-on="${s.switches.cloud ? "0" : "1"}">${s.switches.cloud ? "Turn cloud access off" : "Turn cloud access on"}</button></div>
         <p style="margin-top:14px"><b>AI in this house: ${s.switches.ai ? "on" : "off"}</b></p>
-        <p class="soft">Off: no AI agent can read or change anything in this house through its tools. That means Console's cloud agent, an agent you connected, and any other AI set up in Home Assistant. Only Home Assistant's own sentence matching answers, so plain commands still work. Two limits: an add-on that reloads is covered again within 15 seconds, and something holding a Home Assistant password or token of its own is not stopped by this switch.</p>
+        <p class="soft">Off: no AI agent can read or change anything in this house through its tools. That means Console's cloud agent, an agent you connected, and any other AI set up in this house. Only the house's own sentence matching answers, so plain commands still work. Two limits: an add-on that reloads is covered again within 15 seconds, and something holding a Home Assistant password or token of its own is not stopped by this switch.</p>
         <div class="row"><button class="act ${s.switches.ai ? "danger" : ""}" data-do="switch" data-entity="switch.console_ai" data-on="${s.switches.ai ? "0" : "1"}">${s.switches.ai ? "Turn all AI off" : "Turn AI back on"}</button></div>
-        <p class="soft">Both are also switches in Home Assistant (<code>switch.console_cloud_access</code>, <code>switch.console_ai</code>) and tiles on the Home dashboard.</p>
+        <p class="soft">Both are also switches in your house (<code>switch.console_cloud_access</code>, <code>switch.console_ai</code>) and tiles on the Home dashboard.</p>
       </section>
       ${admin && s.site ? `<section><h2>Use another agent</h2>
         <p class="soft">Console needs nothing else. If you use another AI app that can connect to tools (MCP), it can work on this house with the same tools as the chat. Give it this address, then sign in and press <b>Allow</b>:</p>
@@ -279,14 +289,14 @@ class ConsolePanel extends HTMLElement {
       <section><h2>Backups and your recovery code</h2>
         ${this._backup && this._backup.available ? `
         <p><b>${this._backup.encrypted ? "Backups are encrypted with your recovery code" : "No recovery code yet"}</b></p>
-        <p class="soft">Every Home Assistant backup from this box, including any copy that leaves it, is locked with your recovery code. Console's relay never keeps the code, and a backup can't be opened without it: not by Console's operator, not by anyone. Keep it somewhere safe that isn't this box. To restore on a new Home Assistant you need two things only: the backup file and this code.</p>
+        <p class="soft">Every backup of this house, including any copy that leaves it, is locked with your recovery code. Console's relay never keeps the code, and a backup can't be opened without it: not by Console's operator, not by anyone. Keep it somewhere safe that isn't this box. To restore on a new Home Assistant you need two things only: the backup file and this code.</p>
         <p class="soft">Copies go to: ${esc((this._backup.copies_go_to || []).join(", "))}. ${this._backup.automatic ? "Automatic backups are on." : "Automatic backups are off: turn them on under Settings → System → Backups."}</p>
         ${admin ? `<div class="row"><button class="act" data-do="code-show">${this._backup.encrypted ? "Show my recovery code" : "Make my recovery code"}</button><button class="act" data-do="code-download">Download recovery code</button><button class="act" data-do="backup-now">Back up now</button></div>` : ""}
         ${this._code ? `<pre id="code">${esc(this._code)}</pre>` : ""}
-        <p class="soft">${esc(this._backupSaid || "")}</p>` : `<p class="soft">Home Assistant's backups aren't set up on this box.</p>`}
+        <p class="soft">${esc(this._backupSaid || "")}</p>` : `<p class="soft">Backups aren't set up on this box.</p>`}
       </section>
       <section><h2>Updates</h2>
-        <p class="soft">Console, Sunrise and the other integrations installed through HACS. <b>Update now</b> installs the latest release of each one that has an update waiting, then restarts Home Assistant once so they load (a minute or two). Home Assistant itself updates separately.</p>
+        <p class="soft">Console, Sunrise and the other integrations installed through HACS. <b>Update now</b> installs the latest release of each one that has an update waiting, then restarts the house once so they load (a minute or two). Home Assistant itself updates separately.</p>
         ${(s.updates || []).length ? `<table>${s.updates.map((u) => `<tr><td>${esc(u.name)}</td><td class="soft">${esc(u.version || "?")}${u.waiting ? ` → <b>${esc(u.latest)}</b>` : " (up to date)"}</td></tr>`).join("")}</table>` : `<p class="soft">HACS isn't installed here, or manages nothing.</p>`}
         ${admin ? `<div class="row"><button class="act" data-do="update-now">Update now</button></div>` : ""}
         <p class="soft">${esc(this._updateSaid || "")}</p>
@@ -307,11 +317,20 @@ class ConsolePanel extends HTMLElement {
         <p class="soft">Erases what Console and Sunrise keep on this box: everyone's chat history, the agents' notes (Sunrise's memory, its history and any skills you edited), learned sentences, this month's counts, the cloud-agent key and plan, and this house's link to Console's relay. Your devices, dashboards, automations and Home Assistant itself are not touched. To go ahead, type <b>erase my data</b>.</p>
         <div class="row"><input type="text" id="wipe-data" placeholder="erase my data" autocomplete="off" style="max-width:220px"><button class="act danger" data-do="wipe" data-level="data">Erase Console and Sunrise data</button></div>
       </section>
-      <section><h2>Factory reset Home Assistant</h2>
-        <p class="soft">Erases everything in Home Assistant on this box: every device, room, dashboard, automation, user and setting, and all of Console's and Sunrise's data. Home Assistant restarts as a new install and asks you to create an account. Only the installed add-on integrations (so Console and Sunrise can be set up again) and the backups folder are kept. <b>This can't be undone.</b> To go ahead, type <b>factory reset</b>.</p>
-        <div class="row"><input type="text" id="wipe-factory" placeholder="factory reset" autocomplete="off" style="max-width:220px"><button class="act danger" data-do="wipe" data-level="factory">Factory reset Home Assistant</button></div>
-      </section>` : `<section><p class="soft">Erasing data and factory reset are for Home Assistant administrators.</p></section>`}
-      <p class="soft">${esc(this._wipeSaid || "")}</p>`;
+      <section><h2>Factory reset</h2>
+        <p class="soft">Erases everything on this box: every device, room, dashboard, automation, user and setting, and all of Console's and Sunrise's data. The house restarts as a new install and asks you to create an account. Only the installed add-on integrations (so Console and Sunrise can be set up again) and the backups folder are kept. <b>This can't be undone.</b> To go ahead, type <b>factory reset</b>.</p>
+        <div class="row"><input type="text" id="wipe-factory" placeholder="factory reset" autocomplete="off" style="max-width:220px"><button class="act danger" data-do="wipe" data-level="factory">Factory reset</button></div>
+      </section>` : `<section><p class="soft">Erasing data and factory reset are for the people who manage this house.</p></section>`}
+      <p class="soft">${esc(this._wipeSaid || "")}</p>${this._about(s)}`;
+  }
+
+  // Console's name first, and under it, smaller, what it's built on. For someone who manages the house, the one way
+  // from Console to Home Assistant's own screens: nothing else in Console's cards leads there (owner, 2026-12-30).
+  _about(s) {
+    const about = s.about || {}, more = about.advanced;
+    return `${more ? `<section><h2>${esc(more.title)}</h2><p class="soft">${esc(more.says)}</p>
+        <div class="row"><a href="/config">${esc(more.open)}</a></div><p class="soft">${esc(more.back)}</p></section>` : ""}
+      <section class="about"><p class="mark">Console</p><p class="soft">Version ${esc(s.version)}${s.sunrise ? " · with Sunrise" : ""}</p>${about.credit ? `<p class="credit">${esc(about.credit)}</p>` : ""}</section>`;
   }
 
   // AI features: each use of Console's cloud agent, what it's for, what it tends to cost, what this house
@@ -341,7 +360,7 @@ class ConsolePanel extends HTMLElement {
       <section><h2>AI features</h2>
         <p class="soft">${esc(f.about)}</p>
         <p class="soft">This month so far: ${f.credits.used} of ${credits(f.credits.allowed)}. The Plan and usage tab shows where they went.</p>
-        ${admin ? "" : `<p class="soft">Only a Home Assistant administrator can turn a feature on or off.</p>`}
+        ${admin ? "" : `<p class="soft">Only someone who manages this house can turn a feature on or off.</p>`}
         <p class="soft">${esc(this._said)}</p></section>
       ${this._asked(f.settings || [], admin)}
       ${rows}`;
@@ -391,10 +410,10 @@ class ConsolePanel extends HTMLElement {
     if (!s) return;
     const root = this.shadowRoot;
     if (s.error) { root.innerHTML = `<style>${STYLE}</style><header>${TITLE}</header><main><section><h2>Console didn't answer</h2><p class="soft">${esc(s.error)}</p></section></main>`; return; }
-    const body = this._tab === "plan" ? this._plan(s) : this._tab === "knows" ? this._knowsTab(s) : this._tab === "features" ? this._featuresTab(s) : this._tab === "box" ? "<console-box></console-box>" : this._tab === "profile" ? `<div id="profile"></div>` : this._settings(s);
+    const body = this._tab === "plan" ? this._plan(s) : this._tab === "knows" ? this._knowsTab(s) : this._tab === "features" ? this._featuresTab(s) : this._tab === "box" ? "<console-box></console-box>" : this._tab === "profile" ? `<div id="profile"></div>` : this._tab === "keys" && s.is_admin ? `<div id="keys"></div>` : this._settings(s);
     root.innerHTML = `<style>${STYLE}</style>
       <header><span id="menu"></span><span>${TITLE}</span></header>
-      <nav>${TABS.filter(([key]) => key !== "box" || s.is_admin).map(([key, name]) => `<button data-tab="${key}" class="${key === this._tab ? "on" : ""}">${name}</button>`).join("")}</nav>
+      <nav>${TABS.filter(([key]) => !ADMIN_TABS.includes(key) || s.is_admin).map(([key, name]) => `<button data-tab="${key}" class="${key === this._tab ? "on" : ""}">${name}</button>`).join("")}</nav>
       <main>${s.support && s.support.on ? `<div class="note on">Support mode is on until ${dayTime(s.support.until)}. Console's operator can open this house.</div>` : ""}${body}
         <p class="soft" style="text-align:center">Console ${esc(s.version)}${s.sunrise ? " · with Sunrise" : " · Sunrise isn't installed"}</p>
       </main>`;
@@ -407,6 +426,12 @@ class ConsolePanel extends HTMLElement {
       this._profile.hass = this._hass;
       root.getElementById("profile").appendChild(this._profile);
     } else this._profile = null;
+    if (this._tab === "keys" && s.is_admin) {   // kept too: a key half typed isn't lost when the page around it draws again
+      this._keys = this._keys || document.createElement("console-keys");
+      this._keys.hass = this._hass;
+      if (this._key_id) { this._keys.entry = this._key_id; this._key_id = null; }
+      root.getElementById("keys").appendChild(this._keys);
+    } else this._keys = null;
     const nav = root.querySelector("nav"), on = nav.querySelector(".on"); // on a phone the tabs are wider than the screen
     if (on) nav.scrollLeft = on.offsetLeft - (nav.clientWidth - on.offsetWidth) / 2;
     root.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => { this._tab = b.dataset.tab; this._said = ""; this._houseName = null; this._houseSaid = ""; this._editing = null; this._code = null; this._load(); }));
@@ -442,7 +467,7 @@ class ConsolePanel extends HTMLElement {
       else if (what === "code-show") { this._code = (await this._ws({ type: "console/backup/recovery_code" })).code; }
       else if (what === "code-download") {
         const got = await this._ws({ type: "console/backup/recovery_code" });
-        const text = `Console recovery code\n\n${got.code}\n\nKeep this somewhere safe that isn't your Home Assistant box.\nTo restore a backup on a new Home Assistant: choose "Restore from backup" on its first screen, upload the backup file, and type this code when it asks for the encryption key.\nConsole's relay doesn't have this code. If you lose it, your backups can't be opened.\n`;
+        const text = `Console recovery code\n\n${got.code}\n\nKeep this somewhere safe that isn't your Console box.\nTo restore a backup on a new Home Assistant: choose "Restore from backup" on its first screen, upload the backup file, and type this code when it asks for the encryption key.\nConsole's relay doesn't have this code. If you lose it, your backups can't be opened.\n`;
         const link = document.createElement("a");
         link.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
         link.download = "console-recovery-code.txt";
@@ -451,11 +476,11 @@ class ConsolePanel extends HTMLElement {
       }
       else if (what === "backup-now") { const r = await this._ws({ type: "console/backup/now" }); this._backupSaid = `Started \u201c${r.name}\u201d. It appears under Settings → System → Backups when it's done.`; }
       else if (what === "update-now") {
-        if (!confirm("Update now? Each integration with an update waiting is installed, then Home Assistant restarts once. This page comes back in a minute or two.")) return;
+        if (!confirm("Update now? Each integration with an update waiting is installed, then the house restarts once. This page comes back in a minute or two.")) return;
         this._updateSaid = "Updating…"; this._draw();
         const r = await this._ws({ type: "console/update/now" });
         const did = r.updated.map((u) => `${u.name} ${u.from} → ${u.to}`).join(", ");
-        this._updateSaid = (did ? `Updated ${did}.` : r.unchecked.length ? "Nothing was installed." : "Everything was up to date.") + (r.unchecked.length ? ` Couldn't check for a newer release of: ${r.unchecked.join(", ")}.` : "") + (r.failed.length ? ` Not updated: ${r.failed.map((f) => `${f.name} (${f.why})`).join(", ")}.` : "") + (r.restarting ? " Home Assistant is restarting." : "");
+        this._updateSaid = (did ? `Updated ${did}.` : r.unchecked.length ? "Nothing was installed." : "Everything was up to date.") + (r.unchecked.length ? ` Couldn't check for a newer release of: ${r.unchecked.join(", ")}.` : "") + (r.failed.length ? ` Not updated: ${r.failed.map((f) => `${f.name} (${f.why})`).join(", ")}.` : "") + (r.restarting ? " The house is restarting." : "");
       }
       else if (what === "support") { await this._ws({ type: "console/support/set", on: at.on === "1" }); this._said = ""; }
       else if (what === "feat") {
@@ -474,7 +499,7 @@ class ConsolePanel extends HTMLElement {
       else if (what === "wipe") {
         const typed = this.shadowRoot.getElementById(`wipe-${at.level}`).value;
         const r = await this._ws({ type: "console/wipe", level: at.level, confirm: typed });
-        this._wipeSaid = at.level === "factory" ? "Home Assistant is restarting as a new install. This page will stop answering." : "Erased. Console and Sunrise have started again with nothing remembered, and this house is no longer connected to Console.";
+        this._wipeSaid = at.level === "factory" ? "The house is restarting as a new install. This page will stop answering." : "Erased. Console and Sunrise have started again with nothing remembered, and this house is no longer connected to Console.";
         if (r.restarting) return this._draw();
       }
     } catch (error) { if (what === "house-name") this._houseSaid = `That didn't save: ${error.message || error}`; else if (what.startsWith("code-") || what === "backup-now") this._backupSaid = String(error.message || error); else if (what === "wipe" || what === "relink") this._wipeSaid = String(error.message || error); else if (what.startsWith("sugg-")) this._suggSaid = String(error.message || error); else this._said = String(error.message || error); }

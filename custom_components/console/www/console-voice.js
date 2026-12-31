@@ -33,7 +33,7 @@ export class Lesson {
     this._say("Connecting…", "");
     try {
       const mine = await (await this.fetch("/api/console/voice/mine")).json();
-      if (!mine.available) throw new Error("This Home Assistant can't compare voices: a part it needs isn't installed.");
+      if (!mine.available) throw new Error("This box can't compare voices: a part it needs isn't installed.");
       this.lines = mine.lines;
       this.mic = new Mic({ audio: this.audio, fetch: this.fetch, asks: false, heard: (samples) => this._frame(samples), ended: () => this.end() });
       await this.mic.open();

@@ -8,7 +8,7 @@ from typing import Any
 from homeassistant.const import __version__ as HA_VERSION
 from homeassistant.core import HomeAssistant
 
-from . import features, music, preferences, wording
+from . import features, harness, music, preferences, wording
 from .const import DOMAIN, MODEL_NAMES, VERSION
 from .credits import credits
 from .state import next_reset
@@ -17,6 +17,8 @@ from .state import next_reset
 async def facts(hass: HomeAssistant, user_id: str | None = None) -> dict[str, Any]:
     data = hass.data[DOMAIN]
     no_browser = await data.browsers.why_not(user_id)
+    no_search = await data.search.why_not(user_id)
+    user = await hass.auth.async_get_user(user_id) if user_id else None
     sunrise = hass.data.get("integrations", {}).get("sunrise")
     plan = data.plan
     quick, strong, spare = (MODEL_NAMES[model] for model in (*preferences.models(data), preferences.spare(data)))
@@ -71,6 +73,8 @@ async def facts(hass: HomeAssistant, user_id: str | None = None) -> dict[str, An
         "support_mode": {"on": data.support.on(), "until": data.data["support"].get("until")},
         "relay_site": data.data.get("site"),
         "this_box": await data.box.facts(),
+        # adapters.py: how each app fits Console, and what its record says needn't be in the history (Console can't change that).
+        "how_apps_fit": data.adapters.about(),
         "how_a_request_is_answered": [
             "1. Home Assistant's own agent, at home: built-in sentences and sentences this house learned.",
             f"2. {quick} with thinking off, for a plain command.",
@@ -78,6 +82,7 @@ async def facts(hass: HomeAssistant, user_id: str | None = None) -> dict[str, An
             f"4. {strong}, when the first model fails or asks for help, or when the house asked for the most thinking.",
             f"5. {spare}, only when neither of those can be reached.",
         ],
+        **({"where_the_agent_runs": harness.passes(data)} if harness.passes(data) else {}),  # only in a house set to the cloud
         "music": {"music_assistant": music.entry_id(hass) is not None, "speakers": [p["name"] for p in music.players(hass)]},
         "this_chat_can": [
             "switch and set anything exposed to Assist, with a read-back",
@@ -90,14 +95,22 @@ async def facts(hass: HomeAssistant, user_id: str | None = None) -> dict[str, An
             "change itself when an administrator asks: how hard it thinks, quiet hours, its optional AI features (settings)",
             "keep house rules: what an administrator says only administrators may do here is refused to everyone else (house_rules)",
             "make routines for anyone signed in, from the things they can switch by asking; only an administrator can make any other",
-            *(["use a website for an administrator, in this chat: look things up, fill in forms. How much it does without asking is the acting setting, and it always asks before money, locks, garage doors, alarms and heat. They can watch the browser in the bar at the side, stop it and take it over (browse)"] if not no_browser else []),
-            "start connecting a service or a phone: it gives a sign-in button and sends it to the person's own phone (connect)",
+            *(["use a website for an administrator, in this chat: fill in forms, do something in an account. It signs in with a login the house keeps for that website, and can make a key in an account the house has and keep it. How much it does without asking is the acting setting, and it always asks before money, a new account, agreeing to terms, locks, garage doors, alarms and heat. They can watch the browser in the bar at the side, stop it and take it over (browse)"] if not no_browser else []),
+            *(["search the web for anything the house itself can't answer, and say which website a fact is from (search)"] if not no_search else []),
+            *(["keep the house's keys, passwords and notes, sealed on this box, and use them for an administrator: to connect a service, or to sign in to a website. It uses one without ever seeing it or saying it. Administrators see, add and change them in Console settings, under Keys (vault)"] if user and user.is_admin else []),
+            "connect a service or a phone, doing every step it can itself: what only the person can give (a sign-in on the maker's page, a key the house doesn't hold yet) is asked for with a button, never in words (connect)",
         ],
+        "who_it_is_for": (
+            "Someone who is not technical and never needs to be. Console does a step itself whenever it can, and never "
+            "tells anyone to look something up, open a settings page, find an address or copy a key."
+        ),
         "this_chat_cannot": [
-            "open the router's pages, or sign in for anyone: the person signs in themselves",
+            "open the router's pages",
+            "type a code that was sent to someone's phone or email, a card number, or a password the house doesn't keep: the person types those themselves",
             *([f"use a website: {no_browser}"] if no_browser else []),
+            *([f"search the web: {no_search}"] if no_search else []),
             "run commands on the box or install software",
-            "see or handle passwords, keys or tokens",
+            "read a password, key or token, or say one out loud: the box puts it where it goes, and only an administrator sees one, in Console settings",
             "turn the off switches, its own switch or support mode on or off",
         ],
         "when_it_cannot": "call console_cannot: the person is told plainly, with the nearest thing they can do",
@@ -113,6 +126,8 @@ async def facts(hass: HomeAssistant, user_id: str | None = None) -> dict[str, An
             "house knows about you shows exactly what is sent and has the switch to stop it. When Console uses a website for "
             "someone, the browser is rented from Browser Use (https://browser-use.com), which handles the pages it opens and "
             "keeps that person's website sign-ins until they erase them there in Console settings or by asking; Console's relay is told only that "
-            "a browser was opened and for how long."
+            "a browser was opened and for how long. The house's keys and passwords are sealed on this box; Console's site holds a "
+            "sealed copy that only the household's recovery phrase opens. A web search sends the question, and nothing about who "
+            "asked or which house, to Exa (https://exa.ai) through Console's site, which keeps neither the question nor the answer."
         ),
     }

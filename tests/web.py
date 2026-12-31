@@ -8,6 +8,7 @@ import contextlib
 from dataclasses import dataclass, field
 import os
 from pathlib import Path
+import secrets
 import shutil
 
 from aiohttp import web
@@ -63,6 +64,24 @@ PAGES = {
           return { open }; };
         const bar = new Screen({ host: document.querySelector("#card"), ws, failed: () => {} });
         await bar.show("b1", "working"); bar.step("k", { title: "Opening luigis.example" }); document.title = "Ready";</script>""",
+    # An account at a maker's website: a sign-in form, and a page that makes a key and shows it once (vault.py). `{key}` is
+    # made up afresh for every run (Web.key), so no key is written in this file.
+    "/account": """<title>Sign in to Volta</title><h1>Sign in</h1><form method="post" action="/signed-in">
+        <label>Email <input name="email" type="email" autocomplete="username"></label>
+        <label>Password <input type="password" name="password" autocomplete="current-password"></label>
+        <label>The code we texted you <input name="code" autocomplete="one-time-code"></label>
+        <label>Nickname <input name="nickname"></label>
+        <button>Sign in</button></form> <a href="/join">Create an account</a>""",
+    "/developer": """<title>Volta developer</title><h1>Your API keys</h1><p>None yet.</p>
+        <button onclick="document.querySelector('#made').hidden = false">Create API key</button> <button>Regenerate all keys</button>
+        <div id=made hidden><p>Your new API key. It is shown once: <b>{key}</b></p>
+        <p>The same, to copy: <code class="api-key">{short}</code></p> <label>Key <input readonly name="shown" value="{key}"></label>
+        <button style="cursor:pointer">{key}</button> <p>Order ORD-20261230-ABCDEF123456 and a blue-widget-with-2000-lumens-extra are not keys.</p></div>""",
+    "/join": """<title>Join Volta</title><h1>Create your account</h1><form method="post" action="/joined">
+        <label>Email <input name="email" type="email"></label> <label>New password <input type="password" name="password" autocomplete="new-password"></label>
+        <label><input type="checkbox" name="terms"> I agree to the terms</label> <label><input type="checkbox" name="cookies"> Accept analytics cookies</label>
+        <button>Create account</button> <button type="button">Accept terms</button> <button type="button">Join now</button></form>
+        <div><p>We use cookies.</p><button>Accept</button></div>""",
     "/long": "<title>Long</title>" + "".join(f"<p>Line {n} of a long page.</p>" for n in range(800)),
     "/swaps": """<title>Swaps</title><form action="/found"><span><input name="search" placeholder="Search Wiki"></span><button>Search</button></form><script>
         document.querySelector('input').addEventListener('focus', (e) => setTimeout(() => { e.target.parentNode.innerHTML = '<div><input name="search" placeholder="Search Wiki"></div>' }, 100))</script>""",
@@ -79,6 +98,8 @@ class Web:
     address: str = ""
     browser: str = ""
     posts: list[tuple[str, dict[str, str]]] = field(default_factory=list)
+    key: str = field(default_factory=lambda: "vk_" + secrets.token_hex(20))  # what /developer shows as a new key
+    short: str = field(default_factory=lambda: "A1b2-" + secrets.token_hex(4))  # one that doesn't look like a key, in an element named for one
 
 
 async def start(folder: Path):
@@ -89,8 +110,12 @@ async def start(folder: Path):
     async def page(request: web.Request) -> web.Response:
         if request.method == "POST":
             found.posts.append((request.path, dict(await request.post())))
+            if request.path == "/signed-in":  # a website that says back what it was sent
+                sent = found.posts[-1][1]
+                return web.Response(text=f"<title>Volta</title><h1>Welcome back</h1><p>Signed in as {sent.get('email')} with {sent.get('password')}.</p><a href='/developer'>Developer</a>", content_type="text/html")
             return web.Response(text="<title>Done</title><h1>Thank you</h1><p>Your table is booked.</p>", content_type="text/html")
         text = PAGES.get(request.path, f"<title>Found</title><p>Results for {request.query_string}</p>")
+        text = text.replace("{key}", found.key).replace("{short}", found.short)
         return web.Response(text=text.replace("{port}", str(request.url.port)), content_type="text/html")
 
     app = web.Application()

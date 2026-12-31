@@ -17,6 +17,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 
+from . import music_setup, wording
 from .kept import Held
 
 MA = "music_assistant"
@@ -40,11 +41,7 @@ CONTROLS = {
 
 SPOTIFY_URI = re.compile(r"^spotify(?:--[\w-]+)?://(track|album|playlist|artist|show|episode)/([A-Za-z0-9]+)")
 ACTIVE = ("playing", "paused", "buffering")
-VIA_TWIN = (
-    "Music Assistant found this but couldn't stream it from Spotify, so it is playing through the speaker's "
-    "own Spotify link instead. Search and playlists still come from Music Assistant. To make Music Assistant "
-    "itself play Spotify, its Spotify settings need attention (Music Assistant > Settings > Music sources)."
-)
+VIA_TWIN = wording.MUSIC_VIA_SPEAKER
 
 
 class Refused(ValueError):
@@ -60,6 +57,15 @@ def _exposed(hass: HomeAssistant, entity_id: str) -> bool:
 def entry_id(hass: HomeAssistant) -> str | None:
     loaded = [e for e in hass.config_entries.async_entries(MA) if e.state.name == "LOADED"]
     return loaded[0].entry_id if loaded else None
+
+
+async def _loaded(hass: HomeAssistant) -> str | None:
+    """The entry Console has just made, once Home Assistant has started it."""
+    for _ in range(int(WAIT_S * 2)):
+        if (found := entry_id(hass)) is not None:
+            return found
+        await asyncio.sleep(0.5)
+    return None
 
 
 def players(hass: HomeAssistant) -> list[dict[str, Any]]:
@@ -251,11 +257,13 @@ async def run(hass: HomeAssistant, args: dict[str, Any], held: Held | None = Non
     if op == "speakers":
         return {"speakers": players(hass)}
     config_entry = entry_id(hass)
+    if config_entry is None and hass.config_entries.async_entries(MA):
+        raise Refused(wording.MUSIC_NOT_ANSWERING)
+    if config_entry is None and await music_setup.asked(hass) == music_setup.LINKED:
+        # This box's own music was there and had only to be linked: done now, with nothing asked (music_setup.py).
+        config_entry = await _loaded(hass)
     if config_entry is None:
-        raise Refused(
-            "Music Assistant isn't set up in this Home Assistant, so music can't be searched or played by "
-            "name from here. It is added under Settings > Devices & services."
-        )
+        raise Refused(music_setup.not_yet(hass))
 
     if op == "search":
         query = str(args.get("query") or "").strip()

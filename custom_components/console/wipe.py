@@ -1,7 +1,7 @@
 """The two ways to wipe, from the Console page. Each needs its words typed exactly.
 
 1. Erase Console and Sunrise data: Console's store (the inference key, the plan, this month's counts,
-   learned sentences, support mode, suggested routines: the ones still waiting are removed from the automations), everyone's chat history and saved voices, and Sunrise's data folder (its memory, its history, edited skills).
+   learned sentences, support mode, the house's keys and passwords (the vault, its key file and the sealed copy at Console's site), suggested routines: the ones still waiting are removed from the automations), everyone's chat history and saved voices, and Sunrise's data folder (its memory, its history, edited skills).
    The house's link to Console's relay is cut: the relay is refused until someone connects it again.
    Home Assistant itself, its devices, dashboards and automations are untouched.
 2. Factory reset Home Assistant: everything in Home Assistant's configuration folder except the
@@ -51,6 +51,9 @@ async def erase_data(hass: HomeAssistant, confirm: str) -> dict:
     await data.browsers.close_all()
     for user_id in list(data.data.get("browser_people") or {}):
         await data.browsers.forget(user_id)  # what can't be reached now, the site erases when it hears of this
+    keys = await data.vault.async_erase()  # before the store goes: the site's sealed copy is erased with the token in it
+    if getattr(data, "adapters", None) is not None:
+        await data.adapters.async_erase()  # the adapters that came from the site, and what it was asked to write
     await data.async_erase()
     data.data["unlinked"] = True
     data.changed()
@@ -69,7 +72,7 @@ async def erase_data(hass: HomeAssistant, confirm: str) -> dict:
     return {
         "ok": True,
         "erased": {"console_store": True, "learned_sentences": learned, "chat_messages": chats, "sunrise_data": had_sunrise,
-                   "suggestions": suggested, "voices": voices},
+                   "suggestions": suggested, "voices": voices, "keys": keys},
     }
 
 

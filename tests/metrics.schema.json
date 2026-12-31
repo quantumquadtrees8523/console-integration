@@ -235,6 +235,18 @@
             "browse": {
               "$ref": "#/$defs/cell"
             },
+            "vault": {
+              "$ref": "#/$defs/cell"
+            },
+            "search": {
+              "$ref": "#/$defs/cell"
+            },
+            "screen": {
+              "$ref": "#/$defs/cell"
+            },
+            "app": {
+              "$ref": "#/$defs/cell"
+            },
             "assist_intent": {
               "$ref": "#/$defs/cell"
             },
@@ -540,6 +552,9 @@
             },
             "settings_profile": {
               "$ref": "#/$defs/count"
+            },
+            "settings_keys": {
+              "$ref": "#/$defs/count"
             }
           }
         },
@@ -728,7 +743,11 @@
               "connect",
               "timings",
               "more_tools",
-              "browse"
+              "browse",
+              "vault",
+              "search",
+              "screen",
+              "app"
             ]
           }
         },
@@ -796,7 +815,8 @@
               "settings_features",
               "settings_general",
               "music_panel",
-              "settings_profile"
+              "settings_profile",
+              "settings_keys"
             ]
           }
         }
@@ -914,6 +934,7 @@
               "pattern": "^[A-Za-z0-9 '.,:()\\-]*$",
               "x-story-words": [
                 "a",
+                "ability",
                 "about",
                 "actions",
                 "add",
@@ -921,9 +942,11 @@
                 "agent",
                 "agents",
                 "ai",
+                "an",
                 "and",
                 "answered",
                 "app",
+                "app's",
                 "asked",
                 "asking",
                 "assist",
@@ -980,6 +1003,7 @@
                 "improve",
                 "in",
                 "integration",
+                "keys",
                 "knowledge",
                 "knows",
                 "learn",
@@ -1022,8 +1046,10 @@
                 "routines",
                 "rules",
                 "run",
+                "screen",
                 "screens",
                 "scripts",
+                "search",
                 "self",
                 "services",
                 "setting",
@@ -1058,6 +1084,7 @@
                 "used",
                 "using",
                 "voice",
+                "web",
                 "websites",
                 "weekly",
                 "welcome",

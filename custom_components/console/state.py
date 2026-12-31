@@ -41,6 +41,9 @@ ASKER: ContextVar[str | None] = ContextVar("console_asker", default=None)
 CHAT: ContextVar[str | None] = ContextVar("console_chat_id", default=None)  # the chat a request is in, for a tool that asks something back
 
 
+HANDED = ("vault", "search", "adapters")  # tokens for Console's site, each for one thing only (protocol/tunnel.md)
+
+
 def period_of(now: datetime) -> str:
     """The month a turn counts toward. OpenRouter's monthly limits reset at 00:00 UTC on the 1st."""
     return now.astimezone(UTC).strftime("%Y-%m")
@@ -76,7 +79,7 @@ def _fresh() -> dict[str, Any]:
         "learned": [],
         "phrases": {},
         "support": {"on": False, "until": None, "log": []},
-        "onboarding": {"offered": False, "done": False},
+        "onboarding": {"offered": False, "done": False, "by": None, "name": "", "stage": 0, "at": None},
         "dashboard": {},
         "made": {},  # dashboards made through the agent's `dashboard` tool, by url path
         "linked_at": None,
@@ -97,9 +100,16 @@ def _fresh() -> dict[str, Any]:
         "features": {},  # features.py: the AI features switched away from their defaults
         "preferences": {},  # preferences.py: how hard Console thinks, when someone here changed it
         "picks": {},  # preferences.py: the model and thinking each administrator last picked in the chat
+        "harness": "box",  # harness.py: where the agent's loop runs, "box" or "cloud": the operator's choice, said in the handover
+        "agent": None,  # harness.py: what opens a request's turn at the relay when it's "cloud", handed over like the key
         "browser": None,  # browse.py: what opens a web browser at Console's site, handed over like the key
         "browser_people": {},  # user id -> True: whose website sign-ins may be saved, until they're erased
         "browser_owed": [],  # user ids whose saved sign-ins are still to be erased
+        # Handed over like the browser's: what lets this box keep its sealed vault at Console's site (vault.py), search the
+        # web through it (search.py) and fetch adapters from it (adapters.py). Each {"token", "expires_at"}, or None.
+        "vault": None,
+        "search": None,
+        "adapters": None,
         "metrics": metrics.fresh(),  # metrics.py: counts by day of what was used, from fixed lists only
     }
 
@@ -222,6 +232,16 @@ class ConsoleData:
 
     def switch(self, key: str) -> bool:
         return bool((self.data.get("switches") or {}).get(key, True))
+
+    def handed(self, what: str) -> str | None:
+        """One of the tokens the relay handed over (`HANDED`), while it's good and there's a site to use it at."""
+        got = self.data.get(what)
+        if not isinstance(got, dict) or not got.get("token") or not self.data.get("site"):
+            return None
+        try:
+            return str(got["token"]) if datetime.fromisoformat(got["expires_at"]) > self.now() else None
+        except (KeyError, TypeError, ValueError):
+            return None
 
     @callback
     def set_switch(self, key: str, on: bool) -> None:
@@ -377,12 +397,19 @@ class ConsoleData:
         if "inference" in config:
             self.data["inference"] = config["inference"]
         self.data["browser"] = config.get("browser") if isinstance(config.get("browser"), dict) else None
+        for handed in HANDED:  # kept the way the browser's is: what the relay didn't send this time is gone
+            self.data[handed] = config.get(handed) if isinstance(config.get(handed), dict) else None
+        if (adapters := getattr(self, "adapters", None)) is not None:  # adapters.py: a good moment to look for one that's missing
+            adapters.handed_over()
         if config.get("plan"):
             self.data["plan"] = DEFAULT_PLAN | config["plan"]
         if config.get("spend"):
             self.data["relay_spend"] = config["spend"]
         if isinstance(config.get("site"), str) and config["site"].startswith("https://"):
             self.data["site"] = config["site"].rstrip("/")
+        # Where the agent's loop runs (harness.py). Whatever isn't plainly "cloud" is the box, and so is a handover without it.
+        self.data["harness"] = "cloud" if config.get("harness") == "cloud" else "box"
+        self.data["agent"] = config.get("agent") if isinstance(config.get("agent"), dict) else None
         if isinstance(config.get("topics_applied"), str):
             self.topics_counted(config["topics_applied"])
         # The relay knows what OpenRouter has counted: it says whether the month's allowance is spent.

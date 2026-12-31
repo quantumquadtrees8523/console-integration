@@ -1,0 +1,55 @@
+{
+  "format": 1,
+  "integration": "music_assistant",
+  "tier": "vetted",
+  "rev": 1,
+  "setup": {
+    "asks": [
+      {"field": "url", "how": "find", "say": "Where your Music Assistant server answers on your network. Console looks for it first."},
+      {"field": "token", "how": "ask", "secret": true, "say": "A long-lived access token, made in the Music Assistant server's own settings."}
+    ]
+  },
+  "shape": {
+    "kind": "music",
+    "main": [{"domain": "media_player"}],
+    "more": [{"domain": "button", "translation_key": "favorite_now_playing"}],
+    "hide": [{"entity_category": "config"}]
+  },
+  "actions": [
+    {"id": "favorite_now_playing", "say": "Save what is playing now to the household's favourites", "service": "button.press", "on": "more"}
+  ],
+  "screens": [
+    {
+      "id": "sound",
+      "title": "Sound settings",
+      "fields": [
+        {"match": {"domain": "number", "translation_key": "bass"}, "say": "Bass"},
+        {"match": {"domain": "number", "translation_key": "treble"}, "say": "Treble"},
+        {"match": {"domain": "number", "translation_key": "subwoofer_volume"}, "say": "Subwoofer volume"},
+        {"match": {"domain": "number", "translation_key": "equalizer_low"}, "say": "Equalizer, low"},
+        {"match": {"domain": "number", "translation_key": "equalizer_mid"}, "say": "Equalizer, middle"},
+        {"match": {"domain": "number", "translation_key": "equalizer_high"}, "say": "Equalizer, high"},
+        {"match": {"domain": "number", "translation_key": "dialogue_level"}, "say": "Dialogue level"},
+        {"match": {"domain": "number", "translation_key": "dialogue_lift"}, "say": "Dialogue lift"},
+        {"match": {"domain": "select", "translation_key": "equalizer_mode"}, "say": "Equalizer mode"},
+        {"match": {"domain": "select", "translation_key": "tone_control_mode"}, "say": "Tone control"},
+        {"match": {"domain": "select", "translation_key": "surround_decoder_type"}, "say": "Surround sound"},
+        {"match": {"domain": "select", "translation_key": "sleep"}, "say": "Sleep timer"},
+        {"match": {"domain": "select", "translation_key": "dimmer"}, "say": "Display brightness"},
+        {"match": {"domain": "switch", "translation_key": "party_mode"}, "say": "Party mode"},
+        {"match": {"domain": "switch", "translation_key": "pure_direct"}, "say": "Pure direct"},
+        {"match": {"domain": "switch", "translation_key": "clear_voice"}, "say": "Clear voice"},
+        {"match": {"domain": "switch", "translation_key": "enhancer"}, "say": "Enhancer"},
+        {"match": {"domain": "switch", "translation_key": "extra_bass"}, "say": "Extra bass"},
+        {"match": {"domain": "switch", "translation_key": "bass_extension"}, "say": "Bass extension"},
+        {"match": {"domain": "switch", "translation_key": "adaptive_drc"}, "say": "Even out loud and quiet"},
+        {"match": {"domain": "switch", "translation_key": "surround_3d"}, "say": "3D surround"}
+      ]
+    }
+  ],
+  "proof": [
+    {"has_service": "music_assistant.play_media"},
+    {"has_service": "music_assistant.search"},
+    {"has_entity": {"domain": "media_player"}}
+  ]
+}

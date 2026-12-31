@@ -145,5 +145,8 @@ async def test_connecting_a_phone_gives_the_steps_and_the_page_with_the_code(has
 async def test_console_knows_it_can_change_itself(hass, console):
     facts = await about.facts(hass)
     assert facts["how_hard_it_thinks"]["now"] == "usual" and facts["whose_models"]["now"] == "deepseek"
-    assert any("change itself" in line for line in facts["this_chat_can"]) and any("connecting" in line for line in facts["this_chat_can"])
+    assert any("change itself" in line for line in facts["this_chat_can"]) and any("connect a service" in line for line in facts["this_chat_can"])
     assert any("off switches" in line for line in facts["this_chat_cannot"])
+    # Owner, 2026-12-30: the person is never sent to look something up, and Console keeps keys without saying one.
+    assert "never needs to be" in facts["who_it_is_for"] and not any("signs in themselves" in line or "see or handle" in line for line in facts["this_chat_cannot"])
+    assert any("say one out loud" in line for line in facts["this_chat_cannot"]) and not any("vault" in line for line in facts["this_chat_can"]), "nobody signed in keeps no keys"

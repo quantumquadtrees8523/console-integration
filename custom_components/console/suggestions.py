@@ -69,7 +69,7 @@ from homeassistant.helpers import area_registry as ar, device_registry as dr, en
 from homeassistant.helpers.event import async_track_time_change, async_track_time_interval
 from homeassistant.util import dt as dt_util
 
-from . import kept, metrics, wording
+from . import adapters, kept, metrics, wording
 from .const import DOMAIN, LLM_API_SUNRISE, PATH_SUGGESTIONS, PATH_TAPS
 from .stop import Stop
 
@@ -335,6 +335,8 @@ class Suggestions:
             entry = entities.async_get(state.entity_id)
             if entry and (entry.platform == DOMAIN or entry.entity_category is not None):
                 continue  # never Console's own off switches, nor a device's settings
+            if not adapters.shown(self.hass, state.entity_id):
+                continue  # nor what its app's own record calls noise (adapters.py)
             area_id = entry.area_id if entry else None
             if entry and not area_id and entry.device_id and (device := devices.async_get(entry.device_id)):
                 area_id = device.area_id

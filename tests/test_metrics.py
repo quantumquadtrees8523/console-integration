@@ -50,7 +50,9 @@ async def ws(hass, hass_ws_client, message: dict, token: str | None = None) -> d
 
 
 def test_every_ai_feature_is_registered():
-    assert metrics.IDS["features"] == tuple(feature.key for feature in features.FEATURES)
+    """Each by its own name, but web search: the relay's list has it as the tool `search`, and that's how it's counted."""
+    assert metrics.IDS["features"] == tuple(feature.key for feature in features.FEATURES if feature.counted)
+    assert [feature.key for feature in features.FEATURES if not feature.counted] == [features.SEARCH] and "search" in metrics.IDS["tools"]
 
 
 async def test_every_tool_console_gives_an_agent_is_registered(hass, console):
@@ -252,7 +254,7 @@ async def test_what_was_never_used_is_what_exists_here_less_what_was_counted(has
     assert "act" not in exists["tools"] and exists["skills"] == [], "no Sunrise on this box: its tools don't exist here"
     assert "music" not in exists["tools"] and "music_panel" not in exists["screens"], "nor Music Assistant"
     assert exists["tools"] == ["dashboard", "about", "chat_history", "console_handoff", "console_escalate", "settings", "connect", "timings",
-                               "more_tools", "browse"]  # fmt: skip
+                               "more_tools", "browse", "vault", "search", "screen", "app"]  # fmt: skip
 
     model.call_tool("console__about", {})
     model.say("You're on the Free plan. [[status]]")

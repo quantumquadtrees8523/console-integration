@@ -17,10 +17,15 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, EVENT_HOMEASSISTANT_STOP, Platform
 from homeassistant.core import CoreState, HomeAssistant, ServiceCall
 from homeassistant.helpers.start import async_at_started
+import probatio as vol  # for the block above async_setup_entry
 from homeassistant.helpers import llm as ha_llm  # this folder has an llm.py of its own
 
 from . import dashboard, desktop, music_app, relay_api, setup_api, theme, tools, voice, websocket_api, wording
 from .const import DOMAIN, PANEL_URL, STATIC_URL
+from . import screens  # screens in the chat (owner, 2026-12-30)
+from . import adapters
+from .adapters import Adapters
+from .app import Apps
 from .alerts import UsageAlerts
 from .box import Box
 from .browse import Browsers
@@ -40,6 +45,9 @@ from .voices import Voices
 from .style import Style
 from .suggestions import Suggestions
 from .support import Support
+from . import vault
+from .search import Search
+from .vault import Vault
 
 _LOGGER = logging.getLogger(__name__)
 SERVED = f"{DOMAIN}_served"  # where the pages' files are served from, once they are
@@ -58,6 +66,32 @@ def _served_from(www: Path) -> str:
         if path.is_file():
             seen.update(path.relative_to(www).as_posix().encode() + b"\0" + path.read_bytes())
     return f"{STATIC_URL}/{seen.hexdigest()[:12]}"
+
+
+# --- Music on a box that was shipped with it (music_setup.py; owner, 2026-12-30) ---
+# Console links Music Assistant by itself, and hands it a way to sign people in, only on a box whose starting
+# configuration.yaml says the box was shipped with its music:
+#
+#     console:
+#       music: shipped
+#
+# Nothing else turns that on: not a setting, not a screen, not whatever answers at the box's own address. With those
+# lines Home Assistant also loads Console at every start, before the house is claimed, so that Music Assistant's
+# first account is made while it still can be (it takes one only in its first 15 minutes). A bare `console:`, any
+# other value, or no line at all means "not shipped": nothing is looked for and nothing is linked by itself. The
+# schema takes anything under `console:`, so a slip in that file can't stop Console from starting.
+CONFIG_SCHEMA = vol.Schema(
+    {vol.Optional(DOMAIN): vol.Any(None, vol.Schema({vol.Optional("music"): vol.Any(None, str, bool)}, extra=vol.ALLOW_EXTRA))}, extra=vol.ALLOW_EXTRA
+)
+
+
+async def async_setup(hass: HomeAssistant, config: dict) -> bool:
+    from . import music_setup  # noqa: PLC0415 (kept with its block)
+
+    if music_setup.says_shipped(config.get(DOMAIN)):
+        hass.data[music_setup.SHIPPED] = True
+        music_setup.start(hass)
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -91,6 +125,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     entry.async_on_unload(async_at_started(hass, warm_up))
     data.browsers = Browsers(hass, data)
+    # The house's keys and web search (vault.py, search.py): owner, 2026-12-30.
+    data.vault = Vault(hass, data)
+    await data.vault.async_load()
+    data.search = Search(hass, data)
+    # Adapters (adapters.py): how each integration fits Console, as data. Proved at start and whenever one is set up.
+    data.adapters = Adapters(hass, data)
+    await data.adapters.async_load()
+    entry.async_on_unload(data.adapters.start())
+    data.apps = Apps(hass, data.adapters)  # app.py: what the adapters' apps can do beyond the generic
+    screens.connect_apps(hass, adapters.app_screen)  # an app's settings screen in the chat is its adapter's
     data.logins = Logins(hass)
     await data.logins.async_load()
     entry.async_on_unload(data.logins.listen())
@@ -132,8 +176,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         ):
             hass.http.register_view(view())
         websocket_api.async_setup(hass)
+        vault.async_setup(hass)
         desktop.async_setup(hass)
         setup_api.async_setup(hass)
+        # Screens in the chat, and Console's own look on every page (owner, 2026-12-30), one block.
+        screens.async_setup(hass)
+        screens.connect_vault(hass, vault.put_from_screen)  # what's typed on the chat's secret screen goes to the house's keys
+        frontend.add_extra_js_url(hass, f"{served}/console-shell.js")
 
     served = hass.data[SERVED]
     if PANEL_URL not in hass.data.get(frontend.DATA_PANELS, {}):
@@ -148,18 +197,35 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             config={},
         )
 
-    # Music Assistant's own app in the sidebar, for admins, wherever Home Assistant knows a Music Assistant.
-    if music_app.ma_url(hass) and music_app.PANEL_URL not in hass.data.get(frontend.DATA_PANELS, {}):
-        await panel_custom.async_register_panel(
-            hass,
-            frontend_url_path=music_app.PANEL_URL,
-            webcomponent_name="console-music-panel",
-            sidebar_title=wording.MUSIC_PANEL_TITLE,
-            sidebar_icon="mdi:music-box-multiple",
-            module_url=f"{served}/{MUSIC_PANEL_JS}",
-            require_admin=True,
-            config={"title": wording.MUSIC_PANEL_TITLE, "words": wording.MUSIC_PANEL_WORDS},
-        )
+    # Music's own page, for admins, wherever Home Assistant knows a Music Assistant. The one a box comes with is
+    # linked by Console itself (music_setup.py, owner 2026-12-30), and its page appears with no restart. The sidebar
+    # that lists it is hidden (www/console-shell.js), so the House screen has a button to it (music_app.home_button):
+    # when the page comes or goes while the house is running, that screen is brought up to date.
+    from . import music_setup  # noqa: PLC0415 (kept with its block)
+
+    async def show_music() -> None:
+        there, wanted = music_app.PANEL_URL in hass.data.get(frontend.DATA_PANELS, {}), bool(music_app.ma_url(hass))
+        if wanted and not there:
+            await panel_custom.async_register_panel(
+                hass,
+                frontend_url_path=music_app.PANEL_URL,
+                webcomponent_name="console-music-panel",
+                sidebar_title=wording.MUSIC_PANEL_TITLE,
+                sidebar_icon="mdi:music-box-multiple",
+                module_url=f"{served}/{MUSIC_PANEL_JS}",
+                require_admin=True,
+                config={"title": wording.MUSIC_PANEL_TITLE, "words": wording.MUSIC_PANEL_WORDS},
+            )
+        elif there and not wanted:
+            frontend.async_remove_panel(hass, music_app.PANEL_URL)
+        if there != wanted and hass.state is CoreState.running and (data.data.get("dashboard") or {}).get("written"):
+            try:
+                await dashboard.ensure(hass, data)
+            except Exception:  # noqa: BLE001 (a dashboard that can't be built mustn't stop music)
+                _LOGGER.exception("Console: the Home dashboard couldn't be brought up to date")
+
+    await show_music()
+    music_setup.start(hass, entry, show_music)
 
     entry.async_on_unload(theme.async_setup(hass))
     entry.async_on_unload(ha_llm.async_register_api(hass, tools.ConsoleAPI(hass)))

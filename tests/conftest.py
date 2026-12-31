@@ -22,6 +22,35 @@ def auto_enable_custom_integrations(enable_custom_integrations):
     yield
 
 
+@pytest.fixture(autouse=True)
+def vault_key_in_a_folder_of_its_own(tmp_path_factory, monkeypatch):
+    """The vault's key file (vault.py) goes in a folder of this test's own: Home Assistant's is shared by every test."""
+    from custom_components.console import vault
+
+    monkeypatch.setattr(vault, "KEY_FILE", str(tmp_path_factory.mktemp("house") / ".console" / "vault.key"))
+
+
+@pytest.fixture(autouse=True)
+def no_music_on_this_box(monkeypatch):
+    """Console looks for the music a box comes with at the box's own address (music_setup.py). A test may open no
+    socket, so nothing answers there unless the test stands a server in (tests/music_server.py). And it looks
+    once: the later tries are minutes apart, which a test that waits for background work would sit through."""
+    from custom_components.console import music_setup
+
+    from . import music_server
+
+    really = music_setup.Linker._info
+
+    async def info(self):
+        return await really(self) if music_server.standing else None
+
+    music_server.standing.clear()
+    monkeypatch.setattr(music_setup.Linker, "_info", info)
+    monkeypatch.setattr(music_setup, "GAPS_S", ())
+    yield
+    music_server.standing.clear()
+
+
 class Model:
     """The model provider, scripted: each call takes the next answer (a message, or an exception)."""
 

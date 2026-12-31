@@ -6,7 +6,8 @@ opens wherever Home Assistant does (at home, Tailscale, the relay) with no extra
 password. Its address is the one Home Assistant's own music_assistant integration uses.
 
 - POST /api/console/music/session (an HA login, admins only) gives the browser a short-lived cookie for
-  /console_music/ and, when asked (`fresh`), signs the person in to Music Assistant with their HA account:
+  /console_music/, says whether Spotify is connected (so the page can offer it: music_spotify.py) and, when
+  asked (`fresh`), signs the person in to Music Assistant with their HA account:
   Music Assistant's own "Sign in with Home Assistant" (its `homeassistant` login provider), with the
   authorization code made here for the person already signed in instead of on a page the browser visits.
   Music Assistant's web app takes the token as `?code=` and keeps it.
@@ -16,11 +17,16 @@ password. Its address is the one Home Assistant's own music_assistant integratio
   password and an HA long-lived token made here for them. That token never reaches the page.
 
 Nothing here talks to the internet: every call is to Music Assistant on the box, or to Home Assistant.
+
+On a box that came with Music Assistant, none of the linking above is a person's: music_setup.py does it by
+itself, and calls `link` and `sign_in` here with the box's own address before Home Assistant has an entry.
+Read against Music Assistant 2.11.3 (music_setup.READ_FROM).
 """
 
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import re
 import secrets
@@ -31,7 +37,7 @@ from urllib.parse import parse_qs, urlparse
 from aiohttp import ClientTimeout, WSMsgType, web
 
 from homeassistant.auth.models import TOKEN_TYPE_LONG_LIVED_ACCESS_TOKEN
-from homeassistant.components.auth import create_auth_code
+from homeassistant.components import auth as ha_auth
 from homeassistant.components.http import HomeAssistantView
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -59,6 +65,7 @@ _DROP_REQ = {"host", "connection", "keep-alive", "upgrade", "te", "trailer", "tr
 # Home Assistant's client session decompresses bodies, so length and encoding no longer hold.
 _DROP_RESP = {"connection", "keep-alive", "transfer-encoding", "content-length", "content-encoding", "upgrade"}
 _JWT = re.compile(r"(eyJ[\w-]+\.[\w-]+\.[\w-]+)")
+LINK_TRIES, LINK_GAP_S = 20, 0.5  # how long the Home Assistant login gets to turn on after the link
 
 
 def ma_url(hass: HomeAssistant) -> str:
@@ -98,9 +105,9 @@ def _admin(request: web.Request):
     return user if user is not None and user.is_admin else None
 
 
-async def _providers(hass: HomeAssistant) -> list[str]:
+async def _providers(hass: HomeAssistant, base: str = "") -> list[str]:
     session = async_get_clientsession(hass)
-    async with session.get(f"{ma_url(hass)}/auth/providers", timeout=ClientTimeout(total=10)) as resp:
+    async with session.get(f"{base or ma_url(hass)}/auth/providers", timeout=ClientTimeout(total=10)) as resp:
         if resp.status != 200:
             return []
         body = await resp.json(content_type=None)
@@ -108,25 +115,38 @@ async def _providers(hass: HomeAssistant) -> list[str]:
     return [str(p.get("provider_id")) for p in items if isinstance(p, dict)]
 
 
-async def sign_in(hass: HomeAssistant, user) -> str | None:
+def _auth_code(hass: HomeAssistant, client_id: str, credential, challenge: str, method: str) -> str:
+    """Home Assistant's authorization code for someone already signed in, kept with Music Assistant's PKCE
+    challenge when it sent one. Music Assistant 2.11.3 always does, and Home Assistant from 2026.10 refuses a
+    code that is traded with a verifier but was made without the challenge."""
+    if challenge:
+        try:
+            return hass.data[ha_auth.DATA_STORE](client_id, credential, challenge, method or "S256")
+        except TypeError:  # a Home Assistant from before it checked PKCE: it ignores the verifier
+            pass
+    return ha_auth.create_auth_code(hass, client_id, credential)
+
+
+async def sign_in(hass: HomeAssistant, user, base: str = "") -> str | None:
     """A Music Assistant token for this HA user, through Music Assistant's Home Assistant login.
 
-    Music Assistant starts the OAuth flow (its client_id and state); Home Assistant makes the authorization
-    code for the person already signed in; Music Assistant trades it with Home Assistant for their token,
-    links or creates its own user for them (same username: their existing account), and returns its token."""
+    Music Assistant starts the OAuth flow (its client_id, state and PKCE challenge); Home Assistant makes the
+    authorization code for the person already signed in; Music Assistant trades it with Home Assistant for
+    their token, links or creates its own user for them (same username: their existing account), and returns
+    its token."""
     credential = next(iter(user.credentials), None)
     if credential is None:
         return None
-    session, base, t = async_get_clientsession(hass), ma_url(hass), ClientTimeout(total=20)
+    session, base, t = async_get_clientsession(hass), base or ma_url(hass), ClientTimeout(total=20)
     async with session.get(f"{base}/auth/authorize", params={"provider_id": PROVIDER}, timeout=t) as resp:
         if resp.status != 200:
             return None
         auth_url = (await resp.json(content_type=None) or {}).get("authorization_url") or ""
     query = parse_qs(urlparse(auth_url).query)
-    client_id, state = (query.get("client_id") or [""])[0], (query.get("state") or [""])[0]
+    client_id, state, challenge, method = ((query.get(key) or [""])[0] for key in ("client_id", "state", "code_challenge", "code_challenge_method"))
     if not client_id or not state:
         return None
-    code = create_auth_code(hass, client_id, credential)
+    code = _auth_code(hass, client_id, credential, challenge, method)
     params = {"code": code, "state": state, "provider_id": PROVIDER}
     async with session.get(f"{base}/auth/callback", params=params, timeout=t) as resp:
         page = await resp.text()
@@ -147,32 +167,52 @@ async def _ha_token_for(hass: HomeAssistant, user) -> str:
     return hass.auth.async_create_access_token(refresh)
 
 
-async def _rpc(hass: HomeAssistant, ma_token: str, command: str, **args):
+async def _rpc(hass: HomeAssistant, ma_token: str, command: str, base: str = "", timeout: float = 30, **args):
+    """One command to Music Assistant. What it refused is raised as its HTTP status only: its own words can
+    hold what was sent, and what is sent can be a key."""
     body = {"message_id": secrets.token_hex(4), "command": command, "args": args}
     async with async_get_clientsession(hass).post(
-        f"{ma_url(hass)}/api", json=body, headers={"Authorization": f"Bearer {ma_token}"},
-        timeout=ClientTimeout(total=30)) as resp:
-        data = await resp.json(content_type=None)
+        f"{base or ma_url(hass)}/api", json=body, headers={"Authorization": f"Bearer {ma_token}"},
+        timeout=ClientTimeout(total=timeout)) as resp:
         if resp.status != 200:
-            raise RuntimeError((data or {}).get("error") or f"HTTP {resp.status}")
-        return data
+            raise Refused(resp.status)
+        text = await resp.text()
+        return json.loads(text) if text.strip() else None  # a command with nothing to say
 
 
-async def link(hass: HomeAssistant, user, ma_token: str) -> dict:
+class Refused(RuntimeError):
+    """Music Assistant answered a command with something other than a yes."""
+
+    def __init__(self, status: int) -> None:
+        super().__init__(f"HTTP {status}")
+        self.status = status
+
+
+def home_button(hass: HomeAssistant, admins: list[str] | None) -> list[dict]:
+    """The way to the Music page from Console's House screen (dashboard.py), for the people who manage the house:
+    the page is theirs only, and the sidebar that lists it is hidden. Nothing where the house has no music."""
+    if not ma_url(hass) or not admins:
+        return []
+    return [{"type": "button", "name": wording.MUSIC_PANEL_TITLE, "icon": "mdi:music-box-multiple", "icon_height": "24px",
+             "tap_action": {"action": "navigate", "navigation_path": f"/{PANEL_URL}"}, "grid_options": {"columns": 4, "rows": 2},
+             "visibility": [{"condition": "user", "users": list(admins)}]}]
+
+
+async def link(hass: HomeAssistant, user, ma_token: str, base: str = "") -> dict:
     """Connect Music Assistant to Home Assistant (its Home Assistant plugin) so its Home Assistant login works."""
-    if PROVIDER in await _providers(hass):
+    if PROVIDER in await _providers(hass, base):
         return {"ok": True, "already": True}
-    step = await _rpc(hass, ma_token, "config/providers/setup", provider_domain="hass") or {}
+    step = await _rpc(hass, ma_token, "config/providers/setup", base, provider_domain="hass") or {}
     if step.get("type") != "form":
         return {"ok": False, "error": wording.MUSIC_NO_SETUP}
     values = {"url": _ha_url_for_music(hass), "verify_ssl": False, "token": await _ha_token_for(hass, user)}
-    done = await _rpc(hass, ma_token, "config/flows/submit", flow_id=step["flow_id"], values=values) or {}
+    done = await _rpc(hass, ma_token, "config/flows/submit", base, flow_id=step["flow_id"], values=values) or {}
     if done.get("type") not in ("finish", "progress"):
         return {"ok": False, "error": wording.MUSIC_SETUP_REFUSED}
-    for _ in range(20):  # the plugin connects, then the login provider appears
-        if PROVIDER in await _providers(hass):
+    for _ in range(LINK_TRIES):  # the plugin connects, then the login provider appears
+        if PROVIDER in await _providers(hass, base):
             return {"ok": True}
-        await asyncio.sleep(0.5)
+        await asyncio.sleep(LINK_GAP_S)
     return {"ok": False, "error": wording.MUSIC_LOGIN_OFF}
 
 
@@ -196,6 +236,10 @@ class MusicSessionView(HomeAssistantView):
             out["up"] = True
             if out["ha_login"] and (body or {}).get("fresh"):
                 out["code"] = await sign_in(hass, user)
+            if out["ha_login"]:  # whether its page offers "Connect Spotify" (music_spotify.py)
+                from . import music_spotify  # noqa: PLC0415 (it reads this file)
+
+                out["spotify"] = await music_spotify.connected(hass, user, out["code"])
         except Exception as exc:  # noqa: BLE001 (Music Assistant down is a page that says so, not an error)
             _LOGGER.warning("Music Assistant isn't answering: %s", exc)
             out.update(up=False, ha_login=False)
@@ -225,7 +269,7 @@ class MusicLinkView(HomeAssistantView):
                 out["code"] = await sign_in(hass, user)
         except Exception as exc:  # noqa: BLE001
             _LOGGER.warning("Music Assistant couldn't be connected to Home Assistant: %s", exc)
-            out = {"ok": False, "error": str(exc)}
+            out = {"ok": False, "error": wording.MUSIC_SETUP_REFUSED}
         return web.json_response(out, status=200 if out.get("ok") else 502)
 
 
@@ -242,7 +286,7 @@ class MusicProxyView(HomeAssistantView):
         if not base:
             return web.Response(status=404)
         if not allowed(request):
-            return web.Response(status=401, text=wording.MUSIC_OPEN_FROM_SIDEBAR)
+            return web.Response(status=401, text=wording.MUSIC_OPEN_FROM_HOUSE)
         target = f"{base}/{path}" + (f"?{request.query_string}" if request.query_string else "")
         headers = {k: v for k, v in request.headers.items() if k.lower() not in _DROP_REQ}
         session = async_get_clientsession(hass)

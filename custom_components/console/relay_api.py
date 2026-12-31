@@ -1,7 +1,10 @@
 """What the relay may ask of this box, over the tunnel, as a Home Assistant administrator.
 
-- POST /api/console/relay/config: hand over the household's inference key, plan and spend. The answer
+- POST /api/console/relay/config: hand over the household's inference key, plan and spend, and the tokens for what
+  this box asks of the site itself: `browser`, `vault`, `search` and `adapters`, each {token, expires_at}. The answer
   carries this month's usage summary, so one round trip does both.
+  It also says where the agent's loop runs (`harness`: "box" or "cloud", the operator's choice) and brings what opens
+  a turn in the cloud (`agent`: a token and when it ends, like `browser`). state.py keeps both; harness.py uses them.
 - GET  /api/console/relay/status: versions, the cloud agent's state and the usage summary, and the
   batch of topic counts waiting to go (labels from a fixed list; the relay adds them to one total for
   all houses and tells this box in the next handover that it can forget the batch).
@@ -102,6 +105,7 @@ class ConfigView(HomeAssistantView):
         await data.nudges.point_home_at_the_site()
         await data.async_save_now()
         hass.async_create_task(data.browsers.settle_owed(), "console: saved website sign-ins still to erase")
+        hass.async_create_task(data.vault.settle(), "console: the vault's sealed copy")
         return self.json(_report(hass, data))
 
 
