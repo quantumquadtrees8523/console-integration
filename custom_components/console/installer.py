@@ -298,7 +298,7 @@ class Installer:
         # --- the house's own music (music_spotify.py): there, Spotify is connected by Console, not through these pages ---
         from . import music_spotify  # noqa: PLC0415 (it reads this file)
 
-        if flow_id is None and (own := await music_spotify.setup_for(self, domain, user_id, language)) is not None:
+        if (own := await music_spotify.setup_for(self, domain, user_id, language, flow_id)) is not None:
             return own
         self._put_away()
         for setup in self.setups.values():

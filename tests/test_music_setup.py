@@ -20,10 +20,10 @@ from homeassistant.setup import async_setup_component
 
 from homeassistant.components.lovelace.const import LOVELACE_DATA
 
-from custom_components.console import dashboard, music, music_app, music_setup, music_spotify, wording
+from custom_components.console import catalog, dashboard, music, music_app, music_setup, music_spotify, wording
 from custom_components.console.const import DOMAIN
 
-from .music_server import HERE, SHIPPED, Server, console, entries, home_assistants_setup, looked, owner
+from .music_server import HERE, SHIPPED, Server, console, entries, found_on_the_network, home_assistants_setup, looked, owner
 
 REAL_GAPS_S = music_setup.GAPS_S  # before a test shortens them
 
@@ -391,6 +391,52 @@ async def test_home_assistants_own_sign_in_page_is_answered_for_the_person(hass,
     assert linker.state == music_setup.LINKED
     assert server.tokens[entries(hass)[0].data["token"]] == "Home Assistant"
     assert hass.config_entries.flow.async_progress() == []
+
+
+async def test_a_home_assistant_that_takes_the_address_at_once_is_answered_too(hass, aioclient_mock, its_setup):
+    """2026.10.4's first step takes the address it was started with. 2026.12.4's drops it and asks (every other test here)."""
+    its_setup.TAKES_ADDRESS_FIRST = True
+    its_setup.server = Server(aioclient_mock)
+    await owner(hass)
+    assert (await console(hass)).state == music_setup.LINKED
+    assert entries(hass)[0].data["url"] == HERE and hass.config_entries.flow.async_progress() == []
+
+
+async def test_nobody_is_offered_the_music_the_box_came_with(hass, aioclient_mock, its_setup):
+    """Home Assistant finds the box's own server on the network before Console has linked it (a new box, 2026-12-31:
+    it was among "Look what I found!"). It isn't anyone's to add. Somebody else's server still is."""
+    its_setup.server = server = Server(aioclient_mock, up=False)
+    await owner(hass)
+    linker = await console(hass)
+    server.up, server.window = True, False  # it answers, and can't be linked yet
+    assert await linker.ensure() == music_setup.CLOSED
+    await found_on_the_network(hass)
+    assert await catalog.found(hass) == []
+    other = await found_on_the_network(hass, "a-neighbour", "http://10.0.0.9:8095")
+    assert [row["flow_id"] for row in await catalog.found(hass)] == [other]
+
+    server.window = True
+    assert await linker.ensure() == music_setup.LINKED  # and linking it takes its page away for good
+    assert [flow["flow_id"] for flow in hass.config_entries.flow.async_progress()] == [other]
+
+
+async def test_before_the_first_look_a_shipped_box_offers_no_music(hass, aioclient_mock, its_setup, monkeypatch):
+    its_setup.server = Server(aioclient_mock)
+    linker = music_setup.Linker(hass)
+    hass.data[music_setup.DATA] = linker
+    await found_on_the_network(hass)
+    assert len(await catalog.found(hass)) == 1  # a house that wasn't shipped with music: it's a person's to add
+    linker.shipped = True
+    assert await catalog.found(hass) == []
+
+
+async def test_music_with_somebodys_own_account_is_still_offered(hass, aioclient_mock, its_setup):
+    """Only a person can sign in to that, so its page stays."""
+    its_setup.server = Server(aioclient_mock, users={"dana": "a password of their own"})
+    await owner(hass)
+    assert (await console(hass)).state == music_setup.THEIRS
+    flow_id = await found_on_the_network(hass)
+    assert [row["flow_id"] for row in await catalog.found(hass)] == [flow_id]
 
 
 async def test_a_setup_page_nobody_read_is_not_guessed_at(hass, aioclient_mock, its_setup, caplog):
