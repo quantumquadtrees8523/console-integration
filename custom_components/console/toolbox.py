@@ -32,6 +32,13 @@ _WORDS = {
 }
 _FIND = {group: re.compile(rf"\b(?:{words})\b", re.IGNORECASE) for group, words in _WORDS.items()}
 
+# A screen in the chat (screens.py; owner, 2026-12-30), one block: it comes out with the devices' tools, with Console's
+# own, and with the welcome's, and talk of a password, a key or options brings Console's own out.
+for _group in ("devices", "console", "notes_and_skills"):
+    GROUPS[_group] += ("screen",)
+_GROUPED.add("screen")
+_FIND["console"] = re.compile(rf"\b(?:{_WORDS['console']}|passwords?|keys?|options?|log ?in)\b", re.IGNORECASE)
+
 
 def for_text(text: str) -> set[str]:
     """The kinds of tool a request's own words call for."""

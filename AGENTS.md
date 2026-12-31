@@ -25,7 +25,12 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   card with `front: true`, alone on a panel view) and House (Console's own cards, for looking and quick
   taps), with Devices, Routines and Notifications a tap behind House. A new feature starts as something you
   can say; it gets a screen only when looking beats asking. The chat card shows one thing at a time there:
-  the greeting, one chat, or the list of earlier chats.
+  the greeting, one chat, or the list of earlier chats. When something needs a screen, it appears in the chat,
+  under the reply that brought it (owner, 2026-12-30; "A screen in the chat" below). The House cards never send
+  anyone to Home Assistant's settings (owner, 2026-12-30): a device opens Console's own screen for it, Add opens
+  the Add tab, and a routine is written or changed by asking Console (the chat opens with the first words in the
+  box). The Devices card shows the main control someone chose on a device's screen, and the House screens leave
+  out what was hidden there.
 - Three ways in, one microphone (`www/console-call.js`): type, speak into the box (`Dictation`: the words are
   written at each pause, to read over and send) or talk and hear the answer (`Call`). It's open only from a tap
   until it stops, and what's heard is never kept as sound.
@@ -61,6 +66,36 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   password, key, code or account. What a person types goes to Home Assistant's own setup and nowhere else.
   A setup can be taken out again from the same sheet. Admins only, over HTTP because some makers send the
   person back to the address they came from.
+  Owner, 2026-12-30: the questions are drawn by one sheet (`www/console-sheet.js`), for the Add tab and for the
+  chat. `connect` in Console's own chat puts the question under its reply as a screen (`_came_of`), with no link
+  and nothing sent to a phone; anywhere else it still gives the link. The same machinery changes what's already
+  here (`Installer.change`: an integration's options, signing in again, a new address); there every page is the
+  person's, with what's there now filled in, and no model has a say. It draws times, dates, durations, colours,
+  lists, sections and the house's own rooms, devices and things by name. A page with a required part that truly
+  can't be drawn (`setup_cant_draw`) stops in plain words with one button to Home Assistant's own window: that
+  button, and Advanced in Console settings, are the only ways from Console's screens to Home Assistant's.
+- **A screen in the chat** (owner, 2026-12-30; `screens.py`, `www/console-sheet.js`): the tool `screen` lets the
+  agent put one in front of the person: a `device` (found by room and name: its name, room, parts, main control,
+  More settings, Remove with a yes), an integration's `options`, a `secret` (one box for a key or password), or an
+  `app`'s settings (an adapter's `{match, say}` list over select, switch, number and text entities). Console
+  builds every screen on the box when the card opens it; what travels beside the reply (`Turn.screen`, as
+  `choices` do) only names it, and the tool's result tells the model that it's shown and nothing else. A model
+  never writes a field and never reads one: what's typed goes to Home Assistant's setup, to the registry through
+  Sunrise's `registry_edit` (so it's in its list of changes and can be undone), or to the house's keys. Only in
+  Console's own chat, only for administrators, one open at a time, and when it closes the card says in a line
+  what was done. Three small joins are the integrator's: `screens.connect_vault`, `screens.connect_apps`, and
+  `screens._by_hand`, which does enable, disable, hide and show until Sunrise's `registry_edit` has those ops.
+- **Console's own look** (owner, 2026-12-30: "they should be ours"; `www/console-shell.js`, loaded on every page):
+  Home Assistant's sidebar is hidden through its own always-hide setting, the sidebar lists Console's pages
+  only through each person's own sidebar setting, and the tab says Console. Nothing reaches into Home
+  Assistant's pages. Console settings, General, ends with Console's name and under it, smaller,
+  `wording.CREDIT`; for administrators, Advanced there is the one link to Home Assistant's own settings
+  (`tests/test_look.py` holds both). Household text says Console or "your house" wherever it meant the thing they
+  use; Home Assistant is named where that's the truth (the credit, its phone app, its own sign-in and restore).
+- **One person sets the house up at a time** (owner, 2026-12-30; `knows.onboarding`, `knows.hold_onboarding`):
+  `.storage/console` keeps who (`onboarding: {by, name, stage, at}`). The welcome is offered to administrators
+  only; another one sees "<name> is setting this house up" with Take over, which carries on from the stage
+  Sunrise's note has. A hold never ends by itself. Who holds it is never in what the relay is told.
 - **A request always ends** (`_enough` in `conversation.py`): one that goes in circles, takes too long or costs too
   much gets a last model call with no tools, to say what's done and what isn't. A tool that never comes back ends it
   too. Nobody waits on a spinner, and one request can't use up the month.
@@ -181,6 +216,9 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
 - What Console tells the phones without being asked is in `nudges.py`: a suggested routine waiting, a
   problem Sunrise's `watch` heard (with Try to fix and Show me how), and quiet hours.
   Watching and telling never call a model; only a person's tap does.
+- The desktop app (`apps/desktop` in `console-home`) gets the same notices from `desktop.py`, over its own connection. It is
+  never registered as a phone: Home Assistant stops an automation at a step that notifies one it can't reach, and a
+  computer sleeps. What also goes to Home Assistant's own notifications isn't sent there twice (`belled`).
 - Each use of the cloud agent is an AI feature with its own switch and its cost in words (`features.py`,
   the AI features tab). A new one gets a row there. `cloud_state()` is what the relay is told: a feature
   switch never changes it.
@@ -190,6 +228,17 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
 - **A request takes only the tools and instructions it needs** (owner: "as needed on demand tool loading", `toolbox.py`).
   A new tool of Console's or Sunrise's goes in one of its groups, or it is read by the model on every call. Thinking is
   off unless the request needs it (`router.needs_thought`), and the soonest provider is asked for, within `MAX_PRICE`.
+- **The agent's loop can run in the cloud** (owner, 2026-12-30; `harness.py`, console-home `protocol/harness.md`). When the
+  handover says `harness: "cloud"`, a request opens one socket to Console's relay, and asking the model and deciding what
+  to ask it next happens there. Everything else stays on the box and is the same code either way: what a request is made
+  from, every tool behind its guards, the chat's memory, Stop, and how a request ends. `harness.Cloud.complete` stands
+  where `openrouter.complete` stands in the loop in `conversation.py`, so a guard, a count or an ending put in that loop
+  holds for both: don't make a second loop, and don't ask a model from that loop except through it. The box's own loop
+  is the default and the fallback: a socket that can't be opened, or closes before a word or a call, changes nothing
+  anyone sees. After that, a drop ends the request with what was done. The household's switches are held here, not at
+  the relay: with cloud access, AI or the cloud agent off, no socket is opened. What a person says then passes through
+  the relay's memory, which keeps and logs none of it, and a house set this way is told so wherever it is told what
+  leaves the box (`wording.HARNESS_PASSES`). Nothing of a turn is logged here either.
 - Usage is shown to a household in credits (one cent each, `credits.py`), never dollars. A plan's price stays in dollars.
 - Usage is counted in one place, `metrics.py`, and everything reports through it: every request
   (`ConsoleData.count_turn`), every tool any agent calls, Console's own or Claude and Claude Code through the

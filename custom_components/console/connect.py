@@ -20,7 +20,8 @@ from homeassistant.loader import async_get_application_credentials, async_get_cu
 from homeassistant.util import slugify
 
 from . import extras, wording
-from .const import DOMAIN
+from .const import DOMAIN, PATH_CHAT
+from .state import PATH
 
 if TYPE_CHECKING:
     from .installer import Setup
@@ -28,6 +29,7 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 ADD = "/config/integrations/dashboard/add?domain="  # Home Assistant's own setup window
+ENTRY = "/config/integrations/integration/"  # and its own page of one thing that's already here
 SCREEN = "/console-home/add?setup="  # Console's: it only opens a setup that's already going, or offers to start one
 CREDENTIALS = "application_credentials"  # where Home Assistant keeps the keys somebody saved
 PROVIDER_S = 5  # how long Home Assistant's cloud has to say which services it signs in to
@@ -135,9 +137,12 @@ def phones_of(hass: HomeAssistant, user_id: str | None) -> dict[str, str]:
 async def _to_phones(hass: HomeAssistant, setup: Setup) -> list[str]:
     """Send the link to the asker's own phones and nobody else's. They asked for it, so quiet hours don't hold it."""
     sent, link = [], f"{SCREEN}{setup.domain}&at={setup.id}"
+    title, tag = wording.setup_needs_you(setup.name), f"console_connect_{setup.domain}"
+    if setup.user_id:
+        hass.data[DOMAIN].desktops.tell({"tag": tag, "title": title, "message": wording.CONNECT_TAP, "url": link}, user_id=setup.user_id)
     for action, name in phones_of(hass, setup.user_id).items():
-        note = {"title": wording.setup_needs_you(setup.name), "message": wording.CONNECT_TAP,
-                "data": {"tag": f"console_connect_{setup.domain}", "group": "console", "url": link, "clickAction": link}}
+        note = {"title": title, "message": wording.CONNECT_TAP,
+                "data": {"tag": tag, "group": "console", "url": link, "clickAction": link}}
         await hass.services.async_call("notify", action, note, blocking=False)
         sent.append(name)
     return sent
@@ -200,6 +205,10 @@ async def fetch(hass: HomeAssistant, extra: extras.Extra, user_id: str | None, a
 async def _came_of(hass: HomeAssistant, setup: Setup, out: dict[str, Any], wait: float, agent: bool) -> dict[str, Any]:
     """What a setup came to, once it's over, needs its person, or has taken as long as a reply can wait."""
     name, screen = out["service"], f"{SCREEN}{setup.domain}&at={setup.id}"
+    # In Console's own chat the question is shown under the reply (screens.py), so nothing is sent to a phone.
+    here = PATH.get() == PATH_CHAT and not agent
+    needs = wording.SETUP_NEEDS_HERE if here else wording.SETUP_NEEDS
+    shown = {"screen": {"show": "setup", "domain": setup.domain, "title": name}} if here else {}
     if agent:  # opened from another app, so with the house's own address in front
         screen = f"{hass.data[DOMAIN].data.get('site') or ''}{screen}"
     await hass.data[DOMAIN].installer.settled(setup, wait)
@@ -207,13 +216,14 @@ async def _came_of(hass: HomeAssistant, setup: Setup, out: dict[str, Any], wait:
     if setup.status == "done":
         return out | {"ok": True, "status": "done", "did": did, "says": setup.result["says"]}
     if setup.status == "stopped" and setup.result.get("broke"):  # a few only start from a page (Plex): the button opens it there
-        return out | {"ok": True, "status": "needs_person", "needs": wording.SETUP_NEEDS["start"], "kind": "start", "link": screen, "label": wording.setup_start(name)}
+        return out | {"ok": True, "status": "needs_person", "needs": needs["start"], "kind": "start"} | (shown or {"link": screen, "label": wording.setup_start(name)})
     if setup.status == "stopped":
         return out | {"ok": False, "status": "stopped", "why": setup.result["why"]} | {k: setup.result[k] for k in ("link", "label") if k in setup.result}
     waiting = setup.status == "yours"
-    return out | {"ok": True, "status": "needs_person" if waiting else "working", "did": did, "link": screen,
-                  "label": wording.setup_go_on_with(name) if waiting else wording.setup_watch(name),
-                  **({"needs": wording.SETUP_NEEDS[setup.ask["kind"]], "kind": setup.ask["kind"], "sent_to": await _to_phones(hass, setup)} if waiting else {})}
+    to_tap = {} if here and waiting else {"link": screen, "label": wording.setup_go_on_with(name) if waiting else wording.setup_watch(name)}
+    return out | {"ok": True, "status": "needs_person" if waiting else "working", "did": did, **to_tap,
+                  **({"needs": needs[setup.ask["kind"]], "kind": setup.ask["kind"], "sent_to": [] if here else await _to_phones(hass, setup),
+                      **({"screen": shown["screen"] | {"id": setup.id}} if here else {})} if waiting else {})}
 
 
 async def start_found(hass: HomeAssistant, domain: str, flow_id: str, name: str, user_id: str | None) -> dict[str, Any]:
@@ -229,5 +239,6 @@ def says(came: dict[str, Any], fetched: bool = True) -> str:
     if came["status"] == "stopped":
         return came["why"]
     if came["status"] == "needs_person":
-        return f"{(wording.setup_is_in if fetched else wording.setup_is_ready)(came['service'])} {wording.SETUP_NOW[came['kind']]}"
+        now = wording.SETUP_HERE if PATH.get() == PATH_CHAT and came.get("screen") else wording.SETUP_NOW
+        return f"{(wording.setup_is_in if fetched else wording.setup_is_ready)(came['service'])} {now[came['kind']]}"
     return wording.setup_still(came["service"])
