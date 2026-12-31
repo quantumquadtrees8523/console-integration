@@ -150,6 +150,18 @@ async def test_the_sign_in_carries_music_assistants_pkce_challenge(hass, aioclie
     assert token is not None and token.user.id == hass_admin_user.id
 
 
+async def test_a_sign_in_left_from_before_the_box_was_set_up_again_is_replaced(hass, aioclient_mock, hass_client):
+    """The browser keeps Music Assistant's sign-in per site, and the site is the same for the next box. Taken as good,
+    it would leave them at Music Assistant's own sign-in page, whose button opens 127.0.0.1."""
+    server = Server(aioclient_mock, at=MA_URL, users={"sam": "a password"}, linked=True)
+    await _setup(hass)
+    admin = await hass_client()
+    left = await (await admin.post("/api/console/music/session", json={"held": MA_TOKEN})).json()
+    assert left["code"] in server.tokens and left["code"] != MA_TOKEN
+    kept = await (await admin.post("/api/console/music/session", json={"held": left["code"]})).json()
+    assert kept["code"] is None  # one it still takes is left as it is
+
+
 async def test_connecting_music_assistant_to_home_assistant_once(hass, aioclient_mock, hass_client):
     state = _ma(aioclient_mock, linked=False)
     await _setup(hass)

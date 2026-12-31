@@ -7,7 +7,7 @@ password. Its address is the one Home Assistant's own music_assistant integratio
 
 - POST /api/console/music/session (an HA login, admins only) gives the browser a short-lived cookie for
   /console_music/, says whether Spotify is connected (so the page can offer it: music_spotify.py) and, when
-  asked (`fresh`), signs the person in to Music Assistant with their HA account:
+  asked (`fresh`) or when the sign-in the browser kept (`held`) no longer works, signs the person in to Music Assistant with their HA account:
   Music Assistant's own "Sign in with Home Assistant" (its `homeassistant` login provider), with the
   authorization code made here for the person already signed in instead of on a page the browser visits.
   Music Assistant's web app takes the token as `?code=` and keeps it.
@@ -198,6 +198,16 @@ def home_button(hass: HomeAssistant, admins: list[str] | None) -> list[dict]:
              "visibility": [{"condition": "user", "users": list(admins)}]}]
 
 
+async def _still_good(hass: HomeAssistant, held: str) -> bool:
+    """Whether Music Assistant still takes the sign-in a browser kept. One from before a box was set up again looks
+    fine and isn't, and then its app would show its own sign-in page, which nobody here can use."""
+    try:
+        await _rpc(hass, held, "auth/me")
+    except Refused as refused:
+        return refused.status != 401
+    return True
+
+
 async def link(hass: HomeAssistant, user, ma_token: str, base: str = "") -> dict:
     """Connect Music Assistant to Home Assistant (its Home Assistant plugin) so its Home Assistant login works."""
     if PROVIDER in await _providers(hass, base):
@@ -234,7 +244,8 @@ class MusicSessionView(HomeAssistantView):
         try:
             out["ha_login"] = PROVIDER in await _providers(hass)
             out["up"] = True
-            if out["ha_login"] and (body or {}).get("fresh"):
+            held = str((body or {}).get("held") or "")
+            if out["ha_login"] and ((body or {}).get("fresh") or (held and not await _still_good(hass, held))):
                 out["code"] = await sign_in(hass, user)
             if out["ha_login"]:  # whether its page offers "Connect Spotify" (music_spotify.py)
                 from . import music_spotify  # noqa: PLC0415 (it reads this file)

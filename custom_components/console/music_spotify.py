@@ -379,17 +379,20 @@ async def connected(hass: HomeAssistant, user, token: str | None = None) -> bool
         return None
 
 
-async def _music_itself(installer, user_id: str | None, language: str) -> Setup | None:
-    """Someone tapped Music Assistant on the music shelf. On a box that came with it there is nothing to ask: it is
-    linked now, or it will be at the box's next start. None anywhere else: Home Assistant's own pages, as before."""
+async def _music_itself(installer, user_id: str | None, language: str, found: bool = False) -> Setup | None:
+    """Someone tapped Music Assistant on the music shelf, or among what was found (`found`: it is this box's own). On a
+    box that came with it there is nothing to ask: it is linked now, or it will be at the box's next start, or in a
+    minute. None anywhere else: Home Assistant's own pages, as before."""
     linker = music_setup.of(installer.hass)
     state = await linker.put_back() if linker else None
-    if state not in (music_setup.LINKED, music_setup.CLOSED):
+    # What only Console can finish never becomes Home Assistant's pages: they end at a sign-in no one here has.
+    later = state in (music_setup.CLOSED, music_setup.UNSURE) or (found and state in (music_setup.ABSENT, music_setup.WAITING))
+    if state != music_setup.LINKED and not later:
         return None
     setup = Setup(music_app.MA, "Music Assistant", user_id, language)
     installer.setups[setup.id] = setup
-    if state == music_setup.CLOSED:
-        installer._stop(setup, wording.MUSIC_NOT_YET[state])
+    if later:
+        installer._stop(setup, wording.MUSIC_NOT_YET[state] if state == music_setup.CLOSED else wording.MUSIC_NO_SETUP)
     else:
         setup.status = "done"
         setup.entry_id = next((entry.entry_id for entry in installer.hass.config_entries.async_entries(music_app.MA)), None)  # for "Take it out again"
@@ -398,9 +401,21 @@ async def _music_itself(installer, user_id: str | None, language: str) -> Setup 
     return setup
 
 
-async def setup_for(installer, domain: str, user_id: str | None, language: str) -> Setup | None:
-    """The installer's setup of Spotify, when the house's own music takes it (installer.start). None: not this one."""
+@callback
+def _found_own(hass: HomeAssistant, flow_id: str) -> bool:
+    """Whether what was tapped is the box's own music. On a box that came with it, one that is gone is too: it was
+    linked while the list was on somebody's screen."""
+    flow = next((flow for flow in hass.config_entries.flow.async_progress_by_handler(music_app.MA) if flow["flow_id"] == flow_id), None)
+    linker = music_setup.of(hass)
+    return music_setup.finds_own(hass, flow) if flow else bool(linker and linker.shipped)
+
+
+async def setup_for(installer, domain: str, user_id: str | None, language: str, flow_id: str | None = None) -> Setup | None:
+    """The installer's setup of Spotify, when the house's own music takes it (installer.start). None: not this one.
+    With `flow_id`, something found on the network was tapped: only the box's own music is Console's then."""
     hass = installer.hass
+    if flow_id is not None:
+        return await _music_itself(installer, user_id, language, found=True) if domain == music_app.MA and _found_own(hass, flow_id) else None
     if domain == music_app.MA and not hass.config_entries.async_entries(domain):
         return await _music_itself(installer, user_id, language)
     if not await takes(hass, domain):

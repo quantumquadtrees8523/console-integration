@@ -159,6 +159,12 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   mark also loads Console before it is set up (`async_setup`): only that account is made then, as the house's own,
   and the rest follows the claim. If that window was missed, Console waits for the next start (`state` is `closed`),
   or for whatever starts Music Assistant again to ask for another look at `/api/console/music/setup`.
+  Until it is linked, Home Assistant finds the box's own server on the network. It is never offered, on any screen or in
+  the chat (`music_setup.finds_own`; owner, 2026-12-31: "we shouldn't need to set up music assistant here"), and a tap on
+  an old list links it or says to try again: never Home Assistant's own pages for it, which end at Music Assistant's
+  sign-in page. That page's "Sign in with Home Assistant" opens 127.0.0.1:8123, the one address Music Assistant has for
+  Home Assistant and right only on the box, so don't send anyone there. A sign-in a browser kept from before a box was set
+  up again is checked and replaced when the Music page opens (`held`), for the same reason.
   The Music page is reached from the House screen (`music_app.home_button`, admins only, because the sidebar is
   hidden) and left with its own back button; music somebody took out again stays out until they add it.
   "Connect Spotify" is one of the installer's setups, walked by `music_spotify.Connect`, so in the chat it is a
@@ -168,8 +174,11 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   Pairing" in their Spotify app. A page nobody read is never guessed at: the setup stops and its button opens the
   Music page. Words about music name no server, address, port, provider or container
   (`test_nothing_a_household_reads_about_music_is_technical`). All of it was read from Music Assistant 2.11.3's
-  source (`music_setup.READ_FROM`) and run against a stand-in (`tests/music_server.py`), never a real server or a real
-  Spotify account. When that version moves, read `controllers/webserver/controller.py` (`/setup`, `/info`),
+  source (`music_setup.READ_FROM`) and run against a stand-in (`tests/music_server.py`), never a real
+  Spotify account. The pages Home Assistant's own music_assistant setup shows change between its versions: 2026.12.4, which
+  boxes ship with, asks for the address on a page 2026.10.4, which the tests run on, didn't have, and no box linked its
+  music until 0.43.1. So when the Home Assistant on the boxes moves, read its `music_assistant/config_flow.py` too. When
+  Music Assistant's version moves, read `controllers/webserver/controller.py` (`/setup`, `/info`),
   `providers/hass/setup_flow.py` and `providers/spotify/setup_flow.py` again, and change the stand-in with the code.
 - **Everything can be stopped** (`stop.py`; owner, 2026-12-23: "all chats should be cancelable"): the Stop button,
   "stop" typed or said, and Escape. The model's answer is cut off, no new tool starts, and a tool already running

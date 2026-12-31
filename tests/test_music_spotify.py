@@ -19,8 +19,43 @@ from custom_components.console import catalog, connect, music_app, music_setup, 
 from custom_components.console.const import DOMAIN
 
 from .conftest import link
-from .music_server import KEY, SPOTIFY_PAGE, Server, console, home_assistants_setup, looked, owner, until
+from .music_server import KEY, SPOTIFY_PAGE, Server, console, found_on_the_network, home_assistants_setup, looked, owner, until
 from .test_chat import chat
+
+async def test_tapping_the_boxs_own_music_among_what_was_found_never_asks_for_a_sign_in(hass, aioclient_mock, its_setup):
+    """A list that was drawn before Console linked it, or by an older one, still has its tile. Home Assistant's pages for
+    it end at Music Assistant's sign-in page, whose button opens 127.0.0.1 on the person's own computer."""
+    its_setup.SIGN_IN_PAGE = True
+    its_setup.server = server = Server(aioclient_mock, window=False)
+    sam = await owner(hass)
+    await console(hass)
+    flow_id, installer = await found_on_the_network(hass), hass.data[DOMAIN].installer
+
+    early = await installer.start("music_assistant", sam.id, "en", flow_id)
+    assert early.status == "stopped" and early.result["why"] == wording.MUSIC_NOT_YET["closed"] and early.ask is None
+    server.up = False
+    gone = await installer.start("music_assistant", sam.id, "en", flow_id)
+    assert gone.status == "stopped" and gone.result["why"] == wording.MUSIC_NO_SETUP and gone.ask is None
+    server.up = server.window = True
+    setup = await installer.start("music_assistant", sam.id, "en", flow_id)
+    assert setup.status == "done" and setup.result["says"] == wording.MUSIC_READY
+    late = await installer.start("music_assistant", sam.id, "en", flow_id)  # linked while the list was on screen
+    assert late.status == "done" and len(hass.config_entries.async_entries("music_assistant")) == 1
+
+
+async def test_somebody_elses_music_found_on_the_network_is_a_persons_to_sign_in_to(hass, aioclient_mock, its_setup):
+    its_setup.SIGN_IN_PAGE = True
+    its_setup.server = Server(aioclient_mock, window=False)
+    sam = await owner(hass)
+    await console(hass)
+    flow_id = await found_on_the_network(hass, "a-neighbour", "http://10.0.0.9:8095")
+    installer = hass.data[DOMAIN].installer
+    setup = await installer.start("music_assistant", sam.id, "en", flow_id)
+    await until(asks(setup, "do"))
+    await installer.answer(setup.id, {})
+    await until(asks(setup, "sign_in"))
+    assert setup.ask["kind"] == "sign_in" and setup.ask["link"].startswith("http://10.0.0.9:8095/")
+
 
 THEIR_OWN = "http://ma.test:8095"
 

@@ -13,7 +13,7 @@ from homeassistant.config_entries import SOURCE_USER
 from homeassistant.core import HomeAssistant
 from homeassistant.loader import async_get_integration_descriptions
 
-from . import connect, extras, wording
+from . import connect, extras, music_setup, wording
 
 # What homes have, in the order they tend to have it. A shelf shows only what this Home Assistant knows.
 SHELVES = {
@@ -94,6 +94,8 @@ def _found(hass: HomeAssistant, rows: dict[str, dict[str, Any]]) -> list[dict[st
     for flow in hass.config_entries.flow.async_progress():
         context = flow.get("context") or {}
         if context.get("source") in (SOURCE_USER, "reauth", "reconfigure", "import"):
+            continue
+        if music_setup.finds_own(hass, flow):  # the music this box came with: Console links it, and nobody is asked to
             continue
         name = rows.get(flow["handler"], {}).get("name") or flow["handler"].replace("_", " ").title()
         device = str((context.get("title_placeholders") or {}).get("name") or "")

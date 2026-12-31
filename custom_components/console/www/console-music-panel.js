@@ -77,7 +77,8 @@ class ConsoleMusicPanel extends HTMLElement {
     this._phase = "loading";
     this._render();
     try {
-      const s = await this._post("/api/console/music/session", { fresh: !heldToken(localStorage.getItem(MA_TOKEN)) });
+      const held = heldToken(localStorage.getItem(MA_TOKEN)); // the box checks it: it may be from before the box was set up again
+      const s = await this._post("/api/console/music/session", held ? { held } : { fresh: true });
       if (!s.up) this._phase = "down";
       else { this._haLogin = !!s.ha_login; this._spotify = s.spotify; this._show(s.path || "/console_music/", s.code); }
     } catch (e) {
