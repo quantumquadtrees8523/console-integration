@@ -13,10 +13,13 @@ Console is the opinionated way to run a home on [Home Assistant](https://www.hom
   switches), with a `Console` theme behind them. See "The Home dashboard's cards" below.
 - **Console settings** in the sidebar: your plan, this month's usage, exactly what is sent out, and a
   switch for each AI feature with what it tends to cost.
-- **Music Assistant** in the sidebar, for admins, when Home Assistant has a Music Assistant: its own app
+- **Music** in the sidebar, for admins, when Home Assistant has a Music Assistant: its own app
   (music sources, speakers, library), relayed by Home Assistant so it opens at home and through the relay,
-  and signed in with your Home Assistant login. The first time, sign in to Music Assistant once there and
-  press **Use my Home Assistant login**.
+  and signed in with the login you use for the house. On a box that comes with Music Assistant, Console
+  links it by itself: nothing to type, nothing to restart. **Connect Spotify** (said in the chat, or tapped
+  on that page or the Add tab) starts with signing in to Spotify, at home, and Console answers every part
+  of the setup that isn't yours. A Music Assistant somebody set up by hand, with an account of its own,
+  keeps the one-time button there: sign in to it once and press **Use my house login**.
 - **The link to Console's relay**, which hands this house its own short-lived model key and reads back
   monthly totals. No message is ever sent to the relay; the chat card's history stays on the box.
 
