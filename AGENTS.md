@@ -63,7 +63,10 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   Home Assistant's own setup itself. It hands over only for what a person alone can do (a sign-in on the maker's page, a
   key the house doesn't hold yet, a button on the thing, an address it couldn't find), and says which. A field the house's
   keys already hold the answer to is filled by the box (owner, 2026-12-30; `Installer.fill`, `connect`'s `fill`): the agent
-  writes `vault:<id>`, never a value; a secret goes only into a field that asks for one; and the vault remembers which
+  writes `vault:<id>`, never a value; a secret goes only into a field that asks for one (`vault.takes`: one the
+  integration itself types as dots, or one whose name says so in a whole part, like `api_key`, and never one whose value
+  gets shown, like `zip_code`, `key_id` or `public_key`: a setup names itself after such a field, and names are shown and
+  told to models; when unsure it is no, and the person is asked); and the vault remembers which
   setup got it (`used_by`), so a new key can follow. Rules do most of it; the
   house's quick model only picks among a page's own plain options, and never sees a field that is, or might be, a
   password, key, code or account. What a person types goes to Home Assistant's own setup and nowhere else.

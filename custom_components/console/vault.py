@@ -105,8 +105,18 @@ _MAKES = string.ascii_letters + string.digits  # what a made-up password is made
 MADE_LENGTH = 24
 # A setup's field that a username goes in, and the one a secret goes in (installer.py asks the same of its pages).
 ACCOUNT = re.compile(r"user(name)?$|e-?mail|login|account", re.IGNORECASE)
-# A setup's fields whose value ends up where people read it. A secret never goes in one, whatever asked for that.
-SHOWN = re.compile(r"user|e-?mail|login|account|phone|name|title|label|host|address|url|(?:^|_)ip(?:_|$)|port|path|region|country|language", re.IGNORECASE)
+# A field that isn't typed as dots takes a secret only when a whole part of its name says it is one (`api_key`,
+# `access_token`, `pin`), and never when any of it says its value ends up where people read it (`key_id`, `public_key`,
+# `zip_code`, `token_url`): a setup makes its own name out of such a field, and names are shown and told to models.
+# When unsure it is no, and the person is asked.
+SECRET_NAME = re.compile(r"(?:^|[_.\s-])(?:password|passwd|passcode|passphrase|token|secret|api_?key|key|psk|pin|otp)(?:$|[_.\s-])", re.IGNORECASE)
+SHOWN = re.compile(
+    r"user|e-?mail|login|account|phone|name|title|label|host|address|url|uri|(?:^|[_.\s-])ip(?:$|[_.\s-])|port|path|file|region|country|language"
+    r"|(?<!pass)code|zip|post|station|place|city|town|street|location|area|zone|site|domain|server|broker|topic|description|prefix|suffix"
+    r"|(?:^|[_.\s-])id(?:$|[_.\s-])|ident|uuid|serial|model|device|entity|public|pub(?:$|[_.\s-])|type|hint|number|version|expir|length",
+    re.IGNORECASE,
+)
+_CAMEL = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")  # apiKey is api_key
 
 
 class Refused(ValueError):
@@ -597,10 +607,10 @@ class Vault:
     def _value(entry: dict[str, Any], field: str) -> str:
         return str(entry.get("username") or "") if takes(field) == "username" else str(entry.get("secret") or "")
 
-    def value_for(self, entry_id: str, field: str, label: str = "", hidden: bool = False) -> str | None:
+    def value_for(self, entry_id: str, field: str, hidden: bool = False) -> str | None:
         """What of an entry goes in a setup's field: its secret where the field is one, its username where the field asks
         for the account, and nothing anywhere else. A secret never goes where it would be shown as a name."""
-        entry, what = self._entries.get(entry_id), takes(field, label, hidden)
+        entry, what = self._entries.get(entry_id), takes(field, hidden)
         return str(entry.get(what) or "") or None if entry and what else None
 
     async def _reauthenticate(self, config_entry: ConfigEntry, fields: dict[str, str]) -> bool:
@@ -701,11 +711,13 @@ class Vault:
         return wording.vault_rolled(label, pushed.updated, pushed.failed)
 
 
-def takes(field: str, label: str = "", hidden: bool = False) -> str | None:
-    """Which part of an entry a setup's field takes: "secret", "username", or None for a field that is neither."""
-    from .installer import SECRET  # noqa: PLC0415 (it reads this file)
-
-    if hidden or SECRET.search(f"{field} {label}"):
+def takes(field: str, hidden: bool = False) -> str | None:
+    """Which part of an entry a setup's field takes: "secret", "username", or None for a field that is neither.
+    `hidden`: the integration itself asks for it as a password, typed as dots on its own page
+    (`installer.asked_as_passwords`), and not merely one whose name sounds like one. Any other field is judged by its
+    name alone (`SECRET_NAME`, `SHOWN`), never by the words beside it."""
+    name = _CAMEL.sub("_", field)
+    if hidden or (SECRET_NAME.search(name) and not SHOWN.search(name)):
         return "secret"
     return "username" if ACCOUNT.search(field) else None
 
@@ -716,21 +728,32 @@ def takes(field: str, label: str = "", hidden: bool = False) -> str | None:
 
 
 def reference_for(hass: HomeAssistant, integration: str, field: str, site: str | None) -> str | None:
-    """`adapters.vault_reference`: the one key the house keeps for the website an adapter names, as `vault:<id>`, for
-    the setup's field the record says is a key (the installer then hides that field). None when the record names no
-    website, when the field is one whose value gets shown (a name, an account, an address), and when the house keeps
-    none for that website or more than one: then the person is asked, as before. Never by an entry's name, and never a
-    guess between two."""
+    """`adapters.vault_reference`: the one key the house keeps for the website an adapter names, as `vault:<id>`, for a
+    field of the setup now under way. None, and the person is asked as before, unless all of this holds:
+
+    - the adapter is one Console ships (vetted). One that came from the site is data from outside: it may word the
+      question, but it can't name a website and have what the house keeps for it put into a setup of its choosing;
+    - the website is the one that record itself names for its key;
+    - the field takes a secret (`takes`): the integration asks for it as a password, or its name says it is one. A
+      field whose value gets shown never does, whatever the record says;
+    - the house keeps exactly one for that website. Never by an entry's name, and never a guess between two."""
+    from . import adapters  # noqa: PLC0415 (it reads this file)
+    from .installer import asked_as_passwords  # noqa: PLC0415 (it reads this file)
+
     data = hass.data[DOMAIN]
-    if not site or (takes(field) != "secret" and SHOWN.search(field)):
+    record = (found.of(integration, setting_up=True) if (found := adapters.get(hass)) is not None else None) or {}
+    named = ((record.get("setup") or {}).get("needs_key") or {}).get("site")
+    if record.get("tier") != "vetted" or not site or not named or host_of(site) != host_of(named):
         return None
-    found = data.vault.for_site(site)
-    if len(found) != 1:
+    working = [setup for setup in data.installer.setups.values() if setup.domain == integration and setup.status == "working"]
+    if not working or any(takes(field, field in asked_as_passwords(setup)) != "secret" for setup in working):
         return None
-    for setup in data.installer.setups.values():  # so a new key can follow this one there (Installer._finish, Vault.push)
-        if setup.domain == integration and setup.status == "working":
-            setup.from_vault[field] = found[0]["id"]
-    return f"vault:{found[0]['id']}"
+    kept = data.vault.for_site(named)
+    if len(kept) != 1:
+        return None
+    for setup in working:  # so a new key can follow this one there (Installer._finish, Vault.push)
+        setup.from_vault[field] = kept[0]["id"]
+    return f"vault:{kept[0]['id']}"
 
 
 def value_of(hass: HomeAssistant, reference: str) -> str | None:
