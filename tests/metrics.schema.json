@@ -235,16 +235,16 @@
             "browse": {
               "$ref": "#/$defs/cell"
             },
-            "app": {
+            "vault": {
+              "$ref": "#/$defs/cell"
+            },
+            "search": {
               "$ref": "#/$defs/cell"
             },
             "screen": {
               "$ref": "#/$defs/cell"
             },
-            "vault": {
-              "$ref": "#/$defs/cell"
-            },
-            "search": {
+            "app": {
               "$ref": "#/$defs/cell"
             },
             "assist_intent": {
@@ -744,10 +744,10 @@
               "timings",
               "more_tools",
               "browse",
-              "app",
-              "screen",
               "vault",
-              "search"
+              "search",
+              "screen",
+              "app"
             ]
           }
         },

@@ -44,6 +44,7 @@ from typing import Any
 from homeassistant.core import HomeAssistant, callback
 
 from . import music_app, music_setup, wording
+from .const import DOMAIN
 from .installer import Setup
 
 _LOGGER = logging.getLogger(__name__)
@@ -60,7 +61,8 @@ WORK_S = 150  # and itself two, for fetching Spotify's player and starting up
 PAGES = 30  # more than its setup has, twice over: one that goes round in circles stops here
 OWN, OLDER = "soloist", "librespot"  # Spotify's own player, and the one it is retiring
 PAIRING = ("soloist_pairing", "playback_pairing")
-KEY_PAGE = "https://developer.spotify.com/dashboard/soloist"
+KEY_SITE = "developer.spotify.com"
+KEY_PAGE = f"https://{KEY_SITE}/dashboard/soloist"
 TERMS = "https://www.spotify.com/legal/end-user-agreement/"
 TOO_LONG = object()  # why a wait ended, when it was Console that stopped waiting
 
@@ -69,12 +71,17 @@ async def player_key(hass: HomeAssistant, user_id: str | None) -> str | None:
     """THE PLACE WHERE GETTING THE KEY PLUGS IN.
 
     The key Spotify's own player needs, which only this person's Spotify account can make (on KEY_PAGE: sign in,
-    Generate API Key). Console's agent can fetch it with its browser and keep it in the vault (vault.py and
-    browse.py, on their own branch): when those are here, this returns what the vault holds for
-    developer.spotify.com, or has the agent make one. Until then it returns None, and the person is asked to
-    paste the key once. Whatever this returns is never logged and goes only to Music Assistant.
+    Generate API Key). When the house keeps exactly one key for Spotify's developer site (vault.py: the person
+    typed it under Keys, or Console's agent made it there with its browser and kept it unread), that is the
+    key, and nobody is asked. With none, or more than one, or the vault locked, this returns None and the
+    person is asked to paste the key once. Whatever this returns is never logged and goes only to Music
+    Assistant: no model, event or store may be handed it.
     """
-    return None
+    vault = getattr(hass.data.get(DOMAIN), "vault", None)
+    if vault is None or vault.locked:
+        return None
+    kept = [row for row in vault.for_site(KEY_SITE) if row["kind"] == "key"]
+    return vault.secret(kept[0]["id"]) or None if len(kept) == 1 else None
 
 
 class _Left(Exception):

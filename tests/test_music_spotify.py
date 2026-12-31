@@ -191,6 +191,33 @@ async def test_a_key_the_agent_got_is_never_asked_of_the_person(house, monkeypat
     await until(lambda: setup.status == "done")
 
 
+async def test_the_one_key_the_house_keeps_for_spotify_is_used_and_two_are_not_guessed_between(house, hass, caplog):
+    """The vault is where the key comes from (vault.py): with exactly one kept for Spotify's developer site the
+    person is never asked for it; with two, Console doesn't choose, and asks."""
+    caplog.set_level(logging.DEBUG)
+    server, sam, installer = house
+    vault = hass.data[DOMAIN].vault
+    assert await music_spotify.player_key(hass, sam.id) is None, "nothing kept: the person is asked"
+    await vault.add(label="Spotify login", kind="login", site="spotify.com", username="sam", secret="not-this-one")
+    await vault.add(label="A note about Spotify", kind="note", note="the family plan")
+    one = await vault.add(label="Spotify player key", kind="key", site=music_spotify.KEY_PAGE, secret=KEY)
+    setup = await installer.start("spotify", sam.id, "en")
+    await until(asks(setup, "sign_in"))
+    server.signed_in()
+    await until(asks(setup, "do"))
+    await installer.answer(setup.id, {})
+    await until(asks(setup, "wait"))
+    assert server.key == KEY, "it went to Music Assistant, and no page asked the person for it"
+    assert KEY not in caplog.text and KEY not in str(setup.view())
+    server.paired()
+    await until(lambda: setup.status == "done")
+
+    await vault.add(label="Another Spotify key", kind="key", site="developer.spotify.com", secret="another-key-0001")
+    assert await music_spotify.player_key(hass, sam.id) is None, "two keys: never a guess between them"
+    await vault.forget(one["id"])
+    assert await music_spotify.player_key(hass, sam.id) == "another-key-0001"
+
+
 async def test_a_second_account_needs_only_the_sign_in_and_the_app(house):
     """Music Assistant takes over the key an earlier account brought: no yes and no key are asked again."""
     server, sam, installer = house

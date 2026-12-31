@@ -82,9 +82,7 @@ _SUNRISE_TOOLS = (
     "house_rules",
 )  # fmt: skip
 _CONSOLE_TOOLS = ("music", "dashboard", "about", "chat_history", "console_handoff", "console_escalate",
-                  "settings", "connect", "timings", "more_tools", "browse",
-                  "app")  # fmt: skip
-_CONSOLE_TOOLS += ("screen",)  # a settings screen in the chat (screens.py; owner, 2026-12-30)
+                  "settings", "connect", "timings", "more_tools", "browse")  # fmt: skip
 # Console's own tools that go by another name in the contract: the relay refuses a report with a name it doesn't know.
 COUNTED_AS = {"console_cannot": "console_handoff"}
 _SKILLS = (
@@ -98,6 +96,9 @@ _SCREENS = ("chat_card", "settings_plan", "settings_knows", "settings_features",
 
 # The house's keys and web search (vault.py, search.py, www/console-keys.js): owner, 2026-12-30.
 _CONSOLE_TOOLS += ("vault", "search")
+# A settings screen in the chat (screens.py) and an app's own ability (app.py): owner, 2026-12-30. The order of
+# these lists is the contract's (the relay's protocol/schemas/metrics.schema.json).
+_CONSOLE_TOOLS += ("screen", "app")
 _SCREENS += ("settings_keys",)
 
 # The single registration point. Kinds: features, tools, skills, agents, surfaces, screens.
