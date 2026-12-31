@@ -60,14 +60,20 @@ whether the link is Console's. Nothing here is logged above its kind: never a na
 
 Every step can be run again: each looks at what is there first.
 
-Read against Music Assistant server 2.11.3 (API schema 133) and Home Assistant 2026.10.4's music_assistant
-integration. What a real server does with it has not been seen: see AGENTS.md.
+Until that is done, Home Assistant finds the box's own server on the network like any other device. Nobody is
+offered it (`finds_own`; owner, 2026-12-31: "we shouldn't need to set up music assistant here"): its pages would send
+them to Music Assistant's sign-in, whose "Sign in with Home Assistant" opens the address Music Assistant itself uses
+for Home Assistant, the box's own 127.0.0.1, which is nothing on their phone or computer.
+
+Read against Music Assistant server 2.11.3 (API schema 133) and the music_assistant integration of Home Assistant
+2026.10.4 and 2026.12.4, whose pages differ. A real box (2026.12.4, 31 December 2026) took every step up to
+Home Assistant's own setup, which had a page this didn't know then: see AGENTS.md.
 """
 
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 import logging
 import secrets
 import time
@@ -173,6 +179,15 @@ class Linker:
             await self._show_panel()  # its page, and the way to it: there when music is, gone when it was taken out
         return self.state
 
+    @callback
+    def is_own(self, server_id: str | None) -> bool:
+        """Whether a Music Assistant found on the network is the one this box came with, which is Console's to link and
+        nobody's to add. Not one that has somebody's own account: only a person can sign in to that."""
+        if not self.shipped or self.state == THEIRS:
+            return False
+        first = (self._kept or {}).get("first") or (self._kept or {}).get("server")
+        return server_id == first if first else self.state is None  # before the first look, it can't be told apart
+
     # --- the steps --------------------------------------------------------------------------------------
 
     async def _ensure(self) -> str:
@@ -264,7 +279,10 @@ class Linker:
                 return result["result"]
             if kind is FlowResultType.ABORT:
                 return next(iter(self.hass.config_entries.async_entries(MA)), None)
-            if kind is FlowResultType.FORM and step == "auth_manual" and not result.get("errors"):
+            if kind is FlowResultType.FORM and step == "manual" and not result.get("errors"):
+                # Home Assistant from 2026.11 at the latest: it drops the address it was started with, and asks for it here.
+                result = await flows.async_configure(result["flow_id"], {"url": HERE})
+            elif kind is FlowResultType.FORM and step == "auth_manual" and not result.get("errors"):
                 result = await flows.async_configure(result["flow_id"], {"token": token})
             elif kind is FlowResultType.EXTERNAL_STEP and step == "auth":  # it would send a person to sign in: the token is that
                 result = await flows.async_configure(result["flow_id"], {"code": token})
@@ -272,6 +290,7 @@ class Linker:
                 result = await flows.async_configure(result["flow_id"])
             else:
                 break
+        _LOGGER.debug("Console: music wasn't linked (Home Assistant's setup stopped at %s)", result.get("step_id"))
         flows.async_abort(result["flow_id"])  # a page this wasn't read for: nothing is guessed
         return None
 
@@ -365,6 +384,13 @@ def says_shipped(config: Any) -> bool:
 
 def of(hass: HomeAssistant) -> Linker | None:
     return hass.data.get(DATA)
+
+
+@callback
+def finds_own(hass: HomeAssistant, flow: Mapping[str, Any]) -> bool:
+    """Whether something Home Assistant found on the network is this box's own music (`Linker.is_own`)."""
+    linker = of(hass)
+    return flow["handler"] == MA and linker is not None and linker.is_own((flow.get("context") or {}).get("unique_id"))
 
 
 async def asked(hass: HomeAssistant) -> str | None:

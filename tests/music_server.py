@@ -148,7 +148,7 @@ class Server:
         if headers.get("Authorization", "").removeprefix("Bearer ") not in self.tokens:
             return self._reply(method, url, {"error": "Authentication required"}, 401)
         handler = {
-            "config/onboard_complete": self._onboard, "auth/token/create": self._token_create, "config/providers/setup": self._provider_setup,
+            "auth/me": lambda args: (200, {"username": "whoever"}), "config/onboard_complete": self._onboard, "auth/token/create": self._token_create, "config/providers/setup": self._provider_setup,
             "config/flows/submit": self._flow_submit, "config/flows/get": self._flow_get, "config/flows/abort": self._flow_abort,
             "config/providers": self._sources, "config/providers/remove": self._source_remove,
         }.get(command)
@@ -255,19 +255,36 @@ class Server:
 
 
 class ItsSetup(config_entries.ConfigFlow):
-    """Home Assistant's own setup of Music Assistant, as 2026.10.4 has it: an address, then a sign-in. It sends a
-    person to Music Assistant's sign-in page when it was started from a browser, and asks for a token when not."""
+    """Home Assistant's own setup of Music Assistant, as 2026.12.4 has it (and 2026.11.3): its first step takes no
+    address, whatever it was started with, and asks for one on a page of its own; then a sign-in. It sends a person to
+    Music Assistant's sign-in page when it was started from a browser, and asks for a token when not. What it finds
+    on the network waits as a page for a person, under the server's own id."""
 
     VERSION = 1
     SIGN_IN_PAGE = False
+    TAKES_ADDRESS_FIRST = False  # as 2026.10.4 had it: the first step takes the address it was started with
     server: Server
 
     async def async_step_user(self, user_input=None):
+        return await self.async_step_manual(user_input if self.TAKES_ADDRESS_FIRST else None)
+
+    async def async_step_manual(self, user_input=None):
         if user_input is None:
-            return self.async_show_form(step_id="user", data_schema=vol.Schema({vol.Required("url"): str}))
+            return self.async_show_form(step_id="manual", data_schema=vol.Schema({vol.Required("url"): str}))
         self.url = user_input["url"]
-        await self.async_set_unique_id("stand-in", raise_on_progress=False)
+        await self.async_set_unique_id(self.server.server_id, raise_on_progress=False)
         self._abort_if_unique_id_configured(updates={"url": self.url})
+        return await self.async_step_auth()
+
+    async def async_step_zeroconf(self, discovery_info):
+        self.url = discovery_info["url"]
+        await self.async_set_unique_id(discovery_info["server_id"])
+        self._abort_if_unique_id_configured(updates={"url": self.url})
+        return await self.async_step_discovery_confirm()
+
+    async def async_step_discovery_confirm(self, user_input=None):
+        if user_input is None:
+            return self.async_show_form(step_id="discovery_confirm", data_schema=vol.Schema({}))
         return await self.async_step_auth()
 
     async def async_step_auth(self, user_input=None):
@@ -342,6 +359,14 @@ async def looked(hass: HomeAssistant) -> music_setup.Linker:
 
 def entries(hass: HomeAssistant):
     return hass.config_entries.async_entries("music_assistant")
+
+
+async def found_on_the_network(hass: HomeAssistant, server_id: str = "stand-in", url: str = ITS_OWN) -> str:
+    """Home Assistant hears a Music Assistant announce itself, and keeps a page about it for a person: its flow."""
+    result = await hass.config_entries.flow.async_init(
+        "music_assistant", context={"source": config_entries.SOURCE_ZEROCONF}, data={"server_id": server_id, "url": url})
+    assert result["type"] == "form", result
+    return result["flow_id"]
 
 
 async def until(true, seconds: float = 5.0) -> None:
