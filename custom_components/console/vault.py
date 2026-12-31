@@ -141,21 +141,63 @@ def ref(value: Any) -> str | None:
 
 
 def host_of(site: str) -> str:
-    """A website as its name alone: no https, no www, no page."""
-    name = re.sub(r"^[a-z]+://", "", site.strip().lower()).split("/")[0].split("@")[-1].split(":")[0]
-    return name.removeprefix("www.")
+    """A website as its name alone: no https, no www, no page, and a name in another alphabet in its xn-- form."""
+    name = re.sub(r"^[a-z]+://", "", site.strip().lower()).split("/")[0].split("@")[-1].split(":")[0].removeprefix("www.")
+    if not name.isascii():
+        with contextlib.suppress(UnicodeError):
+            name = name.encode("idna").decode("ascii")
+    return name
 
 
-# Names that many unrelated websites end in. What is kept for one of these is for that very name and nothing under it:
-# a login typed in for "co.uk" must not go to every website there. Not the whole list of them, which is thousands long.
-_SHARED = re.compile(r"(?:[a-z]{2,3}|com?|net|org|gov|edu|ac)\.[a-z]{2}|github\.io|pages\.dev|web\.app|vercel\.app|netlify\.app|herokuapp\.com|blogspot\.com|[^.]+")
+# Names that many unrelated websites sit under: co.uk, github.io, duckdns.org, s3.amazonaws.com. What is kept for one
+# of these is for that very name and nothing under it, and what is kept for a website never reaches across one. The
+# list is publicsuffix.org's, both sections, as a file beside this one (about 10,000 rules, 145 KB; a megabyte or so in
+# memory), with a few names it leaves out. It is read once, off the event loop, when the vault loads. Until then, and
+# for any name whose ending it doesn't know (.lan, .local, a typing mistake), a name is taken for a shared one: a login
+# is then used on the exact website it was kept for and nowhere else.
+SHARED_FILE = Path(__file__).parent / "shared_sites.txt"
+ALSO_SHARED = frozenset({
+    "wordpress.com", "tumblr.com", "glitch.me", "substack.com", "medium.com", "weebly.com", "wixsite.com", "squarespace.com",
+    "square.site", "livejournal.com", "typepad.com", "neocities.org", "itch.io", "bandcamp.com", "atlassian.net", "zendesk.com",
+    "freshdesk.com", "sharepoint.com", "slack.com", "my.salesforce.com", "force.com", "notion.site", "gitbook.io", "ghost.io",
+    "canva.site", "framer.website", "framer.app", "carrd.co", "home.blog", "godaddysites.com", "jimdosite.com", "mystrikingly.com",
+    "webnode.page", "bubbleapps.io", "replit.app", "repl.co", "githubusercontent.com", "googleusercontent.com", "amazonaws.com",
+    "cloudfront.net", "azurewebsites.net", "windows.net", "nabu.casa", "tplinkdns.com", "asuscomm.com", "myqnapcloud.com",
+    "quickconnect.to", "remotewd.com", "myfritz.net", "ddns.net", "hopto.org", "zapto.org", "sytes.net", "no-ip.org", "no-ip.biz",
+})  # fmt: skip
+_shared: frozenset[str] | None = None
 
 
-def part_of(host: str, kept: str) -> bool:
-    """Whether a page at `host` is the website `kept` or a part of it (`app.example.com` of `example.com`)."""
+def read_shared() -> frozenset[str]:
+    """The list, read from its file the first time. It reads a file, so not on the event loop."""
+    global _shared  # noqa: PLW0603 (read once for the whole of Home Assistant; nothing of a house is in it)
+    if _shared is None:
+        lines = SHARED_FILE.read_text(encoding="ascii").splitlines()
+        _shared = frozenset(line for line in lines if line and not line.startswith("//")) | ALSO_SHARED
+    return _shared
+
+
+def shared(name: str) -> bool:
+    """Whether many unrelated websites sit under this name, or it isn't known whether they do."""
+    labels = name.split(".")
+    if _shared is None or len(labels) < 2 or not (labels[-1] in _shared or f"*.{labels[-1]}" in _shared):
+        return True
+    return name in _shared or (f"*.{'.'.join(labels[1:])}" in _shared and f"!{name}" not in _shared)
+
+
+def part_of(host: str, kept: str, exact: bool = False) -> bool:
+    """Whether a page at `host` is the website `kept`, or, unless `exact`, a part of it (`app.example.com` of
+    `example.com`). A part only when every name from the page's own up to the kept one belongs to one owner: none of
+    them is a name unrelated websites share. So what is kept for `duckdns.org` isn't for the strangers under it, and
+    what is kept for `nabu.casa` isn't for a house under `ui.nabu.casa`."""
     if not host or not kept:
         return False
-    return host == kept or (host.endswith(f".{kept}") and not _SHARED.fullmatch(kept) and not kept.replace(".", "").isdigit())
+    if host == kept:
+        return True
+    if exact or not host.endswith(f".{kept}"):
+        return False
+    names = host.split(".")
+    return not any(shared(".".join(names[at:])) for at in range(len(names) - kept.count(".")))
 
 
 def _b64(raw: bytes) -> str:
@@ -265,6 +307,7 @@ class Vault:
         return {"rev": 0, "sent": 0, "sealed": None, "wrapped": None, "phrase_at": None, "shown": 0, "shown_at": None, "owed": False}
 
     async def async_load(self) -> None:
+        await self.hass.async_add_executor_job(read_shared)
         self._kept = self._blank() | (await self._store.async_load() or {})
         self._key = await self.hass.async_add_executor_job(_read_key, self._path)
         if self._key and self._kept["sealed"] and (entries := _open(self._key, self._kept["sealed"])) is not None:
@@ -326,10 +369,11 @@ class Vault:
 
     @callback
     def for_site(self, host: str) -> list[dict[str, Any]]:
-        """The logins and keys kept for this website, or for the one it's a part of (`app.example.com` for `example.com`)."""
+        """The logins and keys kept for this website, or for the one it's a part of (`app.example.com` for `example.com`).
+        One that Console kept from a page itself is for the very website that page was on, and no other."""
         host = host_of(host)
         return [self._row(entry) for entry in self._entries.values()
-                if entry.get("secret") and entry["kind"] != "note" and part_of(host, host_of(entry.get("site") or ""))]
+                if entry.get("secret") and entry["kind"] != "note" and part_of(host, host_of(entry.get("site") or ""), bool(entry.get("exact")))]
 
     def fits_site(self, entry_id: str, host: str) -> bool:
         return any(row["id"] == entry_id for row in self.for_site(host))
@@ -378,13 +422,14 @@ class Vault:
         return out
 
     async def add(self, *, label: str, kind: str = "key", site: str = "", username: str = "", secret: str = "", note: str = "",
-                  made_by: str = PERSON) -> dict[str, Any]:
-        """Keep something new. An entry with no secret yet is one the person was asked for (`ask`)."""
+                  made_by: str = PERSON, exact: bool = False) -> dict[str, Any]:
+        """Keep something new. An entry with no secret yet is one the person was asked for (`ask`). `exact`: it is for the
+        very website named and nothing under it (what `keep` took from a page: nobody chose that name)."""
         self._must_be_open()
         if len(self._entries) >= MOST:
             raise Refused(wording.VAULT_FULL)
         entry = {"id": uuid.uuid4().hex[:12], "used_by": [], "made_by": made_by if made_by in (PERSON, AGENT) else PERSON,
-                 "updated_at": self.data.now().isoformat()} | self._clean(label, kind, site, username, secret, note)
+                 "updated_at": self.data.now().isoformat()} | ({"exact": True} if exact else {}) | self._clean(label, kind, site, username, secret, note)
         self._entries[entry["id"]] = entry
         await self._save(undo=lambda: self._entries.pop(entry["id"], None))
         return self._row(entry)
@@ -400,6 +445,8 @@ class Vault:
             return self._row(entry), None  # the same as before: nothing is written
         before = dict(entry)
         rolled = "secret" in new and new["secret"] != entry.get("secret")
+        if "site" in new and new["site"] != entry.get("site"):
+            entry.pop("exact", None)  # somebody named the website now
         entry.update(new, updated_at=self.data.now().isoformat())
         await self._save(undo=lambda: self._entries.__setitem__(entry_id, before))
         return self._row(entry), await self.push(entry_id) if rolled and entry.get("used_by") else None
@@ -426,7 +473,7 @@ class Vault:
         site = host_of(host)
         taken = {entry["label"] for entry in self._entries.values()}
         label = next(name for n in range(1, MOST + 2) if (name := wording.vault_kept_label(site, n)) not in taken)
-        return await self.add(label=label, kind="key", site=site, secret=value, made_by=AGENT), None
+        return await self.add(label=label, kind="key", site=site, secret=value, made_by=AGENT, exact=True), None
 
     async def used(self, entry_id: str, config_entry_id: str, field: str) -> None:
         """Remember that a setup got one of its fields from here, so a new secret can follow it there."""

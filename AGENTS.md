@@ -209,7 +209,10 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   **It gathers what it needs by itself** (owner, 2026-12-30: "the agent should autonomously get the puzzle pieces it needs
   to make something work"): it no longer hands every sign-in over. It signs in with a login the house keeps for that
   website (`fill`: the box puts the password in, only where the page's own address is the entry's website or part of it, and
-  only into a field that asks for a password or a key), and sending that form needs no yes. In an account the house already
+  only into a field that asks for a password or a key. `vault.part_of`: a part only where one owner holds every name on
+  the way, going by the Public Suffix List kept beside it as `shared_sites.txt`, so what is kept for `duckdns.org` or
+  `github.io` is never for the strangers under it; a name the list doesn't know, and an entry `keep` took from a page, is
+  for that exact website), and sending that form needs no yes. In an account the house already
   has it may make a key or a token ("low"), and `keep` copies what the page shows straight into the vault: the model gets a
   number for hidden text, never the text. The house's agent then goes on with what Console says was kept, and with nothing
   the website or its agent said. Codes sent to a phone or an email, cards and files stay the person's to type (`ONCE`), as

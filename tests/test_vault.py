@@ -116,16 +116,60 @@ async def test_what_is_kept_is_sealed_and_a_copy_of_storage_alone_does_not_open_
 async def test_a_login_is_for_its_own_website_and_the_parts_of_it(hass, console):
     """Where a kept password may be put (browse.py's fill): the website it's kept for, never one that only ends the same."""
     secret = made()
-    for site in ("https://www.volta.example/login", "co.uk", "com", "github.io", "192.0.2.7"):
+    for site in ("https://www.volta.com/login", "co.uk", "com", "github.io", "192.0.2.7", "nas.lan", "bücher.de"):
         await console.vault.add(label=f"At {site}", kind="login", site=site, username="sam", secret=secret)
     at = lambda host: [row["label"] for row in console.vault.for_site(host)]  # noqa: E731
-    assert at("volta.example") == at("app.volta.example") == at("WWW.Volta.Example") == ["At https://www.volta.example/login"]
-    assert at("evilvolta.example") == at("volta.example.evil.example") == at("example") == at("") == []
+    assert at("volta.com") == at("app.volta.com") == at("a.b.volta.com") == at("WWW.Volta.Com") == ["At https://www.volta.com/login"]
+    assert at("evilvolta.com") == at("volta.com.evil.com") == at("org") == at("") == []
     assert at("shop.co.uk") == at("anything.com") == at("someone.github.io") == at("7.192.0.2.7") == []
     assert at("co.uk") == ["At co.uk"] and at("192.0.2.7") == ["At 192.0.2.7"], "only that very name"
-    note = await console.vault.add(label="A note", kind="note", note="for volta.example")
-    waiting = await console.vault.add(label="Not typed yet", kind="login", site="volta.example")
-    assert not console.vault.fits_site(note["id"], "volta.example") and not console.vault.fits_site(waiting["id"], "volta.example")
+    # A name whose ending isn't a known one (a box on the home network, a typing mistake): that very name too.
+    assert at("nas.lan") == ["At nas.lan"] and at("files.nas.lan") == []
+    # A name in another alphabet is the same website however it is written.
+    assert at("xn--bcher-kva.de") == at("shop.bücher.de") == ["At bücher.de"]
+    note = await console.vault.add(label="A note", kind="note", note="for volta.com")
+    waiting = await console.vault.add(label="Not typed yet", kind="login", site="volta.com")
+    assert not console.vault.fits_site(note["id"], "volta.com") and not console.vault.fits_site(waiting["id"], "volta.com")
+
+
+SHARED = ("duckdns.org", "wordpress.com", "azurewebsites.net", "workers.dev", "gitlab.io", "synology.me", "ui.nabu.casa", "myshopify.com",
+          "s3.amazonaws.com", "cloudfront.net", "ngrok.io", "firebaseapp.com", "glitch.me", "onrender.com", "fly.dev", "tumblr.com",
+          "co.uk", "com.au", "github.io", "pages.dev", "web.app", "vercel.app", "netlify.app", "herokuapp.com", "blogspot.com")  # fmt: skip
+
+
+async def test_a_login_kept_for_a_name_strangers_share_is_not_for_the_strangers(hass, console):
+    """duckdns.org is thousands of unrelated houses. What is kept for a name like that is for that very name."""
+    for kept in SHARED:
+        assert vault.shared(kept) and not vault.part_of(f"evil.{kept}", kept) and vault.part_of(kept, kept), kept
+    mine = await console.vault.add(label="DuckDNS", kind="login", site="duckdns.org", username="sam", secret=made())
+    assert console.vault.for_site("duckdns.org") == [mine] and console.vault.for_site("evil-stranger.duckdns.org") == []
+    assert not console.vault.fits_site(mine["id"], "evil-stranger.duckdns.org")
+    # Somebody's own name under one of those is theirs, and so is what is under it.
+    house = await console.vault.add(label="Our house", kind="login", site="ourhouse.duckdns.org", username="sam", secret=made())
+    assert console.vault.for_site("cameras.ourhouse.duckdns.org") == [house] and console.vault.for_site("theirhouse.duckdns.org") == []
+    # And what is kept for a company's own website doesn't reach across one of its shared names to a stranger's page.
+    cloud = await console.vault.add(label="Nabu Casa", kind="login", site="nabu.casa", username="sam", secret=made())
+    assert console.vault.for_site("account.nabu.casa") == [] and console.vault.for_site("abcdef.ui.nabu.casa") == []
+    assert console.vault.for_site("nabu.casa") == [cloud]
+    assert not vault.part_of("evil.s3.amazonaws.com", "amazonaws.com") and not vault.part_of("x.compute.amazonaws.com", "amazonaws.com")
+    # Rules with a star: every name directly under `ck` is shared, but for the one the list excepts.
+    assert vault.shared("anything.ck") and not vault.shared("www.ck") and vault.part_of("shop.www.ck", "www.ck")
+
+    # What Console kept from a page itself is for the website that page was on. Nobody chose that name, so nothing under
+    # it is taken for the same owner's, until a person says which website it is for.
+    row, _ = await console.vault.keep(made(), "developer.volta.com")
+    assert console.vault.for_site("developer.volta.com") == [row] and console.vault.for_site("evil.developer.volta.com") == []
+    await console.vault.change(row["id"], site="volta.com")
+    assert console.vault.fits_site(row["id"], "developer.volta.com")
+
+
+def test_until_the_list_is_read_every_name_is_taken_for_a_shared_one(monkeypatch):
+    monkeypatch.setattr(vault, "_shared", None)
+    assert vault.shared("volta.com") and vault.part_of("volta.com", "volta.com") and not vault.part_of("app.volta.com", "volta.com")
+    monkeypatch.undo()
+    rules = vault.read_shared()
+    assert 9000 < len(rules) < 20000 and "co.uk" in rules and "github.io" in rules and all(name.isascii() for name in rules)
+    assert vault.SHARED_FILE.stat().st_size < 200_000, "the box is small: this file has a size"
 
 
 async def test_it_is_written_when_something_changed_and_never_otherwise(hass, console):
