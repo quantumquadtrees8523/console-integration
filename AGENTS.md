@@ -129,8 +129,11 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   (`async_setup`): only that account is made then, as the house's own, and the rest follows the claim. Without the
   line Console waits for the next start (`state` is `closed`), or for whatever starts Music Assistant again to ask
   for another look at `/api/console/music/setup`.
-  "Connect Spotify" is one of the installer's setups, walked by `music_spotify.Connect`. Say honestly what is left to
-  the person, never "one step": they sign in to Spotify at home, say yes to Spotify's own player, give its key
+  The Music page is reached from the House screen (`music_app.home_button`, admins only, because the sidebar is
+  hidden) and left with its own back button; music somebody took out again stays out until they add it.
+  "Connect Spotify" is one of the installer's setups, walked by `music_spotify.Connect`, so in the chat it is a
+  screen under the reply like any other, and "Take it out again" takes the account out of Music Assistant. Say
+  honestly what is left to the person, never "one step": they sign in at home, say yes to Spotify's player, give its key
   (`music_spotify.player_key` is where the agent's browser and the vault take that over) and choose "Music Assistant
   Pairing" in their Spotify app. A page nobody read is never guessed at: the setup stops and its button opens the
   Music page. Words about music name no server, address, port, provider or container

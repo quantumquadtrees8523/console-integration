@@ -13,10 +13,14 @@ import re
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from homeassistant.components import frontend
+
 from custom_components.console import catalog, connect, music_app, music_setup, music_spotify, wording
 from custom_components.console.const import DOMAIN
 
-from .music_server import KEY, SPOTIFY_PAGE, Server, console, home_assistants_setup, owner, until
+from .conftest import link
+from .music_server import KEY, SPOTIFY_PAGE, Server, console, home_assistants_setup, looked, owner, until
+from .test_chat import chat
 
 THEIR_OWN = "http://ma.test:8095"
 
@@ -98,6 +102,55 @@ async def test_said_in_the_chat_it_goes_to_the_house_music_and_asks_for_no_key(h
     assert came["link"].startswith("/console-home/add?setup=spotify&at=")  # the button under the reply opens the sign-in
     assert connect.says(came) == f"{wording.setup_is_in('Spotify')} {wording.SETUP_NOW['sign_in']}"
     assert server.commands("config/providers/setup")[-1] == {"provider_domain": "spotify"}
+
+
+async def test_in_the_chat_spotify_is_a_screen_under_the_reply_and_no_model_sees_the_key(house, hass, model, hass_ws_client, hass_client):
+    """Asked in Console's own chat, the setup is shown right there (screens.py, www/console-sheet.js): the sign-in
+    button, the yes, the key as a field typed as dots, the wait for the Spotify app. Each answer goes over plain HTTP
+    into the setup, and none of it to a model."""
+    server, _sam, installer = house
+    link(hass.data[DOMAIN])
+    model.call_tool("console__connect", {"what": "spotify"})
+    model.say("It starts with signing in to Spotify: the button is right below. [[setup]]")
+    _, events = await chat(hass, hass_ws_client, "could you get my spotify onto the speakers here")
+    screen = next(e for e in reversed(events) if e["kind"] == "meta")["screen"]
+    assert screen["show"] == "setup" and screen["domain"] == "spotify" and screen["title"] == "Spotify" and screen["id"] in installer.setups
+    told = model.calls[-1]["messages"][-1]["content"]
+    assert "needs_key" not in told and '"kind":"sign_in"' in told and SPOTIFY_PAGE not in told and "link" not in told
+
+    # The card follows that setup (console/setup/follow) and answers it as the Add tab does.
+    follow = await hass_ws_client(hass)
+    await follow.send_json_auto_id({"type": "console/setup/follow", "setup_id": screen["id"]})
+    assert (await follow.receive_json())["success"]
+    seen = (await follow.receive_json())["event"]
+    assert seen["ask"]["kind"] == "sign_in" and seen["ask"]["link"] == SPOTIFY_PAGE and seen["ask"]["label"] == "Sign in to Spotify"
+    setup, http = installer.setups[screen["id"]], await hass_client()
+    server.signed_in()
+    await until(asks(setup, "do"))
+    assert (await (await http.post(f"/api/console/setup/{setup.id}", json={})).json())["status"] == "working"
+    await until(asks(setup, "fields"))
+    assert setup.view()["ask"]["secret"] and setup.view()["ask"]["fields"][0]["kind"] == "password"
+    await http.post(f"/api/console/setup/{setup.id}", json={"key": KEY})
+    await until(asks(setup, "wait"))
+    server.paired()
+    await until(lambda: setup.status == "done")
+    assert server.key == KEY and KEY not in str([call["messages"] for call in model.calls])
+
+
+async def test_spotify_can_be_taken_out_again(house, hass):
+    """The finished setup's "Take it out again" takes the account out of the house's music, and the setup with it."""
+    server, sam, installer = house
+    server.key = KEY
+    setup = await installer.start("spotify", sam.id, "en")
+    await until(asks(setup, "sign_in"))
+    server.signed_in()
+    await until(asks(setup, "wait"))
+    server.paired()
+    await until(lambda: setup.status == "done")
+    assert server.sources == ["spotify--1"]
+    assert await installer.remove(setup.id) is True
+    assert server.sources == [] and setup.id not in installer.setups
+    assert server.commands("config/providers/remove") == [{"instance_id": "spotify--1"}]
 
 
 async def test_a_house_without_its_own_music_keeps_home_assistants_spotify(hass, aioclient_mock, its_setup):
@@ -249,9 +302,21 @@ async def test_tapping_music_assistant_on_a_box_that_came_with_it_asks_nothing(h
     sam = await owner(hass)
     await console(hass)
     server.up = True
-    setup = await hass.data[DOMAIN].installer.start("music_assistant", sam.id, "en")
+    installer, linker = hass.data[DOMAIN].installer, music_setup.of(hass)
+    setup = await installer.start("music_assistant", sam.id, "en")
     assert setup.status == "done" and setup.result["says"] == wording.MUSIC_READY and not setup.log
-    assert hass.config_entries.async_entries("music_assistant")
+    assert hass.config_entries.async_entries("music_assistant") and music_app.PANEL_URL in hass.data[frontend.DATA_PANELS]
+
+    # "Take it out again" is theirs to say, and it holds: Console doesn't quietly link it back.
+    assert await installer.remove(setup.id) is True
+    await hass.async_block_till_done()
+    assert not hass.config_entries.async_entries("music_assistant")
+    linker.watch()
+    assert (await looked(hass)).state == music_setup.OUT and not hass.config_entries.async_entries("music_assistant")
+    assert music_app.PANEL_URL not in hass.data[frontend.DATA_PANELS]  # and its page goes with it
+    # Tapped again, it is back, as the same account: nothing asked.
+    again = await installer.start("music_assistant", sam.id, "en")
+    assert again.status == "done" and hass.config_entries.async_entries("music_assistant") and server.asked("/setup") == 1
 
 
 def test_nothing_a_household_reads_about_music_is_technical():

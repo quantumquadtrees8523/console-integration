@@ -17,7 +17,9 @@ from homeassistant.components import frontend
 from homeassistant.core import HomeAssistant, SupportsResponse
 from homeassistant.setup import async_setup_component
 
-from custom_components.console import music, music_app, music_setup, wording
+from homeassistant.components.lovelace.const import LOVELACE_DATA
+
+from custom_components.console import dashboard, music, music_app, music_setup, wording
 from custom_components.console.const import DOMAIN
 
 from .music_server import HERE, Server, console, entries, home_assistants_setup, looked, owner
@@ -76,6 +78,29 @@ async def test_the_music_a_box_comes_with_is_found_and_linked_with_nothing_asked
         assert secret not in written
     kept = hass_storage["console_music"]["data"]
     assert kept["ours"] and kept["login"]["username"] == "sam" and kept["server"] == "stand-in"
+
+
+async def test_the_house_screen_has_the_way_to_music_for_those_who_manage_the_house(hass, aioclient_mock, its_setup, hass_admin_user):
+    """The sidebar that lists the Music page is hidden (www/console-shell.js), so the House screen has a button to
+    it: for the people who manage the house, since the page is theirs only, and only where the house has music."""
+    its_setup.server = Server(aioclient_mock, up=False)
+    await owner(hass)
+    linker = await console(hass)
+    data = hass.data[DOMAIN]
+    assert (await dashboard.ensure(hass, data))["ok"]
+
+    def buttons(config) -> list[dict]:
+        cards = [card for section in config["views"][1]["sections"] for card in section["cards"]]
+        return [card for card in cards if card["type"] == "button" and card["tap_action"]["navigation_path"] == "/console-music"]
+
+    board = hass.data[LOVELACE_DATA].dashboards[dashboard.URL_PATH]
+    assert buttons(await board.async_load(False)) == [] and dashboard.build(hass, [hass_admin_user.id])["views"][1]["sections"]
+
+    its_setup.server.up = True  # the music a box comes with answers, and is linked
+    assert await linker.ensure() == music_setup.LINKED
+    (button,) = buttons(await board.async_load(False))  # the House screen was brought up to date with it
+    assert button["name"] == "Music" and button["visibility"][0]["condition"] == "user" and hass_admin_user.id in button["visibility"][0]["users"]
+    assert dashboard.build(hass, [])["views"][1]["sections"] and not buttons(dashboard.build(hass, []))  # nobody to show it to: not drawn
 
 
 async def test_looking_again_changes_nothing(hass, aioclient_mock, its_setup):

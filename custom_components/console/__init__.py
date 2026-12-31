@@ -168,12 +168,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             config={},
         )
 
-    # Music's own page in the sidebar, for admins, wherever Home Assistant knows a Music Assistant. The one a box
-    # comes with is linked by Console itself (music_setup.py, owner 2026-12-30), and its page appears with no restart.
+    # Music's own page, for admins, wherever Home Assistant knows a Music Assistant. The one a box comes with is
+    # linked by Console itself (music_setup.py, owner 2026-12-30), and its page appears with no restart. The sidebar
+    # that lists it is hidden (www/console-shell.js), so the House screen has a button to it (music_app.home_button):
+    # when the page comes or goes while the house is running, that screen is brought up to date.
     from . import music_setup  # noqa: PLC0415 (kept with its block)
 
     async def show_music() -> None:
-        if music_app.ma_url(hass) and music_app.PANEL_URL not in hass.data.get(frontend.DATA_PANELS, {}):
+        there, wanted = music_app.PANEL_URL in hass.data.get(frontend.DATA_PANELS, {}), bool(music_app.ma_url(hass))
+        if wanted and not there:
             await panel_custom.async_register_panel(
                 hass,
                 frontend_url_path=music_app.PANEL_URL,
@@ -184,6 +187,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 require_admin=True,
                 config={"title": wording.MUSIC_PANEL_TITLE, "words": wording.MUSIC_PANEL_WORDS},
             )
+        elif there and not wanted:
+            frontend.async_remove_panel(hass, music_app.PANEL_URL)
+        if there != wanted and hass.state is CoreState.running and (data.data.get("dashboard") or {}).get("written"):
+            try:
+                await dashboard.ensure(hass, data)
+            except Exception:  # noqa: BLE001 (a dashboard that can't be built mustn't stop music)
+                _LOGGER.exception("Console: the Home dashboard couldn't be brought up to date")
 
     await show_music()
     music_setup.start(hass, entry, show_music)

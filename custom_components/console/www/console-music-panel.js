@@ -19,8 +19,9 @@ import { PAGE, PAGE_AFTER, follow } from "./console-hearth.js";
 const STYLE = PAGE + `
   :host { display: flex; flex-direction: column; height: 100vh; background: var(--primary-background-color); color: var(--primary-text-color); font-family: var(--paper-font-body1_-_font-family, Roboto, sans-serif); }
   header { display: flex; align-items: center; height: 56px; padding: 0 12px; gap: 12px; flex: none; background: var(--app-header-background-color, var(--primary-color)); color: var(--app-header-text-color, #fff); font-size: 20px; }
-  header button { background: none; border: 0; color: inherit; cursor: pointer; padding: 8px; display: none; }
-  :host([narrow]) header button { display: block; }
+  header button { background: none; border: 0; color: inherit; cursor: pointer; padding: 8px; font: inherit; line-height: 1; }
+  header #menu { display: none; }
+  :host([narrow]) header #menu.can { display: block; }
   iframe { flex: 1; width: 100%; border: 0; min-height: 0; background: #181818; }
   .strip { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 16px; border-bottom: 1px solid var(--divider-color); background: var(--card-background-color); font-size: 14px; }
   .strip p { margin: 0; flex: 1; min-width: 240px; line-height: 20px; }
@@ -105,7 +106,10 @@ class ConsoleMusicPanel extends HTMLElement {
 
   _render() {
     const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-    const header = `<header><button id="menu" aria-label="Menu">☰</button>${esc(this._title || "Music")}</header>`;
+    // The sidebar is hidden (console-shell.js), so the way out is Console's own: back to the House screen. Someone
+    // who turned the sidebar back on in their profile keeps its button on a phone.
+    const menu = this._hass && this._hass.dockedSidebar !== "always_hidden";
+    const header = `<header><button id="back" aria-label="${esc(this._w("back"))}" title="${esc(this._w("back"))}">←</button><button id="menu" class="${menu ? "can" : ""}" aria-label="Menu">☰</button>${esc(this._title || "Music")}</header>`;
     let body;
     if (this._phase === "loading") body = `<p class="center">${esc(this._w("opening"))}</p>`;
     else if (this._phase === "down") body = `<div class="center"><p>${esc(this._w("down"))}</p><button class="act" id="retry">${esc(this._w("retry"))}</button></div>`;
@@ -135,6 +139,7 @@ class ConsoleMusicPanel extends HTMLElement {
     on("link", () => this._link());
     on("spotify", () => { history.pushState(null, "", "/console-home/add?setup=spotify"); window.dispatchEvent(new CustomEvent("location-changed", { bubbles: true, composed: true })); });
     on("menu", () => this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true })));
+    on("back", () => { history.pushState(null, "", "/console-home/house"); window.dispatchEvent(new CustomEvent("location-changed", { bubbles: true, composed: true })); });
   }
 }
 

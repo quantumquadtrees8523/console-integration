@@ -50,6 +50,7 @@ _LOGGER = logging.getLogger(__name__)
 
 SPOTIFY = "spotify"
 DATA = "console_music_spotify"
+ADDED = "console_music_spotify_added"  # the accounts these setups added, for "Take it out again"
 READ_FROM = music_setup.READ_FROM
 POLL_S = 2.0  # how often a wait looks whether its person has done their part
 KEEP_EVERY = 30  # while a person is reading or typing, how many of those go by before Music Assistant is asked to keep the setup
@@ -146,7 +147,7 @@ class Connect:
                 return
             kind, page = step.get("type"), step.get("step_id")
             if kind == "finish":
-                self._done()
+                self._done(str((step.get("result") or {}).get("instance_id") or ""))
                 return
             if kind == "abort":
                 self._aborted(step.get("reason") == TOO_LONG)
@@ -258,8 +259,8 @@ class Connect:
 
     async def _ended(self) -> None:
         self._open = False
-        if await self._sources() - self.before:
-            self._done()
+        if new := await self._sources() - self.before:
+            self._done(sorted(new)[0])
         else:
             self._stop(wording.MUSIC_SPOTIFY_STOPPED.get(self.stage) or wording.MUSIC_SPOTIFY_STOPPED[None])
 
@@ -270,9 +271,14 @@ class Connect:
         self._stop(wording.MUSIC_SPOTIFY_STOPPED.get(self.stage) or wording.MUSIC_SPOTIFY_STOPPED[None])
 
     @callback
-    def _done(self) -> None:
+    def _done(self, account: str) -> None:
         setup = self.setup
         self._open = False
+        added = self.hass.data.setdefault(ADDED, {})
+        for gone in [known for known in added if known not in self.installer.setups]:  # as many as there are setups, no more
+            del added[gone]
+        if account:
+            added[setup.id] = account
         setup.status, setup.ask = "done", None
         setup.result = {"working": True, "says": wording.MUSIC_SPOTIFY_DONE, "devices": [], "more": 0, "rooms": []}
         self.installer.changed(setup)
@@ -331,6 +337,27 @@ def in_catalog(hass: HomeAssistant, rows: dict[str, dict[str, Any]]) -> dict[str
     return {SPOTIFY: wording.MUSIC_SPOTIFY_GIVES}
 
 
+async def take_out(installer, setup_id: str) -> bool | None:
+    """"Take it out again", on a Spotify these pages just connected: the account leaves the house's music
+    (installer.remove). None when the setup isn't one of these."""
+    hass = installer.hass
+    account, setup = hass.data.get(ADDED, {}).get(setup_id), installer.setups.get(setup_id)
+    if account is None or setup is None:
+        return None
+    linker = music_setup.of(hass)
+    user = await hass.auth.async_get_user(setup.user_id) if setup.user_id else None
+    token = await linker.token_for(user) if linker and user and user.is_admin else None
+    if not token:
+        return False
+    try:
+        await music_app._rpc(hass, token, "config/providers/remove", instance_id=account)  # noqa: SLF001
+    except (music_app.Refused, OSError, TimeoutError, ValueError):
+        return False
+    hass.data[ADDED].pop(setup_id, None)
+    installer.setups.pop(setup_id, None)
+    return True
+
+
 async def connected(hass: HomeAssistant, user, token: str | None = None) -> bool | None:
     """Whether the house's music has a Spotify account. None when that can't be known (its login isn't on)."""
     linker = music_setup.of(hass)
@@ -348,7 +375,8 @@ async def connected(hass: HomeAssistant, user, token: str | None = None) -> bool
 async def _music_itself(installer, user_id: str | None, language: str) -> Setup | None:
     """Someone tapped Music Assistant on the music shelf. On a box that came with it there is nothing to ask: it is
     linked now, or it will be at the box's next start. None anywhere else: Home Assistant's own pages, as before."""
-    state = await music_setup.asked(installer.hass)
+    linker = music_setup.of(installer.hass)
+    state = await linker.put_back() if linker else None
     if state not in (music_setup.LINKED, music_setup.CLOSED):
         return None
     setup = Setup(music_app.MA, "Music Assistant", user_id, language)
@@ -357,6 +385,7 @@ async def _music_itself(installer, user_id: str | None, language: str) -> Setup 
         installer._stop(setup, wording.MUSIC_NOT_YET[state])
     else:
         setup.status = "done"
+        setup.entry_id = next((entry.entry_id for entry in installer.hass.config_entries.async_entries(music_app.MA)), None)  # for "Take it out again"
         setup.result = {"working": True, "says": wording.MUSIC_READY, "devices": [], "more": 0, "rooms": []}
         installer.changed(setup)
     return setup

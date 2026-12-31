@@ -1077,9 +1077,10 @@ MUSIC_PANEL_WORDS = {
     "sign_in_first": "Sign in below first, then press this again.",
     "spotify": "Spotify isn't connected yet. It starts with signing in to Spotify, at home.",
     "spotify_button": "Connect Spotify",
+    "back": "Back to the house",
 }
 MUSIC_ADMINS_ONLY = "Only someone who manages this house can open its music."
-MUSIC_OPEN_FROM_SIDEBAR = "Open Music from the side bar."
+MUSIC_OPEN_FROM_HOUSE = "Open Music from the House screen."
 MUSIC_NOT_ANSWERING = "Music isn't answering right now."
 MUSIC_NO_SETUP = "Music couldn't be linked to this house just now. Try again in a minute."
 MUSIC_SETUP_REFUSED = "Music didn't take this house's login. Try again in a minute."
@@ -1124,7 +1125,7 @@ MUSIC_SPOTIFY_STOPPED = {
     None: "Spotify didn't finish connecting, and nothing was changed. Try again in a minute.",
 }
 # A house whose music still has its own password: the one-time button on its page comes first.
-MUSIC_SPOTIFY_FIRST = "Music here still has a password of its own, so I can't connect Spotify to it yet. Open Music from the side bar, sign in there once and press “Use my house login”. Then ask again."
+MUSIC_SPOTIFY_FIRST = "Music here still has a password of its own, so I can't connect Spotify to it yet. Open Music, sign in there once and press “Use my house login”. Then ask again."
 MUSIC_SPOTIFY_BY_HAND = "I couldn't finish connecting Spotify by myself. The Music page can: open it and add Spotify in its settings."
 MUSIC_OPEN = "Open Music"
 

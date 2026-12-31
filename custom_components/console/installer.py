@@ -436,6 +436,11 @@ class Installer:
 
     async def remove(self, setup_id: str) -> bool:
         """Undo a finished setup: take what it added out of Home Assistant again."""
+        # --- the house's own music (music_spotify.py): a Spotify account it connected is taken out of the music, not here ---
+        from . import music_spotify  # noqa: PLC0415 (it reads this file)
+
+        if (own := await music_spotify.take_out(self, setup_id)) is not None:
+            return own
         setup = self.setups.get(setup_id)
         if not setup or setup.how != ADD or not setup.entry_id or not self.hass.config_entries.async_get_entry(setup.entry_id):
             return False

@@ -149,7 +149,7 @@ class Server:
         handler = {
             "config/onboard_complete": self._onboard, "auth/token/create": self._token_create, "config/providers/setup": self._provider_setup,
             "config/flows/submit": self._flow_submit, "config/flows/get": self._flow_get, "config/flows/abort": self._flow_abort,
-            "config/providers": self._sources,
+            "config/providers": self._sources, "config/providers/remove": self._source_remove,
         }.get(command)
         if handler is None:
             return self._reply(method, url, {"error": f"unknown command {command}"}, 400)
@@ -169,6 +169,12 @@ class Server:
 
     def _sources(self, args):
         return 200, [{"domain": "spotify", "instance_id": name} for name in self.sources]
+
+    def _source_remove(self, args):
+        if args["instance_id"] not in self.sources:
+            return 500, {"error": "unknown provider instance"}
+        self.sources.remove(args["instance_id"])
+        return 200, None
 
     def _provider_setup(self, args):
         if args["provider_domain"] == "hass":

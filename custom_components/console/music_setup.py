@@ -16,7 +16,8 @@ music_assistant entry, Console links the two itself:
    open the Music page, with no password.
 4. Home Assistant's own music_assistant integration is set up, through its own setup pages, with the box's
    own address and a token made for it. No address is ever asked of a person.
-5. The Music page appears in the sidebar, without a restart.
+5. The Music page appears, without a restart, with a button to it on the House screen for the people who
+   manage the house (Home Assistant's sidebar, which also lists it, is hidden: www/console-shell.js).
 
 The speakers need nothing: Music Assistant finds AirPlay, Chromecast, DLNA, Sonos and the like by itself.
 
@@ -90,6 +91,7 @@ ABSENT = "absent"  # nothing answered at the box's own address
 THEIRS = "theirs"  # it has an account that isn't Console's: left alone
 CLOSED = "closed"  # no account yet, and its window for the first one is over until it starts again
 WAITING = "waiting"  # its first account is Console's; the rest waits for the house's owner
+OUT = "out"  # Console had linked it, and somebody took it out again: it stays out until they add it
 UNSURE = "unsure"  # something didn't go as read: nothing is guessed, and it's tried again later
 AGAIN = (ABSENT, CLOSED, UNSURE)  # worth another look in a while
 
@@ -131,6 +133,13 @@ class Linker:
                 if await self.ensure() not in AGAIN:
                     break
 
+    async def put_back(self) -> str:
+        """Somebody asked for the music they had taken out (its tile on the Add tab): link it again."""
+        kept = await self._load()
+        if kept.pop("out", None):
+            await self._store.async_save(kept)
+        return await self.ensure()
+
     async def ensure(self) -> str:
         """Link it if it's there and isn't linked. Safe to call at any time, as often as wanted."""
         async with self._lock:
@@ -139,8 +148,8 @@ class Linker:
             except Exception as error:  # noqa: BLE001 (music that can't be linked mustn't stop anything else)
                 _LOGGER.debug("Console: music wasn't linked (%s)", type(error).__name__)  # the kind only: its words can hold a token
                 self.state = UNSURE
-        if self.state == LINKED and self._show_panel is not None:
-            await self._show_panel()
+        if self.state in (LINKED, OUT) and self._show_panel is not None:
+            await self._show_panel()  # its page, and the way to it: there when music is, gone when it was taken out
         return self.state
 
     # --- the steps --------------------------------------------------------------------------------------
@@ -150,6 +159,11 @@ class Linker:
         kept = await self._load()
         if entries and not kept.get("ours"):
             return LINKED  # set up by a person: it stays theirs, with the one-time button on its page
+        if not entries and kept.get("ours"):  # Console linked it, and somebody took it out again: that was their choice
+            kept.update(ours=False, out=True)
+            await self._store.async_save(kept)
+        if not entries and kept.get("out"):
+            return OUT
         info = await self._info()
         if info is None:
             return LINKED if entries else ABSENT

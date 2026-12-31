@@ -188,6 +188,16 @@ class Refused(RuntimeError):
         self.status = status
 
 
+def home_button(hass: HomeAssistant, admins: list[str] | None) -> list[dict]:
+    """The way to the Music page from Console's House screen (dashboard.py), for the people who manage the house:
+    the page is theirs only, and the sidebar that lists it is hidden. Nothing where the house has no music."""
+    if not ma_url(hass) or not admins:
+        return []
+    return [{"type": "button", "name": wording.MUSIC_PANEL_TITLE, "icon": "mdi:music-box-multiple", "icon_height": "24px",
+             "tap_action": {"action": "navigate", "navigation_path": f"/{PANEL_URL}"}, "grid_options": {"columns": 4, "rows": 2},
+             "visibility": [{"condition": "user", "users": list(admins)}]}]
+
+
 async def link(hass: HomeAssistant, user, ma_token: str, base: str = "") -> dict:
     """Connect Music Assistant to Home Assistant (its Home Assistant plugin) so its Home Assistant login works."""
     if PROVIDER in await _providers(hass, base):
@@ -276,7 +286,7 @@ class MusicProxyView(HomeAssistantView):
         if not base:
             return web.Response(status=404)
         if not allowed(request):
-            return web.Response(status=401, text=wording.MUSIC_OPEN_FROM_SIDEBAR)
+            return web.Response(status=401, text=wording.MUSIC_OPEN_FROM_HOUSE)
         target = f"{base}/{path}" + (f"?{request.query_string}" if request.query_string else "")
         headers = {k: v for k, v in request.headers.items() if k.lower() not in _DROP_REQ}
         session = async_get_clientsession(hass)
