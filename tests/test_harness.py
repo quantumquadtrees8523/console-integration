@@ -2,7 +2,7 @@
 socket served from the test. No real relay and no real model is reached: what these hold is the box's half.
 
 `harness.schema.json` beside this file is the relay's own (console-home protocol/schemas/harness.schema.json, relay
-0.33.0), copied as it is. Every frame the box sends is checked against it, and so is every one the stand-in sends
+0.48.0), copied as it is. Every frame the box sends is checked against it, and so is every one the stand-in sends
 unless a test is about a relay that doesn't keep to it."""
 
 from __future__ import annotations
@@ -38,6 +38,7 @@ SCHEMA = json.loads((Path(__file__).parent / "harness.schema.json").read_text())
 FRAME = jsonschema.Draft202012Validator(SCHEMA)
 LONG = "is anything odd going on in the garden tonight, and should I go and have a look at it"
 OFF = "assist__intent__HassTurnOff"
+PASSES = f"{wording.HARNESS_PASSES} {wording.HARNESS_SHARED}"  # what a household is told, with sharing on
 
 
 class Turn:
@@ -205,6 +206,7 @@ async def test_a_house_set_to_the_cloud_gets_its_reply_from_there(hass, console,
     assert relay.tokens == ["Bearer agent-token"]
     asked = relay.turns[0]
     assert asked["type"] == "turn" and asked["v"] == 1 and len(asked["id"]) == 32
+    assert asked["traced"] is True  # unless the household turned sharing how requests go off
     assert (asked["key"], asked["base_url"]) == ("test-key", OPENROUTER_URL)
     assert asked["models"] == {"quick": MODEL_FLASH, "strong": MODEL_PRO} and asked["thinking"] is True
     assert asked["system"].startswith("You are Console") and asked["messages"][-1] == {"role": "user", "content": "which lights did we leave on downstairs and should I worry"}
@@ -829,9 +831,9 @@ async def test_a_household_is_told_what_passes_through_the_relay_only_where_it_d
         return told["passes"], listed["about"], (await about.facts(hass)).get("where_the_agent_runs")
 
     told, listed, fact = await shown()
-    assert told == {"about": wording.HARNESS_PASSES, "besides": wording.HARNESS_BESIDES}
-    assert listed == f"{wording.FEATURES_ABOUT} {wording.HARNESS_PASSES}" and fact == wording.HARNESS_PASSES
-    assert status(hass, console)["passes"]["about"] == wording.HARNESS_PASSES
+    assert told == {"about": PASSES, "besides": wording.HARNESS_BESIDES}
+    assert listed == f"{wording.FEATURES_ABOUT} {PASSES}" and fact == PASSES
+    assert status(hass, console)["passes"]["about"] == PASSES
     for word in ("what was asked", "pass through the relay", "keeps and logs none of it", "still run on this box"):
         assert word in wording.HARNESS_PASSES
     console.set_switch("cloud", False)  # it is what the house is set to, so it is said while cloud access is off too
@@ -851,3 +853,54 @@ async def test_the_settings_page_shows_what_the_box_says_passes(hass, console, h
     for at in (sent, off):  # in both places, and only when the box says so: the words are the box's (wording.py)
         assert "${s.passes ? `<p class=\"soft\">" in page[at : at + 2400].replace("<b>${esc(s.passes.besides)}</b> ", "")
     assert page.count("s.passes.about") == 2 and page.count("s.passes.besides") == 1
+
+
+# --- sharing how requests go ------------------------------------------------------------------------
+
+SHARE = "switch.console_share_requests"
+
+
+async def test_how_requests_go_is_shared_until_the_household_turns_it_off(hass, console, model, relay, hass_ws_client, hass_admin_user):
+    async def script(turn: Turn) -> None:
+        await turn.say("All quiet. [[status]]")
+        await turn.done()
+        await turn.rest()
+
+    console.data["switches"].pop(harness.TRACES, None)  # a house from before there was such a switch
+    relay.play(script)
+    await chat(hass, hass_ws_client, LONG)
+    assert relay.turns[-1]["traced"] is True and hass.states.get(SHARE).state == "on"
+    told = status(hass, console)
+    assert told["sharing"]["on"] is True and "can miss something" in told["sharing"]["about"]
+    assert told["passes"]["about"] == PASSES and "Braintrust" in PASSES
+
+    await hass.services.async_call("switch", "turn_off", {"entity_id": SHARE}, blocking=True, context=Context(user_id=hass_admin_user.id))
+    relay.play(script)
+    await chat(hass, hass_ws_client, LONG)
+    assert relay.turns[-1]["traced"] is False and hass.states.get(SHARE).state == "off"
+    told = status(hass, console)
+    assert told["sharing"]["on"] is False and told["passes"]["about"] == wording.HARNESS_PASSES
+
+
+@pytest.mark.parametrize(("path", "shared"), [("chat", True), ("suggestions", False), ("style", False), ("setup", False), (None, False)])
+async def test_only_what_a_person_asked_for_is_shared(console, relay, path, shared):
+    from custom_components.console.state import PATH
+
+    console.set_switch(harness.TRACES, True)
+    token = PATH.set(path)
+    try:
+        assert harness._traced(console) is shared  # noqa: SLF001
+    finally:
+        PATH.reset(token)
+
+
+async def test_the_switch_is_there_only_where_it_does_something(hass, console, relay):
+    hand_over(console, relay, harness_="box")
+    await hass.async_block_till_done()
+    assert hass.states.get(SHARE).state == "unavailable" and status(hass, console)["sharing"] is None
+
+
+async def test_erasing_consoles_data_never_turns_the_sharing_back_on(console, relay):
+    console.set_switch(harness.TRACES, False)
+    await console.async_erase()
+    assert console.switch(harness.TRACES) is False

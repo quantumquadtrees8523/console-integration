@@ -57,6 +57,7 @@ def status(hass: HomeAssistant, data: ConsoleData) -> dict[str, Any]:
         "credits": {"used": credits(data.spend_usd), "allowed": credits(data.cap_usd)},
         "site": data.data.get("site"),
         "passes": harness.told(data),  # what passes through the relay, in a house whose agent is run from there
+        "sharing": harness.sharing(data),  # whether how requests go is shared with Console's makers, in such a house
         "onboarding": {k: bool(data.data["onboarding"].get(k)) for k in ("offered", "done")},  # never who is setting it up
         "learned": len(data.data["learned"]),
         "dashboard": {"url": f"/{dashboard.URL_PATH}", "written": bool((data.data.get("dashboard") or {}).get("written"))},

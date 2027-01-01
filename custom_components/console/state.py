@@ -83,9 +83,9 @@ def _fresh() -> dict[str, Any]:
         "dashboard": {},
         "made": {},  # dashboards made through the agent's `dashboard` tool, by url path
         "linked_at": None,
-        # the off switches (cloud access, AI), updates from Console's site and usage details: on unless the
-        # household turns one off
-        "switches": {"cloud": True, "ai": True, "updates": True, "metrics": True},
+        # the off switches (cloud access, AI), updates from Console's site, usage details and sharing how requests go
+        # (harness.py): on unless the household turns one off
+        "switches": {"cloud": True, "ai": True, "updates": True, "metrics": True, "traces": True},
         "site": None,  # the relay's address for this household, as the relay last gave it
         "site_sign_in": None,  # the id of the Home Assistant sign-in the relay's hub uses: never the key itself (devices.py)
         "unlinked": False,  # the household erased its data here: the relay is refused until they reconnect

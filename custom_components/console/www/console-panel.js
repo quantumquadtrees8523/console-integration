@@ -240,6 +240,8 @@ class ConsolePanel extends HTMLElement {
       <section><h2>What is sent out</h2>
         <p class="soft">Once in a while Console sends these things to Console's relay, and nothing else: no messages, no device names, no rooms, no times of day.</p>
         ${s.passes ? `<p class="soft"><b>${esc(s.passes.besides)}</b> ${esc(s.passes.about)}</p>` : ""}
+        ${s.sharing ? `<p><b>${esc(s.sharing.title)}: ${s.sharing.on ? "on" : "off"}</b></p><p class="soft">${esc(s.sharing.about)}</p>
+        ${s.is_admin ? `<div class="row"><button class="act" data-do="switch" data-entity="switch.console_share_requests" data-on="${s.sharing.on ? "0" : "1"}">${esc(s.sharing.on ? s.sharing.turn_off : s.sharing.turn_on)}</button></div>` : ""}` : ""}
         <p class="soft"><b>1. This month's totals for this house.</b> This is exactly what is sent (<code>spend_usd</code> is in dollars: 0.12 there is 12 credits):</p>
         <pre>${esc(JSON.stringify(k.usage, null, 2))}</pre>
         <p class="soft"><b>2. What kind of thing each request was</b>, as a label from a fixed list, such as <code>lights.on_off</code> or <code>automations.create</code>. Console works the label out from what was done, not from your words. The relay adds these counts to one total for all houses together and does not keep them for this house. These are the counts on this box waiting to be sent:</p>

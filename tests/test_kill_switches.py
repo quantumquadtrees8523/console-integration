@@ -117,7 +117,8 @@ async def test_only_someone_who_manages_the_house_changes_an_off_switch(hass, co
 
     member = await hass.auth.async_create_user("Someone invited", group_ids=[GROUP_ID_USER])
     assert not member.is_admin and not member.is_owner
-    switches = {"cloud": "switch.console_cloud_access", "ai": "switch.console_ai", "updates": "switch.console_updates", "metrics": "switch.console_usage_details"}
+    switches = {"cloud": "switch.console_cloud_access", "ai": "switch.console_ai", "updates": "switch.console_updates", "metrics": "switch.console_usage_details", "traces": "switch.console_share_requests"}
+    console.data["harness"] = "cloud"  # the last one is there only in such a house
     for key, entity_id in switches.items():
         for was in (False, True):
             console.set_switch(key, was)
