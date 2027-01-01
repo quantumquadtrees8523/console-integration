@@ -356,6 +356,10 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   the relay: with cloud access, AI or the cloud agent off, no socket is opened. What a person says then passes through
   the relay's memory, which keeps and logs none of it, and a house set this way is told so wherever it is told what
   leaves the box (`wording.HARNESS_PASSES`). Nothing of a turn is logged here either.
+- **How requests go is shared, scrubbed** (owner, 2027-01-01: "default on. we will do a privacy audit later";
+  `harness.TRACES`, console-home `protocol/harness.md` "Traces"). It is the one way words a person said leave for Console's
+  makers without a tap, and only in a house set to the cloud. The relay scrubs them first, only what a person asked for
+  is traced, and the household is told and can turn it off. One that did stays off. Don't make another way out.
 - Usage is shown to a household in credits (one cent each, `credits.py`), never dollars. A plan's price stays in dollars.
 - Usage is counted in one place, `metrics.py`, and everything reports through it: every request
   (`ConsoleData.count_turn`), every tool any agent calls, Console's own or Claude and Claude Code through the

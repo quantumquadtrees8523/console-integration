@@ -379,6 +379,11 @@ Each run goes in the log under Support mode: who, what went from which version t
 
 - To the model provider (OpenRouter): the conversation, the tool list and tool results, for requests
   that step 1 didn't answer.
+- To Console's relay, only in a house whose operator runs its agent from there: each request that step 1 didn't
+  answer passes through it on the way to the model provider. The relay keeps none of it. In such a house,
+  **Share how requests go** (`switch.console_share_requests`, on unless someone who manages the house turns it off)
+  also leaves a copy of each request with Braintrust, where Console's makers can see what went wrong. Names and other
+  personal details are taken out first, by rules and a small AI model that can miss some.
 - To Console's relay: once in a while, this month's totals. Requests by kind (`control`, `status`,
   `customization`, `setup`, `troubleshooting`, `other`), by route, by agent, how many were done, and
   the spend. No messages, device names, rooms or times of day. Console settings shows the exact payload.

@@ -212,6 +212,10 @@
               "minimum": 1
             }
           }
+        },
+        "traced": {
+          "type": "boolean",
+          "description": "Whether the household shares how its requests go (harness.md, Traces). Left out means no."
         }
       }
     },
