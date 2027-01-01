@@ -49,6 +49,10 @@ OWN_SWITCH = (PATH_SUGGESTIONS, PATH_STYLE, PATH_SETUP)
 
 
 def is_on(data, key: str) -> bool:
+    """Whether it's on. Every one that uses AI is off while Console's operator has the agent turned off for this house;
+    the household's own choice is kept as it was."""
+    if data.turned_off and key != CHIPS:  # those are made and run at home
+        return False
     if key == WEEKLY:
         return bool(data.suggestions.state["on"])
     if key == STYLE:
@@ -57,6 +61,8 @@ def is_on(data, key: str) -> bool:
 
 
 def set_on(data, key: str, on: bool) -> bool:
+    if key != CHIPS:
+        data.theirs_to_change()
     if key == WEEKLY:
         data.suggestions.set_on(on)
     elif key == STYLE:
@@ -106,4 +112,5 @@ def listing(hass: HomeAssistant, data) -> dict[str, Any]:
             row["last_run"] = data.style.state.get("last_run")
         rows.append(row)
     return {"features": rows, "period": data.period, "credits": {"used": credits(data.spend_usd), "allowed": credits(data.cap_usd)},
+            "turned_off": wording.OPERATOR_SWITCH if data.turned_off else None,  # by Console's operator, every row but the suggestions in the chat
             "about": " ".join(filter(None, [wording.FEATURES_ABOUT, harness.passes(data)])), "settings": preferences.listing(data)}

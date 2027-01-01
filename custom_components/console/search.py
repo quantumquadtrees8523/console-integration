@@ -116,6 +116,8 @@ class Search:
         user = await self.hass.auth.async_get_user(user_id) if user_id else None
         if user is None or not user.is_active or self.data.logins.is_guest(user_id):
             return wording.SEARCH_GUESTS
+        if self.data.turned_off:
+            return wording.OPERATOR_OFF
         return None if self.data.feature(features.SEARCH) else wording.SEARCH_OFF
 
     async def _site(self, what: str, body: dict[str, Any]) -> dict[str, Any]:

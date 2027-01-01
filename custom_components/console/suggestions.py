@@ -260,6 +260,7 @@ class Suggestions:
     # --- the setting ------------------------------------------------------------------------------
 
     def set_on(self, on: bool) -> dict[str, Any]:
+        self.data.theirs_to_change()
         self.state["on"] = bool(on)
         self.state["chosen"] = True
         self.data.changed()

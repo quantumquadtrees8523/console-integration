@@ -354,6 +354,11 @@ These are apart from the two off switches (cloud access, and AI in this house), 
 once. A feature that is off stops one use of Console's cloud agent and nothing else. Erasing Console's
 data never turns one back on.
 
+Console's operator can turn Console's agent and cloud access off for a house, from their own page. Both off switches and
+every AI feature then read off, say who did it, and can't be changed until the operator turns it back on. What the
+household had chosen comes back then. Home Assistant, the devices and plain commands go on, and nothing is erased. Support
+mode, updates from Console's site, usage details and sharing how requests go stay the household's to choose.
+
 ## Where the credits went
 
 The Plan tab in Console settings has **Where it went**: a pie of this month's credits by where the requests
