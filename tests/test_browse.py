@@ -627,14 +627,17 @@ async def test_the_side_bar_opens_hands_over_and_stops(page, site):
         return text
 
     await page.go(f"{site.address}/bar")
-    closed = await shows("Opening luigis.example")
-    assert "“Watch”" in closed and "“Stop Console and close the browser”" in closed and "“Take over”" not in closed
+    at_work = await shows("Opening luigis.example")  # it opens by itself (owner, 2027-01-01: "the panels are not showing")
+    assert "“Hide”" in at_work and "“Stop Console and close the browser”" in at_work and "“Take over”" in at_work
+    await page.press(number(at_work, "Hide"))
+    closed = await shows("“Watch”")
+    assert "“Take over”" not in closed
     await page.press(number(closed, "Watch"))
     await page.press(number(await shows("“Take over”"), "Take over"))
-    theirs = await shows("It's yours. Console isn't looking.")
+    theirs = await shows("It's yours. Console isn't looking")
     assert "drive-mine" in theirs and "“Take over”" not in theirs
     await page.press(number(theirs, "Give it back"))
-    await page.press(number(await shows("Console is using it."), "Stop Console and close the browser"))
+    await page.press(number(await shows("“Take over”"), "Stop Console and close the browser"))
     assert "drive-back stop" in await shows("stop")
 
 
@@ -648,12 +651,10 @@ async def test_the_side_bar_shows_the_phone_and_takes_what_is_done_on_it(page, s
         return text
 
     await page.go(f"{site.address}/phone-bar")
-    closed = await shows("Opening Lights")
-    assert "“Stop Console and put the phone down”" in closed and "picture" not in closed
-    await page.press(number(closed, "Watch"))
-    assert "“Type on the phone”" not in await shows("picture")
+    at_work = await shows("picture")
+    assert "Opening Lights" in at_work and "“Stop Console and put the phone down”" in at_work and "“Type on the phone”" not in at_work
     await page.press(number(await shows("“Take over”"), "Take over"))
-    theirs = await shows("It's yours. Console isn't looking.")
+    theirs = await shows("It's yours. Console isn't looking")
     assert "“Type on the phone”" in theirs and "Keep a password I type in the house's keys" in theirs and "Open it on its own" not in theirs
     await page.fill(number(theirs, "Type on the phone"), "hunter-seven")
     await page.press(number(theirs, "Send"))
@@ -665,8 +666,69 @@ async def test_the_side_bar_shows_the_phone_and_takes_what_is_done_on_it(page, s
     assert re.search(r'\{"x":1(79|80|81),"y":1(79|80|81)\}\+drop', text)
     await page.press(number(text, "Back"))
     await page.press(number(await shows('{"key":"back"}'), "Give it back"))
-    await page.press(number(await shows("Console is using it."), "Stop Console and put the phone down"))
+    await page.press(number(await shows("“Take over”"), "Stop Console and put the phone down"))
     assert "drive-back" in await shows("stop")
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+@pytest.mark.parametrize("phone", [False, True])
+async def test_the_picture_is_really_seen_in_the_chat_and_stays_when_its_over(page, site, phone, width):
+    """Owner, 2027-01-01: "the panels are not showing". The card's own rules hid the picture, which no test of the bar by
+    itself could see; and a job of a few seconds was over before anyone had looked."""
+
+    async def js(what: str):
+        return (await page._ask("Runtime.evaluate", {"expression": what, "returnByValue": True, "awaitPromise": True}))["result"].get("value")
+
+    async def soon(what: str, true):
+        async with asyncio.timeout(10):
+            while not true(got := await js(what)):
+                await asyncio.sleep(0.05)
+        return got
+
+    await page._ask("Emulation.setDeviceMetricsOverride", {"width": width, "height": 860, "deviceScaleFactor": 1, "mobile": False})
+    await page.go(f"{site.address}/chat-card{'?phone' if phone else ''}")
+    await js("localStorage.clear()")
+    await js("begin()")
+    shape = 720 / 1280 if phone else 1280 / 860
+    wide, high = await soon("size('.w-glass img')", lambda got: got and got[0] > 150 and abs(got[0] / got[1] - shape) < 0.05)
+    assert high > 200
+    await soon("size('.w-glass.w-empty')", lambda got: got is None)  # the first picture is there, not only its place
+    await js("tap('Take over')")
+    await soon("words()", lambda got: "It's yours" in got)
+    theirs = await soon(f"size('{'.w-glass img' if phone else '.w-glass iframe'}')", lambda got: got and got[0] > 150 and got[1] > 250)
+    assert await js("(() => { const c = document.querySelector('console-chat-card').shadowRoot, r = (s) => c.querySelector(s).getBoundingClientRect().bottom; return r('form:not(.rbox)') <= r('ha-card') + 1; })()"), "the box to type in stays on the screen"
+    if phone:
+        assert abs(theirs[0] / theirs[1] - shape) < 0.05, "a tap is measured on the picture, so it keeps the phone's shape"
+    await js("tap('Give it back')")
+    await soon("size('.w-glass img')", lambda got: got and got[0] > 150)
+    await js("end()")
+    await soon("words()", lambda got: "Finished in Luigi" in got)
+    if width < 1100:  # the answer has the room, and one tap brings it back
+        assert await js("size('.w-glass')") == [0, 0] and (await js("size('.w-thumb')"))[0] > 30
+        await js("tap('See it')")
+    await soon("size('.w-glass img')", lambda got: got and got[0] > 150)
+    await js("tap('Close')")
+    assert await js("words()") == "no bar"
+
+
+async def test_a_picture_of_the_page_is_for_its_person_and_only_while_console_has_it(hass, house, script, monkeypatch, hass_client, hass_client_no_auth, hass_admin_user):
+    house.admin = hass_admin_user
+    asking, browser = await taken_over(hass, house, script, monkeypatch)
+    client, where = await hass_client(), f"/api/console/browser/{browser.id}/picture"
+    assert (await client.post(where)).status == 204, "nothing looks while it's theirs"
+    assert (await (await hass_client_no_auth()).post(where)).status == 401
+    assert (await client.post("/api/console/browser/another/picture")).status == 410
+    script("thinks")
+    house.browsers.drive(house.admin.id, browser.id, mine=False)
+    await until(lambda: browser.state == "working" and not script.steps)
+    assert house.browsers.view(house.admin.id, browser.id)["pictures"] is True
+    got = await client.post(where)
+    assert got.status == 200 and (await got.read())[:3] == b"\xff\xd8\xff" and got.headers["Cache-Control"] == "no-store"
+    assert await house.browsers.picture("somebody-else", browser.id) is None
+    await house.browsers.halt(house.admin.id, browser.id)
+    await asyncio.wait_for(asking, 20)
+    assert (await client.post(where)).status == 410
+    await hass.async_block_till_done()
 
 
 async def test_stop_beside_the_browser_ends_it_whoever_has_it(hass, house, script, monkeypatch):
@@ -743,7 +805,7 @@ async def test_the_card_hears_whose_it_is_and_nobody_else_can_drive(hass, house,
 
     id = (await hears("browser", state="working"))["id"]
     await asyncio.wait_for(thinking.wait(), 20)
-    assert (await asks(desk, 1, "view", browser=id)) | {"seconds": 0} == {"open": True, "live_url": "https://live.example/?a=1#x", "site": "127.0.0.1", "state": "working", "seconds": 0}
+    assert (await asks(desk, 1, "view", browser=id)) | {"seconds": 0} == {"open": True, "live_url": "https://live.example/?a=1#x", "site": "127.0.0.1", "state": "working", "pictures": True, "seconds": 0}
     assert await asks(other, 1, "drive", browser=id, mine=True) == {"open": False}
     assert not house.browsers._open[hass_admin_user.id].taken.is_set()
     await asks(desk, 2, "drive", browser=id, mine=True)

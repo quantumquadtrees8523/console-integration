@@ -17,8 +17,8 @@ Who sees what (owner, 2026-12-24):
   make a key or a token in an account the house already has, and what the page then shows goes straight into the house's
   keys (`keep`): page.js hides anything that looks like a key from the model, and the box copies it unread. A new
   account, agreeing to terms and anything that costs money still wait for the person's own yes, at every level.
-- **The person can watch, and take over.** The card has a button that shows the browser at work, and one to take it over
-  (`drive`): the agent stops where it is, reads nothing and does nothing until they give it back, and then goes on from
+- **The person can watch, and take over.** The card shows the browser at work by itself, in pictures this box takes for
+  them (`picture`: never while it's theirs, never for a model, kept nowhere), and has a button to take it over (`drive`): the agent stops where it is, reads nothing and does nothing until they give it back, and then goes on from
   the page as they left it. Watching is all their card does until then, so nobody bumps the agent by accident.
 - **A yes comes first, as far as this house wants one** (`preferences.alone`; owner, 2026-12-29: low risk, high risk, full
   auto). page.js says what kind of button it is. Low risk, unless an administrator taps another: only what's harmless,
@@ -48,14 +48,16 @@ from urllib.parse import urlsplit
 import uuid
 
 import aiohttp
+from aiohttp import web
 
+from homeassistant.components.http import HomeAssistantView
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import async_call_later
 from homeassistant.util import dt as dt_util
 
 from . import cdp, extras, features, metrics, openrouter, preferences, vault, wording
-from .const import BROWSE_MARGIN_S, BROWSE_S, BROWSE_STEPS, BROWSE_USD, EFFORT_FULL, WRAP_UP_S
+from .const import BROWSE_MARGIN_S, BROWSE_S, BROWSE_STEPS, BROWSE_USD, DOMAIN, EFFORT_FULL, WRAP_UP_S
 from .stop import Stop, Stopped
 from .state import ASKER
 
@@ -353,7 +355,21 @@ class Browsers:
         browser = self._open.get(user_id)
         if browser is None or browser.id != id:
             return {"open": False}
-        return {"open": True, "live_url": browser.live_url, "site": browser.host, "state": browser.state, "seconds": max(0, round(browser.ends - time.monotonic()))}
+        return {"open": True, "live_url": browser.live_url, "site": browser.host, "state": browser.state,
+                "pictures": bool(browser.page and browser.page.sized), "seconds": max(0, round(browser.ends - time.monotonic()))}
+
+    @callback
+    def has(self, user_id: str, id: str) -> bool:
+        browser = self._open.get(user_id)
+        return browser is not None and browser.id == id
+
+    async def picture(self, user_id: str, id: str) -> bytes | None:
+        """The page as it is now, while the agent uses it. While it's the person's, Console takes none: they have the
+        browser itself in front of them, and nothing looks at what they do there."""
+        browser = self._open.get(user_id)
+        if browser is None or browser.id != id or browser.page is None or browser.state != WORKING or browser.taken.is_set():
+            return None
+        return await browser.page.picture()
 
     @callback
     def drive(self, user_id: str, id: str, mine: bool, note: str = "") -> dict[str, Any]:
@@ -771,3 +787,28 @@ class Browsers:
         saved = [row for row in self.data.vault.for_site(got["host"]) if self.data.vault.hides(row["id"])][:MOST_SAVED] if got.get("fillable") else []
         return f"<page>\n{text}\n</page>{more}" + (f"\n{wording.browser_saved(saved)}" if saved else "")
 
+
+class BrowserView(HomeAssistantView):
+    """Pictures of the web page Console is using for this person, one for each request, for the chat's side bar. Over a web
+    request, as the phone's are (phone.py), and nothing keeps one."""
+
+    url = "/api/console/browser/{id}/picture"
+    name = "api:console:browser"
+
+    async def post(self, request: web.Request, id: str) -> web.Response:
+        browsers: Browsers = request.app["hass"].data[DOMAIN].browsers
+        user_id = request["hass_user"].id
+        if not browsers.has(user_id, id):
+            return web.Response(status=410)
+        try:
+            picture = await browsers.picture(user_id, id)
+        except cdp.Gone:
+            return web.Response(status=410)
+        if picture is None:  # it's theirs, or the page has none this moment
+            return web.Response(status=204)
+        return web.Response(body=picture, content_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+@callback
+def async_setup(hass: HomeAssistant) -> None:
+    hass.http.register_view(BrowserView())

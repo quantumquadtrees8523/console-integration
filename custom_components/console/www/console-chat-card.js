@@ -1143,7 +1143,7 @@ class ConsoleChatCard extends HTMLElement {
       markdown(turn.bubble, turn.text); says(turn.bubble, meta.choices);
       this._screen(turn, meta.screen, true);
       if (meta.browser) this._browser(turn.bubble, meta.browser);
-      else if (this._web.left || (live.web && this._web.id === live.web)) { this._web.left = false; this._web.close(); }
+      else if (this._web.left || (live.web && this._web.id === live.web)) { this._web.left = false; this._web.finish(); }
       turn.bubble.hidden = false; turn.foot.hidden = false;
       if (event.error) turn.bubble.classList.add("error");
       this._name(post, event.thread_id);
@@ -1208,6 +1208,7 @@ class ConsoleChatCard extends HTMLElement {
     const post = await this._postFor(into || null, text);
     if (seq !== this._seq) { this._busy = this._lives.size > 0; return; }
     this._unsay(this._log);
+    if (this._web.state === "done") this._web.close();   // what was seen last time has had its time
     this._append(post, this._turn("me", text, { post }));
     this._drawActs(post);
     await this._subscribe(this._live(post, call), { type: "console/chat", text, thread_id: post.id, ...(overlap ? { overlap } : {}), ...(call ? { spoken: true } : {}) });

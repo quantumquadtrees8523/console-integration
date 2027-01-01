@@ -45,7 +45,7 @@ from .voices import Voices
 from .style import Style
 from .suggestions import Suggestions
 from .support import Support
-from . import phone, vault
+from . import browse, phone, vault
 from .search import Search
 from .phone import Phones
 from .vault import Vault
@@ -180,6 +180,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             hass.http.register_view(view())
         websocket_api.async_setup(hass)
         vault.async_setup(hass)
+        browse.async_setup(hass)
         phone.async_setup(hass)
         desktop.async_setup(hass)
         setup_api.async_setup(hass)

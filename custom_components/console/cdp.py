@@ -8,6 +8,8 @@ decided in `page.js`, inside the browser.
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 from functools import cache
 import json
 from pathlib import Path
@@ -23,6 +25,7 @@ LOAD_S = 12  # the longest a page gets to settle
 STILL_S = 0.6  # nothing moved for this long: it has settled
 WORLD = "console"
 SIZE = {"width": 1280, "height": 860}  # a laptop's window. A rented one opens far wider, too small to read in the chat
+PICTURE = {"format": "jpeg", "quality": 50, "optimizeForSpeed": True}  # of a window of that size: far below MOST_BYTES
 MOST_BYTES = 1024 * 1024  # of one answer from the browser: a part of a page is far less (page.js)
 
 
@@ -52,6 +55,7 @@ class Page:
         self._target = ""
         self._session = ""
         self._reader = asyncio.create_task(self._read())
+        self.sized = False  # its window is SIZE, so a picture of it is small
         self.dialog = ""  # what a pop-up said, until the page is read next
         # Whether a pop-up gets OK: only while pressing what the person said yes to, or, when Console may press it by
         # itself, unless the pop-up's own words match this.
@@ -151,6 +155,7 @@ class Page:
             window = (await self._ask("Browser.getWindowForTarget", {"targetId": self._target}, whole=True))["windowId"]
             for bounds in ({"windowState": "normal"}, SIZE):  # a full-screen one takes no size
                 await self._ask("Browser.setWindowBounds", {"windowId": window, "bounds": bounds}, whole=True)
+            self.sized = True
         except PageError:
             pass
 
@@ -203,6 +208,16 @@ class Page:
             raise PageError("there's no page before this one")
         await self._ask("Page.navigateToHistoryEntry", {"entryId": past["entries"][past["currentIndex"] - 1]["id"]})
         await self.settle()
+
+    async def picture(self) -> bytes | None:
+        """What the page looks like now, for the person watching. Never for a model, and kept nowhere. None when there's
+        none to be had this moment."""
+        if not self.sized:  # one of a far larger window could be more than is taken from the browser at once
+            return None
+        try:
+            return base64.b64decode((await self._ask("Page.captureScreenshot", PICTURE))["data"])
+        except (PageError, KeyError, binascii.Error):
+            return None
 
     async def read(self, start: int = 0) -> dict[str, Any]:
         await self._newest()

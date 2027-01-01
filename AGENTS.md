@@ -237,7 +237,11 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   does a password the house doesn't keep. Add to "free" only
   what can't send, book, buy or change anything. A yes is read by `extras.said` from the person's own words, for one
   button on one unchanged page. The browser's address is control of it: memory only, never in a log, an event, the
-  chat or the store. The person can watch it from the chat's side bar (`console-browser.js`), stop it there, and take it over (owner, 2026-12-24: "i should also be able to
+  chat or the store. The person watches it in the chat's side bar (`console-browser.js`), which opens by itself (owner,
+  2027-01-01: "the panels are not showing... both functional and pretty"), shows pictures the box takes (`Browsers.picture`,
+  over `/api/console/browser/<id>/picture`, none while it's theirs) and stays with the last one when the job is over. Its class
+  names begin with `w-`, because the chat card's rules apply inside it: try a change to either in `tests/web.py`'s
+  `/chat-card`, where both are. They can stop it there, and take it over (owner, 2026-12-24: "i should also be able to
   take over from the agent"; `Browsers.drive`): while it's theirs no page is read and no model is asked, and the card
   holds back their clicks until the box says it's theirs. Administrators, in Console's own chat, ten minutes. `tests/test_browse.py` runs a real Chromium
   against pages served from the test (`tests/web.py`); it never rents one.
