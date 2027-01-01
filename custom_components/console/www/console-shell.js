@@ -4,7 +4,7 @@
 // setting or an event Home Assistant has for it, and never by reaching into its pages:
 //   - the sidebar is hidden: the `hass-dock-sidebar` event with "always_hidden", which is what "Always hide the
 //     sidebar" in a person's own profile sends. Once per browser, so someone who turns it back on there keeps it.
-//   - the sidebar lists Console's pages only: the person's own "sidebar" setting (frontend/set_user_data), which is
+//   - the sidebar lists Console's pages only (Home, and a page Home has no tab for: dashboard.point): the person's own "sidebar" setting (frontend/set_user_data), which is
 //     what "Edit sidebar" saves. Once per person, for the same reason.
 //   - the tab says Console.
 // Home Assistant's own screens are still there for someone who manages the house: Console settings, General,

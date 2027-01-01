@@ -11,9 +11,10 @@ Console is the opinionated way to run a home on [Home Assistant](https://www.hom
 - **Home, in Console's own look**: a dashboard built from your house in Console's cards (the greeting and
   weather, scenes, lights by room, music and speakers, climate, doors/shades/switches, the two off
   switches), with a `Console` theme behind them. See "The Home dashboard's cards" below.
-- **Console settings** in the sidebar: your plan, this month's usage, exactly what is sent out, and a
+- **One menu**, the tabs at the top: Console, Home, Add, Music and Console settings.
+- **Console settings**, a tab: your plan, this month's usage, exactly what is sent out, and a
   switch for each AI feature with what it tends to cost.
-- **Music**, a page of its own for admins (the Music button on the House screen opens it), when Home
+- **Music**, a tab for admins, when Home
   Assistant has a Music Assistant: its own app
   (music sources, speakers, library), relayed by Home Assistant so it opens at home and through the relay,
   and signed in with the login you use for the house. On a box that was shipped with Music Assistant
@@ -212,7 +213,7 @@ time, and keeps it up to date until someone edits it by hand (**Rebuild it from 
 settings puts it back). It is an ordinary Home Assistant dashboard made of ordinary custom cards, so
 Home Assistant's own editor, sidebar and apps all work with it:
 
-The home's name is at the top of the chat and of House. Tap it to switch to another of your homes, or to open
+The home's name is at the top of the chat and of the Home tab. Tap it to switch to another of your homes, or to open
 Console's page of them (people, invites, settings). Opened at the box's own address instead of through Console's
 site, it is a link to that page: only the site knows which homes a person has (`www/console-homes.js`).
 

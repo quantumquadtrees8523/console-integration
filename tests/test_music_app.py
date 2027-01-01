@@ -1,4 +1,4 @@
-"""Music Assistant's own app in the sidebar (music_app.py): admins only, relayed at /console_music/ for a
+"""Music Assistant's own app as a page of the house (music_app.py): admins only, relayed at /console_music/ for a
 cookie the panel gets, signed in with the Home Assistant login, and connected to Home Assistant once."""
 
 from __future__ import annotations
@@ -70,7 +70,7 @@ def _calls(aioclient_mock, path: str):
     return [c for c in aioclient_mock.mock_calls if str(c[1]).split("?")[0].endswith(path)]
 
 
-async def test_admins_get_a_music_assistant_entry_in_the_sidebar(hass, aioclient_mock):
+async def test_admins_get_a_music_page(hass, aioclient_mock):
     _ma(aioclient_mock)
     await _setup(hass)
     panel = hass.data[frontend.DATA_PANELS][music_app.PANEL_URL]

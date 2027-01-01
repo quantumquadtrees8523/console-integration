@@ -1,4 +1,4 @@
-// Music in Home Assistant's sidebar (music_app.py): Music Assistant's own app, relayed by Home Assistant at
+// Music, a tab of Home (console-tabs.js; music_app.py): Music Assistant's own app, relayed by Home Assistant at
 // /console_music/, signed in with the Home Assistant login. The words come from wording.py (panel config).
 // While the house's music has no Spotify account, a strip offers the one thing to do: Connect Spotify, which
 // opens Console's own setup of it on the Add tab (music_spotify.py).
@@ -14,7 +14,7 @@ function heldToken(raw) {
   }
 }
 
-import { PAGE, PAGE_AFTER, follow } from "./console-hearth.js";
+import { PAGE, PAGE_AFTER, follow, toTab } from "./console-hearth.js";
 
 const STYLE = PAGE + `
   :host { display: flex; flex-direction: column; height: 100vh; background: var(--primary-background-color); color: var(--primary-text-color); font-family: var(--paper-font-body1_-_font-family, Roboto, sans-serif); }
@@ -29,6 +29,8 @@ const STYLE = PAGE + `
   .center { margin: 48px auto; max-width: 520px; padding: 0 24px; line-height: 22px; }
   button.act { font: inherit; font-size: 14px; padding: 7px 14px; border-radius: 18px; border: 1px solid var(--divider-color); background: none; color: var(--primary-color); cursor: pointer; }
   button.act[disabled] { opacity: .5; cursor: default; }
+  :host([tab]) { height: calc(100vh - var(--header-height, 56px) - env(safe-area-inset-top, 0px)); height: calc(100dvh - var(--header-height, 56px) - env(safe-area-inset-top, 0px)); }
+  :host([tab]) header { display: none; }
 ` + PAGE_AFTER;
 
 class ConsoleMusicPanel extends HTMLElement {
@@ -47,7 +49,15 @@ class ConsoleMusicPanel extends HTMLElement {
   set hass(hass) {
     this._hass = hass;
     follow(this, hass);
-    if (!this._started) { this._started = true; this._open(); hass.callWS({ type: "console/metrics/seen", screen: "music_panel" }).catch(() => {}); }
+    this._start();
+  }
+
+  // Once it has both, in whichever order they came: a page on its way to its tab opens nothing.
+  _start() {
+    if (this._started || !this._hass || !this._words || this._away) return;
+    this._started = true;
+    this._open();
+    this._hass.callWS({ type: "console/metrics/seen", screen: "music_panel" }).catch(() => {});
   }
 
   set narrow(narrow) { this.toggleAttribute("narrow", !!narrow); }
@@ -55,7 +65,9 @@ class ConsoleMusicPanel extends HTMLElement {
   set panel(panel) {
     this._words = (panel && panel.config && panel.config.words) || {};
     this._title = (panel && panel.config && panel.config.title) || "Music";
+    this._away = toTab(panel);
     this._render();
+    this._start();
   }
 
   _w(key) { return (this._words || {})[key] || key; }
@@ -107,8 +119,8 @@ class ConsoleMusicPanel extends HTMLElement {
 
   _render() {
     const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-    // The sidebar is hidden (console-shell.js), so the way out is Console's own: back to the House screen. Someone
-    // who turned the sidebar back on in their profile keeps its button on a phone.
+    // Only where Home has no Music tab (a dashboard edited by hand): the way out is back to Home. Someone who
+    // turned the sidebar back on in their profile keeps its button on a phone.
     const menu = this._hass && this._hass.dockedSidebar !== "always_hidden";
     const header = `<header><button id="back" aria-label="${esc(this._w("back"))}" title="${esc(this._w("back"))}">←</button><button id="menu" class="${menu ? "can" : ""}" aria-label="Menu">☰</button>${esc(this._title || "Music")}</header>`;
     let body;
@@ -144,4 +156,4 @@ class ConsoleMusicPanel extends HTMLElement {
   }
 }
 
-customElements.define("console-music-panel", ConsoleMusicPanel);
+if (!customElements.get("console-music-panel")) customElements.define("console-music-panel", ConsoleMusicPanel);

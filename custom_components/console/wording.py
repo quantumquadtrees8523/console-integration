@@ -8,7 +8,7 @@ import re
 from typing import Any
 
 
-PANEL_TITLE = "Console settings"  # the page in Home Assistant's sidebar
+PANEL_TITLE = "Console settings"  # the page, and its tab on the Home dashboard
 
 # The Home dashboard's cards (dashboard.py writes these into their config; www/console.js draws them).
 HOME_LIGHTS = "Lights"
@@ -16,9 +16,9 @@ HOME_SPEAKERS = "Music and speakers"
 HOME_CLIMATE = "Climate"
 HOME_THINGS = "Doors, shades and switches"
 NO_ROOM = "No room yet"
-# The Home dashboard's two tabs, and Console's other screens behind the second.
+# The Home dashboard's tabs (with Add, Music and Console settings), and Console's other screens behind the second.
 SCREEN_CHAT = "Console"
-SCREEN_HOUSE = "House"
+SCREEN_HOUSE = "Home"
 SCREEN_DEVICES = "Devices"
 SCREEN_ROUTINES = "Routines"
 SCREEN_NOTIFICATIONS = "Notifications"
@@ -1212,10 +1212,10 @@ MUSIC_PANEL_WORDS = {
     "sign_in_first": "Sign in below first, then press this again.",
     "spotify": "Spotify isn't connected yet. It starts with signing in to Spotify, at home.",
     "spotify_button": "Connect Spotify",
-    "back": "Back to the house",
+    "back": "Back to Home",
 }
 MUSIC_ADMINS_ONLY = "Only someone who manages this house can open its music."
-MUSIC_OPEN_FROM_HOUSE = "Open Music from the House screen."
+MUSIC_OPEN_FROM_HOUSE = "Open Music from the menu at the top."
 MUSIC_NOT_ANSWERING = "Music isn't answering right now."
 MUSIC_NO_SETUP = "Music couldn't be linked to this house just now. Try again in a minute."
 MUSIC_SETUP_REFUSED = "Music didn't take this house's login. Try again in a minute."
@@ -1796,7 +1796,7 @@ SCREEN_FAILED = "That didn't go through. Nothing was changed."
 SCREEN_SECRET_HELP = "It goes straight into this house's own keys. The AI never sees it."
 SCREEN_SECRET_EMPTY = "Type it first."
 SCREEN_WORDS = {
-    "name": "Name", "room": "Room", "no_room": "No room yet", "house": "Show it on the House screens", "parts": "What it has",
+    "name": "Name", "room": "Room", "no_room": "No room yet", "house": "Show it on the Home screen", "parts": "What it has",
     "main": "Main control", "in_use": "In use", "shown": "Shown", "more": "More settings", "sign_in": "Sign in again", "remove": "Remove",
     "yes_remove": "Yes, remove it", "keep": "No, keep it", "close": "Close", "done": "Done", "undo": "Undo", "save": "Save",
     "off": "Off", "on": "On", "none": "This one has nothing to change.", "open": "Open it again",
@@ -1845,7 +1845,7 @@ def screen_moved(name: str, room: str) -> str:
 
 
 def screen_house(name: str, on: bool) -> str:
-    return f"{name} is on the House screens." if on else f"{name} is off the House screens."
+    return f"{name} is on the Home screen." if on else f"{name} is off the Home screen."
 
 
 def screen_part(name: str, op: str) -> str:

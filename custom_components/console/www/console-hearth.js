@@ -100,7 +100,7 @@ export const BASE = `
   @media (prefers-reduced-motion: reduce) { .rise { animation: none; } .switch, .switch::after { transition: none; } }
 `;
 
-// For Console's pages in the sidebar (settings, Music Assistant): the same paper, ink and ember, given
+// For Console's whole pages (settings, Music Assistant), each a tab of Home (console-tabs.js): the same paper, ink and ember, given
 // to them through the names Home Assistant's own styles use, so a page written for any theme wears it.
 export const PAGE = TOKENS + `
   :host {
@@ -119,6 +119,17 @@ export const PAGE_AFTER = `
   nav { border-bottom: 1px solid var(--h-border); }
   nav button.on { border-color: var(--h-ember); }
 `;
+// A page opened at its old address (/console, /console-music: links in chats and alerts) goes on to its tab, with
+// whatever was after the #. `tab` is there only while Home has that tab (dashboard.point).
+export const toTab = (panel) => {
+  const tab = panel && panel.config && panel.config.tab;
+  if (!tab) return false;
+  setTimeout(() => {
+    history.replaceState(null, "", tab + location.hash);
+    window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: true } }));
+  }, 0);
+  return true;
+};
 // Call from a page's `set hass`: the evening look when Home Assistant is in dark mode.
 export const follow = (element, hass) => {
   fonts();

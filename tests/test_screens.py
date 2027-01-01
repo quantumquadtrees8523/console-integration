@@ -147,7 +147,7 @@ async def test_off_the_house_screens_means_off_them_and_back_on_brings_it_back(h
     client, screen = await hass_ws_client(hass), {"show": "device", "device": lamps["Kitchen"][0]}
     assert light in json.dumps(dashboard.build(hass))
     came = await _ws(client, type="console/screen/change", screen=screen, change={"op": "house", "value": False})
-    assert came["said"] == "Lamp is off the House screens." and came["view"]["house"] is False
+    assert came["said"] == "Lamp is off the Home screen." and came["view"]["house"] is False
     assert light not in json.dumps(dashboard.build(hass)) and lamps["Bedroom"][1] in json.dumps(dashboard.build(hass))
     came = await _ws(client, type="console/screen/change", screen=screen, change={"op": "house", "value": True})
     assert came["view"]["house"] is True and light in json.dumps(dashboard.build(hass))

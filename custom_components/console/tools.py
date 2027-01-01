@@ -410,7 +410,7 @@ class ScreenTool(llm.Tool):
     description = (
         "Put a screen under your reply for something the person changes or types themselves. Console builds the screen; "
         "you only say which one, by name. show=device: one device's own settings (its name, its room, whether it's on the "
-        "House screens, each thing it has, removing it): name is the device as they call it, room its room when two "
+        "Home screen, each thing it has, removing it): name is the device as they call it, room its room when two "
         "share a name; never an id. show=options: what something connected here lets them change (name is the service "
         "or brand; change=settings, or sign_in when its sign-in stopped working, or connection when it moved to a new "
         "address). show=secret: one box for a password or key the house needs (name says what it's for, like \"Spotify "

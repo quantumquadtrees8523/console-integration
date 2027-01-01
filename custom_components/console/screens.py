@@ -6,7 +6,7 @@ screen travels beside the reply as a few names and ids (conversation.py's `Turn.
 nothing in a reply's own words can become one. The card (www/console-sheet.js) then asks the box for it here, and
 the box draws it from the house as it is at that moment.
 
-  device   one device, found by room and name: its name, its room, whether it's on the House screens, each thing it
+  device   one device, found by room and name: its name, its room, whether it's on the Home screen, each thing it
            has (in use or not, shown or hidden), which one is its main control, its own settings, and Remove.
   options  what an integration lets its person change later, a sign-in that stopped working, or where it's reached:
            Home Assistant's own pages for those, walked by installer.py and asked in Console's look.
@@ -392,7 +392,7 @@ async def change_device(hass: HomeAssistant, data, device: dr.DeviceEntry, chang
     if not all(one.get("ok") for one in done):
         return {"ok": False, "said": next((str(one["why"]) for one in done if one.get("why")), wording.SCREEN_FAILED)}
     if op in ("house", "hide", "show", "enable", "disable", "room", "rename"):
-        await dashboard.ensure(hass, data)  # the House screens show what's shown, by its name, in its room
+        await dashboard.ensure(hass, data)  # the Home screen shows what's shown, by its name, in its room
     return {"ok": True, "said": said, "undo": [one["change_id"] for one in done if one.get("change_id")]}
 
 

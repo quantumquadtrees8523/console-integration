@@ -21,15 +21,19 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   names its chat, and a turn's context is that chat alone), shown and deletable in Console settings and erased by the data wipe.
   Nothing may send it anywhere.
 - **The chat, with talking built in, is Console's main screen** (owner, 2026-12-23: "the chat screen with the
-  audio should be the main interface", "extremely basic"). The Home dashboard has two tabs: Console (the chat
-  card with `front: true`, alone on a panel view) and House (Console's own cards, for looking and quick
-  taps), with Devices, Routines and Notifications a tap behind House. A new feature starts as something you
+  audio should be the main interface", "extremely basic"). The Home dashboard's tabs are the one menu (owner,
+  2027-01-01: "all in the same menu rather than two"): Console (the chat card with `front: true`, alone on a panel
+  view), Home (path `house`: Console's own cards, for looking and quick taps, with Devices, Routines and
+  Notifications a tap behind it), Add, Music and Console settings. Add and Music are for administrators. The last
+  two are whole pages put in a tab (`www/console-tabs.js`). While Home has their tab, `dashboard.point` keeps them out
+  of the sidebar and sends `/console` and `/console-music` on to it, so links go on using those two addresses; a
+  Home edited by hand that has no such tab keeps both the old way. A new feature starts as something you
   can say; it gets a screen only when looking beats asking. The chat card shows one thing at a time there:
   the greeting, one chat, or the list of earlier chats. When something needs a screen, it appears in the chat,
-  under the reply that brought it (owner, 2026-12-30; "A screen in the chat" below). The House cards never send
+  under the reply that brought it (owner, 2026-12-30; "A screen in the chat" below). The Home tab's cards never send
   anyone to Home Assistant's settings (owner, 2026-12-30): a device opens Console's own screen for it, Add opens
   the Add tab, and a routine is written or changed by asking Console (the chat opens with the first words in the
-  box). The Devices card shows the main control someone chose on a device's screen, and the House screens leave
+  box). The Devices card shows the main control someone chose on a device's screen, and the Home tab leaves
   out what was hidden there.
 - Three ways in, one microphone (`www/console-call.js`): type, speak into the box (`Dictation`: the words are
   written at each pause, to read over and send) or talk and hear the answer (`Call`). It's open only from a tap
@@ -165,8 +169,7 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   sign-in page. That page's "Sign in with Home Assistant" opens 127.0.0.1:8123, the one address Music Assistant has for
   Home Assistant and right only on the box, so don't send anyone there. A sign-in a browser kept from before a box was set
   up again is checked and replaced when the Music page opens (`held`), for the same reason.
-  The Music page is reached from the House screen (`music_app.home_button`, admins only, because the sidebar is
-  hidden) and left with its own back button; music somebody took out again stays out until they add it.
+  The Music page is a tab of Home (`music_app.tab`, admins only); music somebody took out again stays out until they add it.
   "Connect Spotify" is one of the installer's setups, walked by `music_spotify.Connect`, so in the chat it is a
   screen under the reply like any other, and "Take it out again" takes the account out of Music Assistant. Say
   honestly what is left to the person, never "one step": they sign in at home, say yes to Spotify's player, give its key

@@ -26,7 +26,7 @@ async def facts(hass: HomeAssistant, user_id: str | None = None) -> dict[str, An
     return {
         "what_console_is": (
             "Console is the opinionated layer on Home Assistant and Sunrise: this chat's agent, the Home "
-            "dashboard, Console settings in the sidebar (your profile, plan and usage, what the house knows about you, AI "
+            "dashboard, Console settings, the last tab at the top of it (your profile, plan and usage, what the house knows about you, AI "
             "features, how the box is doing, general), and the "
             "link to Console's relay, which lets the household open the house away from home."
         ),

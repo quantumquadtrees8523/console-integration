@@ -69,7 +69,7 @@ async def test_the_music_a_box_comes_with_is_found_and_linked_with_nothing_asked
     held = hass.auth.async_validate_access_token(server.plugin["token"])
     assert held.user.id == sam.id and held.client_name == "Music Assistant (Console)"
     assert server.linked  # which turns on its "sign in with Home Assistant"
-    # The Music page is in the sidebar now, with no restart.
+    # The Music page is there now, with no restart.
     panel = hass.data[frontend.DATA_PANELS][music_app.PANEL_URL]
     assert panel.sidebar_title == "Music" and panel.require_admin
     # Nobody was asked or told anything, and nothing secret was written down where it can be read.
@@ -81,27 +81,31 @@ async def test_the_music_a_box_comes_with_is_found_and_linked_with_nothing_asked
     assert kept["ours"] and kept["login"]["username"] == "sam" and kept["server"] == "stand-in"
 
 
-async def test_the_house_screen_has_the_way_to_music_for_those_who_manage_the_house(hass, aioclient_mock, its_setup, hass_admin_user):
-    """The sidebar that lists the Music page is hidden (www/console-shell.js), so the House screen has a button to
-    it: for the people who manage the house, since the page is theirs only, and only where the house has music."""
+async def test_music_is_a_tab_of_home_for_those_who_manage_the_house(hass, aioclient_mock, its_setup, hass_admin_user):
+    """In the one menu, for the people who manage the house, since the page is theirs only, and only where the house
+    has music."""
     its_setup.server = Server(aioclient_mock, up=False)
     await owner(hass)
     linker = await console(hass)
     data = hass.data[DOMAIN]
     assert (await dashboard.ensure(hass, data))["ok"]
 
-    def buttons(config) -> list[dict]:
-        cards = [card for section in config["views"][1]["sections"] for card in section["cards"]]
-        return [card for card in cards if card["type"] == "button" and card["tap_action"]["navigation_path"] == "/console-music"]
+    def tabs(config) -> list[dict]:
+        return [view for view in config["views"] if view["path"] == "console-music"]
 
     board = hass.data[LOVELACE_DATA].dashboards[dashboard.URL_PATH]
-    assert buttons(await board.async_load(False)) == [] and dashboard.build(hass, [hass_admin_user.id])["views"][1]["sections"]
+    assert tabs(await board.async_load(False)) == [] and tabs(dashboard.build(hass, [hass_admin_user.id])) == []
 
     its_setup.server.up = True  # the music a box comes with answers, and is linked
     assert await linker.ensure() == music_setup.LINKED
-    (button,) = buttons(await board.async_load(False))  # the House screen was brought up to date with it
-    assert button["name"] == "Music" and button["visibility"][0]["condition"] == "user" and hass_admin_user.id in button["visibility"][0]["users"]
-    assert dashboard.build(hass, [])["views"][1]["sections"] and not buttons(dashboard.build(hass, []))  # nobody to show it to: not drawn
+    config = await board.async_load(False)
+    (tab,) = tabs(config)  # Home was brought up to date with it
+    assert tab["title"] == "Music" and {"user": hass_admin_user.id} in tab["visible"] and tab["cards"] == [{"type": "custom:console-music-card"}]
+    assert [v["title"] for v in config["views"] if not v.get("subview")] == ["Console", "Home", "Add", "Music", "Console settings"]
+    assert not tabs(dashboard.build(hass, []))  # nobody to show it to: not drawn
+    panel = hass.data[frontend.DATA_PANELS][music_app.PANEL_URL]
+    assert not panel.show_in_sidebar and panel.config["tab"] == "/console-home/console-music" and panel.require_admin
+    assert panel.config["words"] and panel.config["_panel_custom"]["name"] == "console-music-panel"
 
 
 # --- only a box that was shipped with its music (a security review, 2026-12-31) ---------------------------

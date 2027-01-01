@@ -14,7 +14,7 @@ from homeassistant.auth import EVENT_USER_ADDED, EVENT_USER_REMOVED, EVENT_USER_
 from homeassistant.components import frontend, panel_custom
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, EVENT_HOMEASSISTANT_STOP, Platform
+from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, EVENT_HOMEASSISTANT_STOP, EVENT_LOVELACE_UPDATED, Platform
 from homeassistant.core import CoreState, HomeAssistant, ServiceCall
 from homeassistant.helpers.start import async_at_started
 import probatio as vol  # for the block above async_setup_entry
@@ -53,7 +53,7 @@ from .vault import Vault
 _LOGGER = logging.getLogger(__name__)
 SERVED = f"{DOMAIN}_served"  # where the pages' files are served from, once they are
 PLATFORMS = [Platform.CONVERSATION, Platform.SENSOR, Platform.SWITCH]
-# What a page loads: the chat card, and the Home dashboard's cards in one file. Then the two pages in the sidebar.
+# What a page loads: the chat card, and the Home dashboard's cards in one file. Then the two whole pages, each a tab of Home.
 RESOURCES = ("console-chat-card.js", "console.js")
 PANEL_JS = "console-panel.js"
 MUSIC_PANEL_JS = "console-music-panel.js"
@@ -201,9 +201,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         )
 
     # Music's own page, for admins, wherever Home Assistant knows a Music Assistant. The one a box comes with is
-    # linked by Console itself (music_setup.py, owner 2026-12-30), and its page appears with no restart. The sidebar
-    # that lists it is hidden (www/console-shell.js), so the House screen has a button to it (music_app.home_button):
-    # when the page comes or goes while the house is running, that screen is brought up to date.
+    # linked by Console itself (music_setup.py, owner 2026-12-30), and its page appears with no restart. It is a
+    # tab of Home (music_app.tab): when the page comes or goes while the house is running, Home is brought up to date.
     from . import music_setup  # noqa: PLC0415 (kept with its block)
 
     async def show_music() -> None:
@@ -256,6 +255,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         entry.async_create_background_task(hass, build_dashboard(), "console dashboard")
     else:
         entry.async_on_unload(hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, build_dashboard))
+
+    async def home_changed(event) -> None:
+        """Somebody edited Home, and perhaps took one of Console's tabs off it, or put it back."""
+        if event.data.get("url_path") == dashboard.URL_PATH:
+            await dashboard.point(hass)
+
+    entry.async_on_unload(hass.bus.async_listen(EVENT_LOVELACE_UPDATED, home_changed))
 
     async def people_changed(_event) -> None:
         """Perhaps who may add things to the house, which is who sees that tab."""

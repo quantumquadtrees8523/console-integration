@@ -49,6 +49,7 @@ _LOGGER = logging.getLogger(__name__)
 MA = "music_assistant"
 PREFIX = "/console_music"
 PANEL_URL = "console-music"
+TAB = "console-music"  # its tab on the Home dashboard
 COOKIE = "console_music"
 SESSION_TTL = 12 * 3600
 TOKEN_NAME = "Music Assistant (Console)"
@@ -188,14 +189,13 @@ class Refused(RuntimeError):
         self.status = status
 
 
-def home_button(hass: HomeAssistant, admins: list[str] | None) -> list[dict]:
-    """The way to the Music page from Console's House screen (dashboard.py), for the people who manage the house:
-    the page is theirs only, and the sidebar that lists it is hidden. Nothing where the house has no music."""
+def tab(hass: HomeAssistant, admins: list[str] | None) -> list[dict]:
+    """Music's tab of the Home dashboard (dashboard.py), for the people who manage the house: the page is theirs
+    only. Nothing where the house has no music."""
     if not ma_url(hass) or not admins:
         return []
-    return [{"type": "button", "name": wording.MUSIC_PANEL_TITLE, "icon": "mdi:music-box-multiple", "icon_height": "24px",
-             "tap_action": {"action": "navigate", "navigation_path": f"/{PANEL_URL}"}, "grid_options": {"columns": 4, "rows": 2},
-             "visibility": [{"condition": "user", "users": list(admins)}]}]
+    return [{"type": "panel", "title": wording.MUSIC_PANEL_TITLE, "path": TAB, "cards": [{"type": "custom:console-music-card"}],
+             "visible": [{"user": user_id} for user_id in admins]}]
 
 
 async def _still_good(hass: HomeAssistant, held: str) -> bool:

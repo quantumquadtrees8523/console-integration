@@ -254,14 +254,15 @@ async def test_the_home_cards_and_their_fonts_are_served_from_the_box(hass, cons
         assert (await client.get(f"/console_static/fonts/{font}.woff2")).status == 200
 
 
-async def test_home_is_three_tabs_with_the_other_screens_one_tap_behind_the_house(hass, console, hass_client):
+async def test_home_is_the_one_menu_with_the_other_screens_one_tap_behind(hass, console, hass_client):
     config = dashboard.build(hass)
-    assert [v["path"] for v in config["views"]] == list(dashboard.OWN_VIEWS)
-    assert [v["title"] for v in config["views"] if not v.get("subview")] == ["Console", "House", "Add"]
+    assert [v["path"] for v in config["views"]] == [path for path in dashboard.OWN_VIEWS if path != "console-music"]  # a house without music
+    assert [v["title"] for v in config["views"] if not v.get("subview")] == ["Console", "Home", "Add", "Console settings"]
+    behind = [v for v in config["views"] if v.get("subview")]
     ways = [c["tap_action"]["navigation_path"] for s in config["views"][1]["sections"] for c in s["cards"] if c["type"] == "button"]
-    assert ways == [f"/console-home/{v['path']}" for v in config["views"][3:]]  # every other screen can be reached, and left again
-    assert all(v["back_path"] == "/console-home/house" for v in config["views"][3:])
-    kinds = [[c["type"] for s in v["sections"] for c in s["cards"]] for v in config["views"][3:]]
+    assert ways == [f"/console-home/{v['path']}" for v in behind]  # every other screen can be reached, and left again
+    assert all(v["back_path"] == "/console-home/house" for v in behind)
+    kinds = [[c["type"] for s in v["sections"] for c in s["cards"]] for v in behind]
     assert kinds == [
         ["custom:console-ask-card", "custom:console-devices-card"],
         ["custom:console-ask-card", "custom:console-routines-card"],
@@ -270,9 +271,12 @@ async def test_home_is_three_tabs_with_the_other_screens_one_tap_behind_the_hous
     assert all(v["theme"] == "Console" for v in config["views"])
     assert dashboard.check(hass, config)["ok"]
     assert config["views"][2]["cards"] == [{"type": "custom:console-add-card"}]
+    assert config["views"][3]["cards"] == [{"type": "custom:console-settings-card"}] and "visible" not in config["views"][3]  # everyone has a profile
     client = await hass_client()
     cards = await (await client.get("/console_static/console.js")).text()
-    assert 'import "./console-screens.js"' in cards and 'import "./console-add.js"' in cards
+    assert 'import "./console-screens.js"' in cards and 'import "./console-add.js"' in cards and 'import "./console-tabs.js"' in cards
+    tabs = await (await client.get("/console_static/console-tabs.js")).text()
+    assert 'register("console-settings-card"' in tabs and 'register("console-music-card"' in tabs
     assert 'register("console-add-card"' in await (await client.get("/console_static/console-add.js")).text()
     screens = await (await client.get("/console_static/console-screens.js")).text()
     for tag in ("ask", "devices", "routines", "notifications"):
@@ -294,6 +298,28 @@ async def test_both_screens_name_the_home_and_lead_to_the_others(hass, console, 
     assert 'callWS({ type: "console/status" })' in homes and homes.count("callWS(") == 1
 
 
+async def test_console_settings_is_in_one_menu_and_never_out_of_reach(hass, console):
+    """In the tabs, and not in the sidebar too. A Home somebody edited, without the tab, keeps the page in the sidebar
+    and at its own address until it's rebuilt."""
+    from homeassistant.components import frontend
+    from homeassistant.components.lovelace.const import LOVELACE_DATA
+
+    def page():
+        return hass.data[frontend.DATA_PANELS]["console"]
+
+    board = hass.data[LOVELACE_DATA].dashboards[dashboard.URL_PATH]
+    await dashboard.ensure(hass, console, force=True)
+    assert not page().show_in_sidebar and page().config["tab"] == "/console-home/console-settings"
+    assert page().sidebar_title == "Console settings" and page().config["_panel_custom"]["name"] == "console-panel" and not page().require_admin
+
+    await board.async_save({"views": [{"title": "Mine", "path": "home", "cards": []}]})
+    await hass.async_block_till_done()
+    assert page().show_in_sidebar and "tab" not in page().config  # at once, not at the next start
+
+    await dashboard.ensure(hass, console, force=True)
+    assert not page().show_in_sidebar and page().config["tab"] == "/console-home/console-settings"
+
+
 async def test_a_rebuild_keeps_a_tab_someone_added(hass, console):
     from homeassistant.components.lovelace.const import LOVELACE_DATA
 
@@ -303,6 +329,6 @@ async def test_a_rebuild_keeps_a_tab_someone_added(hass, console):
     assert (await dashboard.ensure(hass, console))["did"].startswith("left alone")  # edited by hand: not touched by itself
     assert (await dashboard.ensure(hass, console, force=True))["did"] == "rebuilt"
     views = (await board.async_load(False))["views"]
-    assert [v["path"] for v in views] == [*dashboard.OWN_VIEWS, "on-off"] and views[-1] == mine
+    assert [v["path"] for v in views] == [*(path for path in dashboard.OWN_VIEWS if path != "console-music"), "on-off"] and views[-1] == mine
     assert views[0]["type"] == "panel" and views[1]["sections"]  # Console's own Home is the fresh one
     assert (await dashboard.ensure(hass, console))["did"] == "unchanged"  # and it now counts as Console's, tab and all

@@ -191,4 +191,4 @@ class ConsoleKeys extends HTMLElement {
         ${g.phrase_at ? `<p class="soft foot">${esc(g.at_site ? w.at_site : w.not_at_site)}</p>` : ""}</section>`;
   }
 }
-customElements.define("console-keys", ConsoleKeys);
+if (!customElements.get("console-keys")) customElements.define("console-keys", ConsoleKeys);

@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Add Console",
-        "description": "Console adds its agent, a chat card and a Console page in the sidebar. There's nothing to type here: once this house is linked at Console's site, the rest arrives by itself."
+        "description": "Console adds its agent, a chat card and a Home page with Console's settings on it. There's nothing to type here: once this house is linked at Console's site, the rest arrives by itself."
       }
     },
     "abort": {

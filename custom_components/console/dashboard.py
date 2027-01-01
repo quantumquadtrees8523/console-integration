@@ -23,7 +23,7 @@ from homeassistant.helpers import area_registry as ar, device_registry as dr, en
 from homeassistant.util import dt as dt_util
 
 from . import adapters, music_app, theme, wording
-from .const import STATIC_URL
+from .const import PANEL_URL, STATIC_URL
 
 URL_PATH = "console-home"
 TITLE = "Home"
@@ -96,7 +96,7 @@ def _group_sections(hass: HomeAssistant, entity_ids: list[str], by_room: bool) -
 
 def _exposed_things(hass: HomeAssistant) -> list[str]:
     domains = tuple(d for _, _, group in GROUPS for d in group)
-    # Something its person hid (a device's screen, screens.py) isn't on the House screens, whatever else it's shared with.
+    # Something its person hid (a device's screen, screens.py) isn't on the Home screen, whatever else it's shared with.
     hidden = {e.entity_id for e in er.async_get(hass).entities.values() if e.hidden_by}
     # adapters.shown: what an app's own record calls noise isn't a card. Home Assistant's own record of it is untouched.
     return [s.entity_id for s in hass.states.async_all(domains)
@@ -121,7 +121,7 @@ def _by_room(hass: HomeAssistant, entity_ids: list[str]) -> list[dict[str, Any]]
 
 def build(hass: HomeAssistant, admins: list[str] | None = None) -> dict[str, Any]:
     """The Home dashboard's config for this house right now, in Console's own cards (www/console.js): the
-    chat, then the house: the greeting and the scenes across the top, the lights and speakers room by room,
+    chat, then the house (the tab called Home): the greeting and the scenes across the top, the lights and speakers room by room,
     then climate, the doors, shades and switches, and the two off switches with the way to the other screens.
     A kind of thing this house doesn't have gets no card. Adding things is for `admins`, the only people
     Home Assistant lets do it: nobody else is shown that tab."""
@@ -163,8 +163,6 @@ def build(hass: HomeAssistant, admins: list[str] | None = None) -> dict[str, Any
              "icon_height": "24px", "grid_options": {"columns": 4, "rows": 2}}
             for s in screens
         ),
-        # Music's own page (music_app.py), where the house has music: a button for the people who manage the house.
-        *music_app.home_button(hass, admins),
     ]})
     chat = {"type": "custom:console-chat-card", "title": "", "front": True, "lights": greeting["lights"], "locks": greeting["locks"]}
     talk = {"type": "panel", "title": wording.SCREEN_CHAT, "path": "home", "theme": theme.NAME, "cards": [chat]}
@@ -172,16 +170,20 @@ def build(hass: HomeAssistant, admins: list[str] | None = None) -> dict[str, Any
     add = {"type": "panel", "title": wording.SCREEN_ADD, "path": "add", "theme": theme.NAME, "cards": [{"type": "custom:console-add-card"}]}
     if admins:
         add["visible"] = [{"user": user_id} for user_id in admins]
-    return {"views": [talk, house, add, *screens]}
+    music = [view | {"theme": theme.NAME} for view in music_app.tab(hass, admins)]
+    settings = {"type": "panel", "title": wording.PANEL_TITLE, "path": SETTINGS_TAB, "theme": theme.NAME, "cards": [{"type": "custom:console-settings-card"}]}
+    return {"views": [talk, house, add, *music, settings, *screens]}
 
 
-# The tabs Console writes. A tab with any other path is somebody's own, and a rebuild keeps it.
-OWN_VIEWS = ("home", "house", "add", "devices", "routines", "notifications")
+# The tabs Console writes. A tab with any other path is somebody's own, and a rebuild keeps it: so the newer two carry
+# Console's name, and nobody's own "music" or "settings" is taken for them.
+SETTINGS_TAB = "console-settings"
+OWN_VIEWS = ("home", "house", "add", music_app.TAB, SETTINGS_TAB, "devices", "routines", "notifications")
 
 
 def _screens() -> list[dict[str, Any]]:
     """Console's other screens: devices, routines and notifications (www/console-screens.js), opened from the
-    house's screen and left with Back, so the tabs stay three. They read the house themselves, so their config
+    house's screen and left with Back, so the tabs stay few. They read the house themselves, so their config
     names nothing in it."""
 
     def screen(title: str, path: str, icon: str, *cards: dict[str, Any]) -> dict[str, Any]:
@@ -292,6 +294,29 @@ def _collection(hass: HomeAssistant):
     raise RuntimeError("Home Assistant's dashboard list wasn't found where this version keeps it")
 
 
+async def point(hass: HomeAssistant) -> None:
+    """One menu (owner, 2027-01-01): while the Home dashboard has the tab for Console settings or for Music, that page
+    isn't in the sidebar too, and its old address leads to the tab (www/console-hearth.js, toTab). On a dashboard
+    without the tab (edited by hand, and not rebuilt since) the page stays listed and opens where it always did."""
+    from homeassistant.components.lovelace.const import LOVELACE_DATA  # noqa: PLC0415
+
+    lovelace = hass.data.get(LOVELACE_DATA)
+    config = await _load(lovelace.dashboards.get(URL_PATH)) if lovelace else None
+    there = {view.get("path") for view in (config or {}).get("views") or [] if isinstance(view, dict)}
+    for url, tab in ((PANEL_URL, SETTINGS_TAB), (music_app.PANEL_URL, music_app.TAB)):
+        panel = hass.data.get(frontend.DATA_PANELS, {}).get(url)
+        if panel is None:
+            continue
+        kept = {key: value for key, value in (panel.config or {}).items() if key != "tab"}
+        wanted = kept | ({"tab": f"/{URL_PATH}/{tab}"} if tab in there else {})
+        if wanted == panel.config and panel.show_in_sidebar == (tab not in there):
+            continue
+        frontend.async_register_built_in_panel(
+            hass, panel.component_name, panel.sidebar_title, panel.sidebar_icon, panel.sidebar_default_visible, url,
+            wanted, panel.require_admin, update=True, config_panel_domain=panel.config_panel_domain, show_in_sidebar=tab not in there,
+        )
+
+
 async def ensure(hass: HomeAssistant, data, *, force: bool = False, make_default: bool = True) -> dict[str, Any]:
     """Create Console's Home dashboard, or bring it up to date with the house. A dashboard someone has
     edited since Console last wrote it is left alone unless `force`; a tab they added is kept either way.
@@ -336,6 +361,7 @@ async def ensure(hass: HomeAssistant, data, *, force: bool = False, make_default
             kept["default_before"] = core.get("default_panel")
             await system.async_set_item("core", {**core, "default_panel": URL_PATH})
         kept["default_set"] = True
+    await point(hass)
     data.changed()
     return {"ok": True, "did": did, "url": f"/{URL_PATH}", "sections": len(config["views"][1]["sections"])}
 

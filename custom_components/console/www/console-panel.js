@@ -8,7 +8,7 @@ const TABS = [["profile", "Your profile"], ["plan", "Plan and usage"], ["knows",
 const ADMIN_TABS = ["keys", "box"];
 const TITLE = "Console settings";
 
-import { PAGE, PAGE_AFTER, follow } from "./console-hearth.js";
+import { PAGE, PAGE_AFTER, follow, toTab } from "./console-hearth.js";
 import "./console-box.js";
 import "./console-profile.js";
 import "./console-keys.js";
@@ -57,6 +57,7 @@ const STYLE = PAGE + `
   .facts td:first-child { width: 150px; color: var(--secondary-text-color); padding-right: 12px; }
   .facts td:last-child { text-align: left; white-space: normal; }
   @media (max-width: 600px) { .facts td { display: block; width: auto !important; padding: 6px 0 0; } .facts td:last-child { border-top: 0; padding: 2px 0 8px; } }
+  :host([tab]) { min-height: calc(100vh - var(--header-height, 56px)); } :host([tab]) header { display: none; }
 ` + PAGE_AFTER;
 
 const PATH_NAMES = { chat: "Chat card", voice: "Voice", assist: "Assist in the app", suggestions: "Suggested routines", style: "Weekly reply style", setup: "Setting things up", automations: "Automations and scripts",
@@ -93,13 +94,14 @@ class ConsolePanel extends HTMLElement {
     if (first || key !== this._key) { this._key = key; this._load(); }
   }
   set narrow(value) { this._narrow = value; const menu = this.shadowRoot.querySelector("ha-menu-button"); if (menu) menu.narrow = value; }
-  set panel(value) { this._panel = value; }
+  set panel(value) { this._panel = value; this._away = toTab(value); }
 
   _ws(message) { return this._hass.callWS(message); }
 
   async _load() {
     try {
       this._status = await this._ws({ type: "console/status" });
+      if (this._away) return; // on its way to its tab, which loads for itself
       if (this._tab === "plan") { try { this._paths = await this._ws({ type: "console/usage/paths" }); } catch (e) { this._paths = null; } }
       if (this._tab === "knows") {
         this._knows = await this._ws({ type: "console/knows" });

@@ -33,8 +33,8 @@ The steps:
    open the Music page, with no password.
 4. Home Assistant's own music_assistant integration is set up, through its own setup pages, with the box's
    own address and a token made for it. No address is ever asked of a person.
-5. The Music page appears, without a restart, with a button to it on the House screen for the people who
-   manage the house (Home Assistant's sidebar, which also lists it, is hidden: www/console-shell.js).
+5. The Music page appears, without a restart, as a tab of the Home dashboard for the people who
+   manage the house (music_app.tab).
 
 The speakers need nothing: Music Assistant finds AirPlay, Chromecast, DLNA, Sonos and the like by itself.
 
