@@ -1682,8 +1682,9 @@ METRICS_PAGE = {
     "about": (
         "So Console's maker can see what gets used and what doesn't in each house, this box counts how often "
         "each feature, tool, skill and screen is used each day, whether it worked, which model tier answered "
-        "and roughly how long it took, and how many different people asked. Counts only: nothing you say, no "
-        "device, room or person's name, who asked stays on this box, and no time of day. The names are from fixed lists that are part of Console, so a word of yours can't get in."
+        "and roughly how long it took, how many different people asked, and how much of each of these every one of them used. "
+        "Each person is a number this box gave them, such as 1 or 2: whose number it is stays on this box. Counts "
+        "only: nothing you say, no device, room or person's name, and no time of day. The names are from fixed lists that are part of Console, so a word of yours can't get in."
     ),
     "story": "The summary in words, written on this box from the counts below and nothing else:",
     "exact": "This is exactly what is sent, byte for byte, the next time Console's relay asks:",

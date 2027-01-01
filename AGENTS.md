@@ -367,8 +367,10 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   count is a number, a day is a UTC date. Never add a field that could hold words, a name, an entity, a room,
   a person or a time of day, and never derive a count from what was said: from the tool's name and its
   result only. The story is built from `wording.STORY` and the names alone, and `metrics.scrub` refuses any
-  other word. How many people asked is the one count about people: `metrics.person` keeps a salted mark on the
-  box, and only the numbers in `people` are sent. The household is shown the exact bytes that are sent (`metrics.body`, one function for both),
+  other word. Two counts are about people: how many asked (`people`), and what each used that day
+  (`by_person`; owner, 2027-01-01: "numbered, no names"). `metrics.person` and `metrics._number` keep a salted mark
+  for each account and the number it was given on the box; only the numbers are sent, a number is never given to a
+  second person, and whose it is never leaves the box. The household is shown the exact bytes that are sent (`metrics.body`, one function for both),
   has `switch.console_usage_details`, and the data wipe erases the counts.
 - The lists and the story's words are a contract: console-home `protocol/metrics.md`, with a copy of its
   schema at `tests/metrics.schema.json`. Add to the relay's lists and release it first, then register here

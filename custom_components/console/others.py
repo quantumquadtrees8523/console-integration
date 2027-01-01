@@ -4,6 +4,7 @@ calls with less than 90 seconds between them is one turn, labelled by its tools.
 
 from __future__ import annotations
 
+from collections import deque
 from datetime import timedelta
 import time
 
@@ -15,6 +16,7 @@ from .const import PATH_CLAUDE, PATH_SUPPORT, ROUTE_OTHER
 
 GAP_S = 90
 AGENT = "other_agents"
+CALLS_KEPT = 300  # as many as Sunrise keeps of its own calls
 
 
 class OtherAgents:
@@ -24,6 +26,7 @@ class OtherAgents:
         self.since = time.time()
         self.own: list[tuple[float, float]] = []
         self._open: list[dict] = []
+        self._callers: deque[tuple[float, str | None]] = deque(maxlen=CALLS_KEPT)  # in memory only
         self._stop = None
 
     @callback
@@ -39,6 +42,16 @@ class OtherAgents:
     def mark_own(self, started: float, ended: float) -> None:
         """A stretch of time in which the tool calls were Console's own."""
         self.own = [w for w in self.own if w[1] > time.time() - 3600] + [(started - 1, ended + 1)]
+
+    @callback
+    def called_by(self, user_id: str | None) -> None:
+        """An agent that isn't Console's is calling a tool now, for this account (guard.CountedTool)."""
+        self._callers.append((time.time(), user_id))
+
+    def _asker(self, began: float, ended: float) -> str | None:
+        """Whose turn it was, when every call in it came from one account. Two people at once can't be told apart."""
+        who = {user_id for at, user_id in self._callers if began - 1 <= at <= ended + 1}
+        return who.pop() if len(who) == 1 else None
 
     def _calls(self) -> list[dict]:
         for entry in self.hass.config_entries.async_entries("sunrise"):
@@ -73,13 +86,15 @@ class OtherAgents:
             del self._open[: len(group)]
             calls = [(c.get("tool", ""), c.get("args") or {}) for c in group]
             category = router.category_for_tools(calls)
+            support = self.data.support.on()  # then it may be Console's operator, who isn't someone here
             self.data.count_turn(
                 ROUTE_OTHER,
                 category,
                 not any(c.get("error") for c in group),
                 agent=AGENT,
                 topic=topics.for_turn(calls, category),
-                path=PATH_SUPPORT if self.data.support.on() else PATH_CLAUDE,
+                path=PATH_SUPPORT if support else PATH_CLAUDE,
+                asker=None if support else self._asker(group[0]["ts"], group[-1]["ts"]),
             )
             self.data.timings.add(
                 "other_agent",

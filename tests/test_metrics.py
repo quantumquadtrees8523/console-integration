@@ -12,6 +12,7 @@ import logging
 import os
 from pathlib import Path
 import re
+import time
 
 from jsonschema import Draft202012Validator
 import pytest
@@ -406,7 +407,7 @@ async def test_what_this_box_sends_is_valid_under_the_relays_schema(hass, consol
     assert metrics.check(made) is None and len(text.encode()) < metrics.MAX_BYTES
     assert set(made) == {"v", "on", "window", "registry", "unused", "days", "story"}
     day = made["days"][metrics._today(console)]  # noqa: SLF001
-    assert set(day) == {"turns", "people", "features", "tools", "skills", "agents", "surfaces", "routes", "categories", "suggestion_kinds",
+    assert set(day) == {"turns", "people", "by_person", "features", "tools", "skills", "agents", "surfaces", "routes", "categories", "suggestion_kinds",
                         "suggestions", "screens", "latency"}  # fmt: skip
     for small in ('{"on":false,"v":1}', '{"held":true,"on":true,"v":1}'):
         VALID.validate(json.loads(small))
@@ -596,3 +597,127 @@ async def test_who_asked_is_kept_only_as_long_as_it_is_needed_and_not_at_all_whe
     before = json.dumps(console.data["metrics"])
     _asks(console, "2026-12-01T12:00:00+00:00", "bo-id")
     assert json.dumps(console.data["metrics"]) == before and "ann-id" not in before
+
+
+def _made(day: dict) -> dict:
+    """Each numbered person's requests that day: done, not done."""
+    return {n: (row.get("ok", 0), row.get("failed", 0)) for n, row in (day.get("by_person") or {}).items()}
+
+
+async def test_each_persons_requests_are_counted_under_a_number_of_their_own(hass, console):
+    """Owner, 2027-01-01: usage by user and household, "numbered, no names"."""
+    _asks(console, "2027-01-01T12:00:00+00:00", "ann-id", "bo-id", "ann-id", None)
+    metrics.turn(console, "flash", "status", False, "chat", asker="bo-id")
+    _asks(console, "2027-01-02T12:00:00+00:00", "bo-id", "cy-id")
+    made = json.loads(metrics.body(hass, console))
+    VALID.validate(made)
+    days = made["days"]
+    assert _made(days["2027-01-01"]) == {"1": (2, 0), "2": (1, 1)}
+    assert _made(days["2027-01-02"]) == {"2": (1, 0), "3": (1, 0)}, "bo is 2 every day"
+    assert days["2027-01-01"]["by_person"]["2"] == {
+        "ok": 1, "failed": 1, "categories": {"status": 2}, "surfaces": {"chat": 2}, "agents": {"cloud_agent": 2}, "features": {"agent": 2},
+    }  # fmt: skip
+    assert days["2027-01-01"]["turns"] == {"ok": 4, "failed": 1}, "a request with no account is in the day's total only"
+    kept = json.dumps(console.data["metrics"])
+    assert not any(who in metrics.body(hass, console) + kept for who in ("ann-id", "bo-id", "cy-id"))
+    assert not any(mark in metrics.body(hass, console) for mark in console.data["metrics"]["numbers"])
+
+
+async def test_a_number_is_kept_as_long_as_the_relay_keeps_its_counts_and_never_given_twice(hass, console):
+    _asks(console, "2027-01-01T12:00:00+00:00", "ann-id", "bo-id")
+    _asks(console, "2027-04-01T12:00:00+00:00", "ann-id")  # 90 days later: still hers
+    assert console.data["metrics"]["days"]["2027-04-01"]["by_person"].keys() == {"1"}
+    _asks(console, "2027-04-02T12:00:00+00:00", "cy-id", "bo-id")  # 91 days: bo's was forgotten
+    assert set(console.data["metrics"]["days"]["2027-04-02"]["by_person"]) == {"3", "4"}, "and nobody else is ever 2"
+    assert len(console.data["metrics"]["numbers"]) == 3
+
+
+async def test_people_counted_one_by_one_have_a_cap(hass, console):
+    _asks(console, "2027-01-01T12:00:00+00:00", *(f"user-{n}" for n in range(30)), "user-0")
+    day = json.loads(metrics.body(hass, console))["days"]["2027-01-01"]
+    assert len(day["by_person"]) == metrics.PERSONS_A_DAY and day["by_person"]["1"]["ok"] == 2
+    assert day["turns"]["ok"] == 31 and day["people"]["day"] == 30
+    console.data["metrics"]["numbered"] = metrics.HIGHEST_NUMBER
+    _asks(console, "2027-01-02T12:00:00+00:00", "someone-new", "user-0")
+    assert _made(json.loads(metrics.body(hass, console))["days"]["2027-01-02"]) == {"1": (1, 0)}
+
+
+async def test_the_fullest_report_leaves_out_its_oldest_days_to_fit(hass, console):
+    """Every listed thing used by each of twenty people, every day. The relay keeps the days it was sent before."""
+    for n in range(metrics.DAYS_SENT):
+        _asks(console, f"2027-01-{n + 1:02d}T12:00:00+00:00", *(f"user-{who}" for who in range(metrics.PERSONS_A_DAY)))
+        day = console.data["metrics"]["days"][f"2027-01-{n + 1:02d}"]
+        for cell in day["by_person"].values():
+            cell.update(ok=12345, failed=1234, **{g: dict.fromkeys((metrics.CELLS | metrics.PLAIN)[g], 123) for g in metrics.PERSONAL})
+        for group, ids in metrics.CELLS.items():
+            day[group] = {item: {"ok": 123, "failed": 12} for item in ids}
+        for group, ids in metrics.PLAIN.items():
+            day[group] = dict.fromkeys(ids, 123)
+    text = metrics.body(hass, console)
+    sent = json.loads(text)
+    assert not sent.get("held") and len(text) <= metrics.MAX_BYTES and "2027-01-14" in sent["days"]
+    VALID.validate(sent)
+
+
+async def test_counts_from_before_people_had_numbers_carry_on(hass, console):
+    console.data["metrics"] = {"since": "2026-12-31", "salt": "s", "asked": {"2026-12-31": ["m"]}, "days": {"2026-12-31": {"turns": {"ok": 3}}}}
+    _asks(console, "2027-01-01T12:00:00+00:00", "ann-id")
+    days = json.loads(metrics.body(hass, console))["days"]
+    assert "by_person" not in days["2026-12-31"] and _made(days["2027-01-01"]) == {"1": (1, 0)}
+
+
+@pytest.mark.parametrize("bad", [{"Ann": {"ok": 1, "failed": 0}}, {"0": {"ok": 1, "failed": 0}}, {"1": {"ok": 1}},
+                                 {"1": {"ok": 1, "failed": 0, "name": 1}}, {"1": {"ok": 1, "failed": 0, "tools": {"Ann's lamp": 1}}}, {str(n): {"ok": 1, "failed": 0} for n in range(1, 22)}])  # fmt: skip
+async def test_a_person_can_only_be_a_number(hass, console, bad):
+    made = metrics.report(hass, console)
+    made["days"][metrics._today(console)]["by_person"] = bad  # noqa: SLF001
+    assert metrics.check(made) == "schema" and not VALID.is_valid(made)
+
+
+async def test_what_claude_did_is_counted_for_whoever_asked_claude(hass, console, hass_admin_user, freezer):
+    """Its turns are counted afterwards, from its tool calls: the account is the one those calls were made for."""
+    console.guard.apply()
+    calls = []
+    console.others._calls = lambda: calls  # noqa: SLF001
+
+    async def claude(user_id: str | None) -> None:
+        mcp = llm.LLMContext(platform="mcp_server", context=Context(user_id=user_id), language="en", assistant="conversation", device_id=None)
+        api = await llm.async_get_api(hass, "console", mcp)
+        await api.async_call_tool(llm.ToolInput(tool_name="about", tool_args={}))
+        calls.append({"ts": time.time(), "tool": "house_map", "args": {}, "error": False})
+
+    def by_person() -> dict:
+        freezer.tick(200)
+        console.others.scan(time.time())
+        return _made(today(console))
+
+    freezer.tick(5)
+    await claude(hass_admin_user.id)
+    freezer.tick(5)
+    await claude(hass_admin_user.id)
+    assert by_person()["1"] == (1, 0), "two calls close together are one request"
+    await claude(hass_admin_user.id)
+    freezer.tick(5)
+    await claude("someone-else")
+    assert by_person()["1"] == (1, 0), "two people at once can't be told apart, so neither is given it"
+    await claude(None)
+    assert by_person()["1"] == (1, 0)
+    console.support.state.update(on=True, until=(console.now() + timedelta(days=1)).isoformat())
+    await claude(hass_admin_user.id)
+    assert by_person()["1"] == (1, 0), "in support mode it may be Console's operator"
+    assert today(console)["turns"]["ok"] == 4
+    assert today(console)["by_person"]["1"]["tools"] == {"about": 3}, "each tool call is whoever asked for it, and not the operator's"
+    assert today(console)["by_person"]["1"]["surfaces"] == {"claude": 1}
+
+
+async def test_opened_screens_and_taps_are_counted_for_whoever_did_it(hass, console, hass_ws_client):
+    await ws(hass, hass_ws_client, {"type": "console/metrics/seen", "screen": "chat_card"})
+    await ws(hass, hass_ws_client, {"type": "console/suggestions/tap", "suggestion_id": "scene:scene.not_here"})
+    (row,) = today(console)["by_person"].values()
+    assert row["screens"] == {"chat_card": 1} and row["surfaces"] == {"suggestion_taps": 1} and "ok" not in row
+    VALID.validate(json.loads(metrics.body(hass, console)))
+
+
+async def test_the_household_is_told_that_what_each_person_uses_is_counted(hass, console):
+    about = metrics.shown(hass, console)["words"]["about"]
+    assert "how much of each of these every one of them used" in about and "whose number it is stays on this box" in about

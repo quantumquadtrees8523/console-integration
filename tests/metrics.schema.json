@@ -90,6 +90,365 @@
             }
           }
         },
+        "by_person": {
+          "type": "object",
+          "additionalProperties": false,
+          "maxProperties": 20,
+          "patternProperties": {
+            "^[1-9][0-9]{0,2}$": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "ok",
+                "failed"
+              ],
+              "properties": {
+                "ok": {
+                  "$ref": "#/$defs/count"
+                },
+                "failed": {
+                  "$ref": "#/$defs/count"
+                },
+                "categories": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "control": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "status": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "customization": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "setup": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "troubleshooting": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "other": {
+                      "$ref": "#/$defs/count"
+                    }
+                  }
+                },
+                "surfaces": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "chat": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "voice": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "assist": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "suggestions": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "style": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "setup": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "automations": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "suggestion_taps": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "claude": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "support": {
+                      "$ref": "#/$defs/count"
+                    }
+                  }
+                },
+                "agents": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "cloud_agent": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "assist_local": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "connector": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "support": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "taps": {
+                      "$ref": "#/$defs/count"
+                    }
+                  }
+                },
+                "features": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "agent": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "pro": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "suggestions": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "style": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "setup": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "chips": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "reports": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "browser": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "phone": {
+                      "$ref": "#/$defs/count"
+                    }
+                  }
+                },
+                "tools": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "house_map": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "act": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "audit": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "diagnose_device": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "fix_device": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "registry_edit": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "discovered": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "changes": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "routine": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "undo": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "backup": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "update": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "network_check": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "usage": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "list_skills": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "get_skill": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "skill_update": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "memory_list": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "memory_read": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "memory_write": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "memory_delete": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "behavior_log": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "behavior_revert": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "log_run": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "house_rules": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "music": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "dashboard": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "about": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "chat_history": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "console_handoff": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "console_escalate": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "console_report": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "settings": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "connect": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "timings": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "more_tools": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "browse": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "vault": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "search": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "screen": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "app": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "phone": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "assist_intent": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "other": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "unregistered": {
+                      "$ref": "#/$defs/count"
+                    }
+                  }
+                },
+                "skills": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "add-a-device": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "build-a-skill": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "custom-cards": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "device-diagnosis": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "explain": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "improve-home": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "learn-the-house": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "match-my-style": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "music-assistant": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "routines": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "self-knowledge": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "undo": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "welcome": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "wifi-diagnosis": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "own": {
+                      "$ref": "#/$defs/count"
+                    }
+                  }
+                },
+                "screens": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "chat_card": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "settings_plan": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "settings_knows": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "settings_features": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "settings_general": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "music_panel": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "settings_profile": {
+                      "$ref": "#/$defs/count"
+                    },
+                    "settings_keys": {
+                      "$ref": "#/$defs/count"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
         "features": {
           "type": "object",
           "additionalProperties": false,
@@ -116,6 +475,9 @@
               "$ref": "#/$defs/cell"
             },
             "browser": {
+              "$ref": "#/$defs/cell"
+            },
+            "phone": {
               "$ref": "#/$defs/cell"
             }
           }
@@ -245,6 +607,9 @@
               "$ref": "#/$defs/cell"
             },
             "app": {
+              "$ref": "#/$defs/cell"
+            },
+            "phone": {
               "$ref": "#/$defs/cell"
             },
             "assist_intent": {
@@ -698,7 +1063,8 @@
               "setup",
               "chips",
               "reports",
-              "browser"
+              "browser",
+              "phone"
             ]
           }
         },
@@ -747,7 +1113,8 @@
               "vault",
               "search",
               "screen",
-              "app"
+              "app",
+              "phone"
             ]
           }
         },

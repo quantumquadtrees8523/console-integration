@@ -36,7 +36,7 @@ from .const import (
 PATH: ContextVar[str | None] = ContextVar("console_path", default=None)
 # When that turn started (time.monotonic), so its length can be counted in a band (metrics.py).
 STARTED: ContextVar[float | None] = ContextVar("console_started", default=None)
-# The Home Assistant account that asked, when there is one: only to count how many people ask (metrics.py).
+# The Home Assistant account that asked, when there is one: only to count people and their requests, by number (metrics.py).
 ASKER: ContextVar[str | None] = ContextVar("console_asker", default=None)
 CHAT: ContextVar[str | None] = ContextVar("console_chat_id", default=None)  # the chat a request is in, for a tool that asks something back
 
@@ -318,14 +318,14 @@ class ConsoleData:
     @callback
     def count_turn(
         self, route: str, category: str, ok: bool, agent: str = "console", topic: str | None = None,
-        path: str | None = None,
+        path: str | None = None, asker: str | None = None,
     ) -> None:
         if agent == "console" and (clock := CLOCK.get()):
             clock.note(route=route, category=category, ok=ok)
         path = path or PATH.get()
         began = STARTED.get()
         ms = (time.monotonic() - began) * 1000 if began is not None else None
-        metrics.turn(self, route, category, ok, path, ms, asker=ASKER.get())
+        metrics.turn(self, route, category, ok, path, ms, asker=asker or ASKER.get())
         if path:
             self._path_row(path)["turns"] += 1
         if topic:
