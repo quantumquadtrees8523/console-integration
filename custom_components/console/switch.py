@@ -16,6 +16,12 @@
 
 Neither of the first two is a firewall: other things on the box that use the internet by themselves (Home Assistant
 Cloud, a music service, HACS) are not affected by them.
+
+Only someone who manages the house changes one (a security review, 2027-01-01). Home Assistant lets every account
+switch any switch, and these are offered to Assist like any other, so before this a member, a guest, or an agent
+asked by one, could turn back on what an administrator had turned off: the relay, AI, updates from Console's site.
+Console settings only ever showed them to administrators. A request with no person on it (an automation, a
+speaker in the house) is still taken, as before.
 """
 
 from __future__ import annotations
@@ -25,6 +31,7 @@ from typing import Any
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
@@ -74,8 +81,19 @@ class KillSwitch(SwitchEntity):
     def is_on(self) -> bool:
         return self.data.switch(self.key)
 
+    async def _theirs_to_change(self) -> None:
+        """Raises unless whoever asked manages the house, or nobody did (an automation)."""
+        context = self._context
+        if context is None or context.user_id is None:
+            return
+        user = await self.hass.auth.async_get_user(context.user_id)
+        if not (user and user.is_active and user.is_admin):
+            raise Unauthorized(context=context, entity_id=self.entity_id)
+
     async def async_turn_on(self, **kwargs: Any) -> None:
+        await self._theirs_to_change()
         self.data.set_switch(self.key, True)
 
     async def async_turn_off(self, **kwargs: Any) -> None:
+        await self._theirs_to_change()
         self.data.set_switch(self.key, False)

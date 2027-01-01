@@ -6,6 +6,10 @@ Backups), and makes sure every one of them is encrypted with a key only the hous
 recovery code. The code is made on this box. Console's relay never keeps it: it isn't in any request
 the box sends, and the relay stores nothing it carries. A backup can be restored on a new Home
 Assistant with the file and the recovery code alone.
+
+The code opens every backup, and a backup holds the house's keys with the key that opens them (vault.py). So it
+goes to the administrator who asked over a web request of its own (`CodeView`), as a secret from the vault does,
+and never over Home Assistant's websocket, which writes every message to the log when its debugging is on.
 """
 
 from __future__ import annotations
@@ -14,7 +18,12 @@ from datetime import datetime
 import secrets
 from typing import Any
 
+from aiohttp import web
+
+from homeassistant.components.http import HomeAssistantView
 from homeassistant.core import HomeAssistant
+
+from . import wording
 
 ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O or 1/I: it gets typed from paper
 LOCAL = "backup.local"
@@ -94,3 +103,18 @@ async def backup_now(hass: HomeAssistant) -> dict[str, Any]:
         password=code,
     )
     return {"ok": True, "name": name, "job": started.backup_job_id, "copies_go_to": where}
+
+
+class CodeView(HomeAssistantView):
+    """The recovery code, for an administrator to write down or download. Made here if there is none."""
+
+    url = "/api/console/backup/code"
+    name = "api:console:backup:code"
+
+    async def post(self, request: web.Request) -> web.Response:
+        if not request["hass_user"].is_admin:
+            return self.json_message(wording.BACKUP_ADMINS, 403)
+        try:
+            return self.json(await recovery_code(request.app["hass"]), headers={"Cache-Control": "no-store"})
+        except Unavailable as error:
+            return self.json_message(str(error), 409)

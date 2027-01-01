@@ -106,3 +106,33 @@ async def test_with_cloud_access_off_the_relay_is_refused(hass, console, hass_cl
 
 async def test_the_old_cloud_agent_switch_is_gone(hass, console):
     assert hass.states.get("switch.console_cloud_agent") is None
+
+
+async def test_only_someone_who_manages_the_house_changes_an_off_switch(hass, console, hass_admin_user):
+    """Home Assistant lets every account switch any switch. A member or a guest (an ordinary account to Home
+    Assistant), or an agent asked by one, must not turn back on what an administrator turned off, or off what the
+    house relies on: cloud access off can only be undone from inside the house."""
+    from homeassistant.auth.const import GROUP_ID_USER
+    from homeassistant.exceptions import Unauthorized
+
+    member = await hass.auth.async_create_user("Someone invited", group_ids=[GROUP_ID_USER])
+    assert not member.is_admin and not member.is_owner
+    switches = {"cloud": "switch.console_cloud_access", "ai": "switch.console_ai", "updates": "switch.console_updates", "metrics": "switch.console_usage_details"}
+    for key, entity_id in switches.items():
+        for was in (False, True):
+            console.set_switch(key, was)
+            with pytest.raises(Unauthorized):
+                await hass.services.async_call(
+                    "switch", "turn_off" if was else "turn_on", {"entity_id": entity_id}, blocking=True, context=Context(user_id=member.id)
+                )
+            assert console.switch(key) is was
+        # An administrator still can, and so can an automation, which has nobody on it.
+        await hass.services.async_call("switch", "turn_off", {"entity_id": entity_id}, blocking=True, context=Context(user_id=hass_admin_user.id))
+        assert console.switch(key) is False
+        await turn(hass, entity_id, True)
+        assert console.switch(key) is True
+    # Someone whose account was switched off is nobody who manages the house, whatever it could do before.
+    await hass.auth.async_update_user(hass_admin_user, is_active=False)
+    with pytest.raises(Unauthorized):
+        await hass.services.async_call("switch", "turn_off", {"entity_id": "switch.console_ai"}, blocking=True, context=Context(user_id=hass_admin_user.id))
+    assert console.switch("ai") is True

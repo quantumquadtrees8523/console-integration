@@ -51,6 +51,18 @@ async def test_a_handover_without_a_key_is_refused(hass, console, hass_client):
     assert bad.status == 400 and console.key() is None
 
 
+async def test_a_key_for_an_address_that_is_not_https_is_refused(hass, console, hass_client):
+    """What people ask goes to that address with the household's key, so it never goes anywhere in the clear."""
+    client = await hass_client()
+    for address in ("http://openrouter.ai/api/v1", "ws://models.example", "openrouter.ai/api/v1", 7):
+        bad = await client.post("/api/console/relay/config", json=HANDOVER | {"inference": HANDOVER["inference"] | {"base_url": address}})
+        assert bad.status == 400 and console.key() is None
+    assert (await client.post("/api/console/relay/config", json=HANDOVER)).status == 200
+    assert console.key()["base_url"] == OPENROUTER_URL
+    again = await client.post("/api/console/relay/config", json=HANDOVER | {"inference": HANDOVER["inference"] | {"base_url": "http://models.example"}})
+    assert again.status == 400 and console.key()["base_url"] == OPENROUTER_URL  # and the good one it had stays
+
+
 async def test_the_relay_can_notify_the_household(hass, console, hass_client):
     assert await __import__("homeassistant.setup", fromlist=["x"]).async_setup_component(hass, "persistent_notification", {})
     client = await hass_client()

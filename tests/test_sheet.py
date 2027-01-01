@@ -60,3 +60,19 @@ def test_one_sheet_draws_every_kind_of_question_for_the_add_tab_and_the_chat(tmp
     # The Add tab draws with it, and keeps no renderer of its own.
     add = (WWW / "console-add.js").read_text()
     assert 'from "./console-sheet.js"' in add and "_field(" not in add and "_need(" not in add
+
+
+@node
+def test_a_sign_in_link_is_only_ever_a_web_address_or_a_page_of_this_house(tmp_path) -> None:
+    """The address comes from an integration's own setup, or from Music Assistant: one that would run as a script
+    in Console's page when tapped is never made a link."""
+    for name in ("console-sheet.js", "console-hearth.js"):
+        (tmp_path / name).write_text((WWW / name).read_text())
+    (tmp_path / "package.json").write_text('{"type": "module"}')
+    links = ["https://maker.example/in", "/console-music", "javascript:alert(1)", " JavaScript:alert(1)", "data:text/html,<script>1</script>", "//elsewhere.example/in", None]
+    asks = [{"kind": "sign_in", "title": "Sign in", "text": "", "link": link, "label": "Sign in"} for link in links]
+    done = subprocess.run(["node", "--input-type=module", "-e", SHEET, str(tmp_path / "console-sheet.js"), json.dumps(asks)], capture_output=True, text=True, timeout=30)
+    assert done.returncode == 0, done.stderr
+    web, here, *bad = json.loads(done.stdout)["asks"]
+    assert 'href="https://maker.example/in"' in web and 'href="/console-music"' in here
+    assert all('href="#"' in one and "alert" not in one and "elsewhere" not in one and "script" not in one.lower() for one in bad)
