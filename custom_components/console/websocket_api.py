@@ -561,7 +561,7 @@ async def ws_suggestion_tap(hass: HomeAssistant, connection: websocket_api.Activ
     try:
         done = await data.suggestions.tap(msg["suggestion_id"], user_id)
     except suggestions.Refused as error:
-        metrics.tap(data, metrics.suggestion_kind(msg["suggestion_id"], data.suggestions._item(msg["suggestion_id"]) is not None), "failed")  # noqa: SLF001
+        metrics.tap(data, metrics.suggestion_kind(msg["suggestion_id"], data.suggestions._item(msg["suggestion_id"]) is not None), "failed", asker=connection.user.id)  # noqa: SLF001
         data.changed()
         connection.send_error(msg["id"], "refused", str(error))
         return
@@ -682,8 +682,8 @@ def ws_metrics_set(hass: HomeAssistant, connection: websocket_api.ActiveConnecti
 @websocket_api.websocket_command({vol.Required("type"): "console/metrics/seen", vol.Required("screen"): vol.In(list(metrics.PLAIN["screens"]))})
 @callback
 def ws_metrics_seen(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
-    """One of Console's screens was opened. Which one, from a fixed list; not who, and not when in the day."""
-    metrics.seen(hass.data[DOMAIN], msg["screen"])
+    """One of Console's screens was opened. Which one, from a fixed list, and not when in the day."""
+    metrics.seen(hass.data[DOMAIN], msg["screen"], connection.user.id)
     connection.send_result(msg["id"], {"ok": True})
 
 

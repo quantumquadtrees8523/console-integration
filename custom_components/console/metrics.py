@@ -7,9 +7,11 @@ a new screen each need an entry here and a name in wording.METRIC_NAMES: tests/t
 
 What is kept, in Console's store under "metrics": for each UTC day, counts by registry id, with done, failed
 and not confirmed (a read-back that didn't show the change), by router tier, and by how long a request took
-in four bands. No time of day, no message, no device, room or person. Beside them, a mark for
+in four bands. No time of day, no message, no device, room or name. Beside them, a mark for
 each Home Assistant account that asked something on a day (a salted hash, not its name or id): that stays on
-this box, and only how many there were is sent, for the day, the last 7 and the last 30 (`people`). What is sent to Console's relay is
+this box. What is sent is how many there were, for the day, the last 7 and the last 30 (`people`), and how many
+each of them used that day under a number this box gave them (`by_person`; owner, 2027-01-01: "numbered, no
+names"). Whose number it is stays here too. What is sent to Console's relay is
 `body()`: those days, what exists on this box, what was never used, and a short story in words built from
 the counts alone by a fixed template (`story`). `check` walks the whole report against the fixed lists and
 `scrub` reads the story word by word; if either fails nothing is sent. The household sees the same bytes
@@ -53,6 +55,9 @@ DAYS_SENT = 14  # in one report: the relay replaces each day it is sent
 STORY_DAYS = 7
 PEOPLE_SPANS = {"day": 1, "week": 7, "month": 30}  # days, each ending on the day it is sent for
 PEOPLE_KEPT = DAYS_SENT + 30  # days: so the oldest day in a report still has its whole month
+PERSONS_A_DAY = 20  # people counted one by one in a day; anyone past that is in the day's totals only
+NUMBERS_KEPT = 90  # days after someone last asked: as long as the relay keeps what it was told under their number
+HIGHEST_NUMBER = 999  # a number is never given to a second person; past this, nobody new gets one
 MOST = 1_000_000  # the most one count can say
 MAX_BYTES = 64 * 1024
 STORY_MAX = 1500
@@ -131,10 +136,12 @@ CELLS: dict[str, tuple[str, ...]] = {
     "suggestion_kinds": SUGGESTION_KINDS,
 }
 PLAIN: dict[str, tuple[str, ...]] = {"suggestions": EVENTS, "screens": IDS["screens"]}
+# The groups also counted for each person, by their number (owner, 2027-01-01: each metric "by person or household").
+PERSONAL = ("categories", "surfaces", "agents", "features", "tools", "skills", "screens")
 
 
 def fresh() -> dict[str, Any]:
-    return {"since": None, "days": {}, "asked": {}, "salt": ""}
+    return {"since": None, "days": {}, "asked": {}, "salt": "", "numbers": {}, "numbered": 0}
 
 
 def on(data) -> bool:
@@ -161,11 +168,19 @@ def _day(data) -> dict[str, Any]:
     return kept["days"][today]
 
 
-def _cell(day: dict[str, Any], group: str, item: str, outcome: str) -> None:
+def _theirs(row: dict[str, Any] | None, group: str, item: str) -> None:
+    """One more of something for one person, whose row it is. None: nobody's in particular."""
+    if row is not None and group in PERSONAL:
+        counts = row.setdefault(group, {})
+        counts[item] = min(int(counts.get(item) or 0) + 1, MOST)
+
+
+def _cell(day: dict[str, Any], group: str, item: str, outcome: str, row: dict[str, Any] | None = None) -> None:
     if item not in CELLS[group] or outcome not in OUTCOMES:
         return
     cell = day.setdefault(group, {}).setdefault(item, {})
     cell[outcome] = min(int(cell.get(outcome) or 0) + 1, MOST)
+    _theirs(row, group, item)
 
 
 def _plain(day: dict[str, Any], group: str, item: str, by: int = 1) -> None:
@@ -186,14 +201,44 @@ def agent_of(route: str, path: str | None) -> str:
     return "cloud_agent"
 
 
+def _mark(kept: dict[str, Any], user_id: str) -> str:
+    """What stands for an account on this box: a salted hash, never its name or id."""
+    kept["salt"] = kept.get("salt") or secrets.token_hex(16)
+    return hashlib.sha256(f"{kept['salt']}{user_id}".encode()).hexdigest()[:16]
+
+
+def _number(data, user_id: str) -> str | None:
+    """The number this person's requests are counted under: the same one every day, and never anyone else's.
+    None when there are no more to give."""
+    kept, today = data.data["metrics"], _today(data)
+    numbers, mark = kept.setdefault("numbers", {}), _mark(kept, user_id)
+    oldest = (datetime.fromisoformat(today).date() - timedelta(days=NUMBERS_KEPT)).isoformat()
+    for gone in [who for who, row in numbers.items() if row["last"] < oldest]:
+        del numbers[gone]
+    if mark not in numbers:
+        given = int(kept.get("numbered") or 0) + 1
+        if given > HIGHEST_NUMBER:
+            return None
+        kept["numbered"], numbers[mark] = given, {"number": given}
+    numbers[mark]["last"] = today
+    return str(numbers[mark]["number"])
+
+
+def _row(data, user_id: str | None) -> dict[str, Any] | None:
+    """Today's counts for one person, under their number. None without an account, or past the day's cap."""
+    if not user_id or (number := _number(data, user_id)) is None:
+        return None
+    persons = _day(data).setdefault("by_person", {})
+    return persons.setdefault(number, {}) if number in persons or len(persons) < PERSONS_A_DAY else None
+
+
 def person(data, user_id: str | None) -> None:
     """Someone asked something today. An automation or a speaker has no account, and isn't a person here."""
     if not on(data) or not user_id:
         return
     _day(data)
     kept = data.data["metrics"]
-    kept["salt"] = kept.get("salt") or secrets.token_hex(16)
-    mark = hashlib.sha256(f"{kept['salt']}{user_id}".encode()).hexdigest()[:16]
+    mark = _mark(kept, user_id)
     asked = kept.setdefault("asked", {})
     today = asked.setdefault(_today(data), [])
     if mark not in today:
@@ -219,17 +264,19 @@ def turn(
     day, outcome = _day(data), "ok" if ok else "failed"
     cell = day.setdefault("turns", {})
     cell[outcome] = min(int(cell.get(outcome) or 0) + 1, MOST)
+    if (row := _row(data, asker)) is not None:
+        row[outcome] = min(int(row.get(outcome) or 0) + 1, MOST)
     _cell(day, "routes", route, outcome)
-    _cell(day, "categories", category, outcome)
-    _cell(day, "agents", agent_of(route, path), outcome)
+    _cell(day, "categories", category, outcome, row)
+    _cell(day, "agents", agent_of(route, path), outcome, row)
     if path:
-        _cell(day, "surfaces", path, outcome)
+        _cell(day, "surfaces", path, outcome, row)
     if route not in (ROUTE_LOCAL, ROUTE_OTHER):  # a use of Console's cloud agent: the AI feature it belongs to
         for feature in ai_features.FEATURES:
             if path in feature.paths:
-                _cell(day, "features", feature.key, outcome)
+                _cell(day, "features", feature.key, outcome, row)
         if route == ROUTE_PRO:
-            _cell(day, "features", ai_features.PRO, outcome)
+            _cell(day, "features", ai_features.PRO, outcome, row)
     if ms is not None and route in ROUTES:
         bands = day.setdefault("latency", {}).setdefault(route, {})
         bands[band(ms)] = min(int(bands.get(band(ms)) or 0) + 1, MOST)
@@ -258,16 +305,17 @@ def outcome_of(result: Any, error: bool) -> str:
     return "ok"
 
 
-def tool(data, api_id: str | None, name: str, args: Any, result: Any, error: bool) -> None:
+def tool(data, api_id: str | None, name: str, args: Any, result: Any, error: bool, asker: str | None = None) -> None:
     """One tool call by any agent (guard.CountedTool calls this for every one). Only the tool's registered
     name and how it went are kept; of its arguments, only which shipped skill was read."""
     if not on(data):
         return
     day, found, outcome = _day(data), tool_id(api_id, name), outcome_of(result, error)
-    _cell(day, "tools", found, outcome)
+    row = _row(data, asker)
+    _cell(day, "tools", found, outcome, row)
     if found == "get_skill":
         skill = str((args or {}).get("name") or "") if isinstance(args, dict) else ""
-        _cell(day, "skills", skill if skill in _SKILLS else OWN_SKILL, outcome)
+        _cell(day, "skills", skill if skill in _SKILLS else OWN_SKILL, outcome, row)
     data.changed()
 
 
@@ -278,7 +326,7 @@ def suggestion_kind(sid: str, routine: bool) -> str:
     return {"ask": "ask", "scene": "scene", "on": "turn_on", "off": "turn_off"}.get(head, "turn_on")
 
 
-def tap(data, kind: str, outcome: str, was_quick: bool = False, ms: float | None = None) -> None:
+def tap(data, kind: str, outcome: str, was_quick: bool = False, ms: float | None = None, asker: str | None = None) -> None:
     """A tap on a suggestion or quick action. Something to ask is counted as a tap only: its request follows."""
     if not on(data):
         return
@@ -287,19 +335,20 @@ def tap(data, kind: str, outcome: str, was_quick: bool = False, ms: float | None
     _plain(day, "suggestions", "quick_tapped" if was_quick else "tapped")
     if kind == "ask":
         return
-    _cell(day, "agents", "taps", outcome)
-    _cell(day, "surfaces", PATH_TAPS, outcome)
-    _cell(day, "features", ai_features.CHIPS, outcome)
+    row = _row(data, asker)
+    _cell(day, "agents", "taps", outcome, row)
+    _cell(day, "surfaces", PATH_TAPS, outcome, row)
+    _cell(day, "features", ai_features.CHIPS, outcome, row)
     if ms is not None:
         bands = day.setdefault("latency", {}).setdefault(ROUTE_LOCAL, {})
         bands[band(ms)] = min(int(bands.get(band(ms)) or 0) + 1, MOST)
 
 
-def browser(data, ok: bool, what: str = ai_features.BROWSER) -> None:
+def browser(data, ok: bool, what: str = ai_features.BROWSER, asker: str | None = None) -> None:
     """A website (browse.py) or an app (phone.py) was used for someone: whether it worked. Never which one."""
     data.browser_spend(0.0, turn=True, what=what)
     if on(data) and what in IDS["features"]:
-        _cell(_day(data), "features", what, "ok" if ok else "failed")
+        _cell(_day(data), "features", what, "ok" if ok else "failed", _row(data, asker))
     data.changed()
 
 
@@ -309,10 +358,11 @@ def event(data, what: str, by: int = 1) -> None:
         _plain(_day(data), "suggestions", {"quick": "promoted"}.get(what, what), by)
 
 
-def seen(data, screen: str) -> None:
+def seen(data, screen: str, asker: str | None = None) -> None:
     """Someone opened one of Console's screens."""
     if on(data) and screen in PLAIN["screens"]:
         _plain(_day(data), "screens", screen)
+        _theirs(_row(data, asker), "screens", screen)
         data.changed()
 
 
@@ -422,11 +472,32 @@ def scrub(text: Any, words: frozenset[str] | None = None) -> bool:
 # --- the report: exactly what is sent ---------------------------------------------------------------
 
 
+def _clean_row(row: dict[str, Any]) -> dict[str, Any]:
+    """One person's counts for a day as they are sent: how many requests, and what they used from the lists."""
+    out: dict[str, Any] = {o: int(row.get(o) or 0) for o in ("ok", "failed")}
+    for group in PERSONAL:
+        if found := {item: n for item in (CELLS | PLAIN)[group] if (n := (row.get(group) or {}).get(item))}:
+            out[group] = found
+    return out
+
+
+def _good_row(row: Any) -> bool:
+    return (
+        isinstance(row, dict) and {"ok", "failed"} <= set(row) <= {"ok", "failed", *PERSONAL} and _count(row["ok"]) and _count(row["failed"])
+        and all(
+            isinstance(row[group], dict) and all(item in (CELLS | PLAIN)[group] and _count(n) for item, n in row[group].items())
+            for group in PERSONAL if group in row
+        )
+    )  # fmt: skip
+
+
 def _clean_day(day: dict[str, Any]) -> dict[str, Any]:
     """A day's counts in the order and shape they are sent, with nothing empty."""
     out: dict[str, Any] = {}
     if any((day.get("turns") or {}).values()):
         out["turns"] = {o: int(day["turns"].get(o) or 0) for o in ("ok", "failed")}
+    if persons := {n: cell for n, cell in (day.get("by_person") or {}).items() if _PERSON.fullmatch(n)}:
+        out["by_person"] = {n: _clean_row(row) for n, row in persons.items()}
     # Only ids from the lists are read out of the store, whatever is in it.
     for group, ids in (CELLS | PLAIN).items():
         if found := {item: (day.get(group) or {})[item] for item in ids if (day.get(group) or {}).get(item)}:
@@ -463,6 +534,7 @@ def report(hass: HomeAssistant, data) -> dict[str, Any]:
 
 
 _DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_PERSON = re.compile(r"[1-9][0-9]{0,2}")  # somebody here, as the number this box gave them
 
 
 def _count(value: Any) -> bool:
@@ -499,6 +571,10 @@ def check(made: Any) -> str | None:
                 return "schema"
             if group == "turns":
                 good = set(counts) == {"ok", "failed"} and all(_count(n) for n in counts.values())
+            elif group == "by_person":
+                good = len(counts) <= PERSONS_A_DAY and all(
+                    _PERSON.fullmatch(n) and _good_row(row) for n, row in counts.items()
+                )
             elif group == "people":
                 good = set(counts) == set(PEOPLE_SPANS) and all(_count(n) for n in counts.values())
             elif group in CELLS:
@@ -531,6 +607,10 @@ def body(hass: HomeAssistant, data) -> str:
     try:
         made = report(hass, data)
         text = json.dumps(made, sort_keys=True, separators=(",", ":"))
+        # A very busy house: the oldest days are left out until it fits. The relay keeps the ones it was sent before.
+        while len(text.encode()) > MAX_BYTES and len(made.get("days") or {}) > 1:
+            del made["days"][min(made["days"])]
+            text = json.dumps(made, sort_keys=True, separators=(",", ":"))
     except Exception:  # noqa: BLE001 (a report that can't be made is one that isn't sent)
         return held
     return held if check(made) is not None or len(text.encode()) > MAX_BYTES else text

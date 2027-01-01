@@ -24,7 +24,7 @@ from homeassistant.helpers.event import async_track_time_interval
 
 from . import metrics, wording
 from .const import DOMAIN
-from .state import PATH
+from .state import ASKER, PATH
 
 
 class CountedTool(llm.Tool):
@@ -46,15 +46,19 @@ class CountedTool(llm.Tool):
         counted = PATH.get() is not None or llm_context.platform != DOMAIN
         if counted and PATH.get() is None and llm_context.context:
             metrics.person(self._data, llm_context.context.user_id)  # Claude, asked by someone here
+            self._data.others.called_by(llm_context.context.user_id)
+        asker = ASKER.get() or (llm_context.context.user_id if llm_context.context else None)
+        if PATH.get() is None and self._data.support.on():
+            asker = None  # it may be Console's operator, who isn't someone here
         try:
             result = await self.tool.async_call(hass, tool_input, llm_context)
         except Exception:
             if counted:
-                metrics.tool(self._data, self._api_id, self.name, tool_input.tool_args, None, True)
+                metrics.tool(self._data, self._api_id, self.name, tool_input.tool_args, None, True, asker)
             raise
         if counted:
             said, error = (result.data, result.error) if isinstance(result, llm.ToolResult) else (result, False)
-            metrics.tool(self._data, self._api_id, self.name, tool_input.tool_args, said, error)
+            metrics.tool(self._data, self._api_id, self.name, tool_input.tool_args, said, error, asker)
         return result
 
 
