@@ -115,12 +115,17 @@ def sharing(data: ConsoleData) -> dict[str, Any] | None:
     return {"on": data.switch(TRACES), **wording.TRACES} if can_share(data) else None
 
 
+def shares(data: ConsoleData) -> bool:
+    """Whether copies of what people here ask go to Console's makers."""
+    return can_share(data) and data.switch(TRACES)
+
+
 def _traced(data: ConsoleData) -> bool:
     """Whether the relay may write a trace of this request: the household has it on, and a person asked for it
     (suggestions, style and setup are Console's own asking, made from how the household lives)."""
     from .state import PATH  # noqa: PLC0415 (state.py comes first)
 
-    return can_share(data) and data.switch(TRACES) and PATH.get() not in (None, *features.OWN_SWITCH)
+    return shares(data) and PATH.get() not in (None, *features.OWN_SWITCH)
 
 
 def told(data: ConsoleData) -> dict[str, str] | None:

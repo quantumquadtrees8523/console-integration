@@ -13,7 +13,7 @@ import probatio as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 
-from . import backups, dashboard, devices, features, knows, metrics, offers, overlap, preferences, suggestions, voice, wipe, wording
+from . import backups, dashboard, devices, features, harness, knows, metrics, offers, overlap, preferences, suggestions, voice, wipe, wording
 from .browse import Browsers
 from .const import DOMAIN, PATH_CHAT, ROUTE_LOCAL
 from .history import new_id
@@ -147,6 +147,7 @@ async def ws_profile(hass: HomeAssistant, connection: websocket_api.ActiveConnec
         "devices": devices.mine(hass, user, connection.refresh_token_id, data.data.get("site"), data.data.get("site_sign_in")),
         "voice": {"made": data.voices.made(user.id), "available": await data.voices.available()},
         "chat_messages": data.history.count(user.id),
+        "chats_kept": wording.CHATS_SHARED if harness.shares(data) else wording.CHATS_KEPT,
         "website_sign_ins": data.browsers.remembers(user.id),
     })
 

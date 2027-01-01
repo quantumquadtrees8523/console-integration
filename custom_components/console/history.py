@@ -10,8 +10,8 @@ and only that chat's messages are the model's context.
 A thread holds what was said and, with each of Console's replies, the work behind it (where the request
 went, the thinking, each tool and what came back), so opening a chat again shows the whole of it.
 
-It is a file of its own (.storage/console_chat), apart from Console's store, and it never leaves the
-box: it is in nothing the relay reads. Each signed-in Home Assistant person has their own threads. They
+It is a file of its own (.storage/console_chat), apart from Console's store, and the file never leaves
+the box: it is in nothing the relay reads. (A request as it is made can leave a scrubbed copy: harness.py.) Each signed-in Home Assistant person has their own threads. They
 see how much is kept, and can delete a thread or all of it, in Console settings under "What the house
 knows about you"; erasing Console's data erases all of it. Each person keeps their newest THREADS chats,
 and each chat its newest KEEP messages.

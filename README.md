@@ -23,7 +23,8 @@ Console is the opinionated way to run a home on [Home Assistant](https://www.hom
   of the setup that isn't yours. Asked in the chat, the setup is a screen under the reply. A Music Assistant somebody set up by hand, with an account of its own,
   keeps the one-time button there: sign in to it once and press **Use my house login**.
 - **The link to Console's relay**, which hands this house its own short-lived model key and reads back
-  monthly totals. No message is ever sent to the relay; the chat card's history stays on the box.
+  monthly totals. The chat card's history stays on the box. Messages pass through the
+  relay only in a house whose agent is run from there (see What leaves the house).
 
 ## Install
 

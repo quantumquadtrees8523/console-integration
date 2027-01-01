@@ -125,7 +125,7 @@ class ConsoleProfile extends HTMLElement {
         ${voice.available ? `<div class="buttons"><button class="pill strong" data-act="voice-learn">Teach Console my voice</button></div>` : `<p class="soft">This Home Assistant can't compare voices: a part it needs isn't installed.</p>`}`}${this._status("voice")}`);
     const n = me.chat_messages;
     this._put("chats", `<h2>What you've asked</h2>
-      <p class="soft">Your chats are kept on this box, each with the work behind Console's replies, and only you see them. ${n ? `There ${n === 1 ? "is 1 message" : `are ${n} messages`} in them. The newest 200 chats are kept.` : "There are none right now."}</p>
+      <p class="soft">${esc(me.chats_kept)} ${n ? `There ${n === 1 ? "is 1 message" : `are ${n} messages`} in them. The newest 200 chats are kept.` : "There are none right now."}</p>
       ${!n ? "" : this._asking === "chats" ? this._sure("chats-clear", "", "All your chats are deleted from this box. They can't be brought back.", "Delete my chats") : `<div class="buttons"><button class="pill" data-act="ask" data-id="chats">Delete my chats</button></div>`}
       ${me.website_sign_ins ? `<p style="margin-top:16px"><b>Websites Console used for you</b></p>
       <p class="soft">When you sign in to a website for Console, the browser stays signed in for next time. That is kept by <a href="https://browser-use.com" target="_blank" rel="noopener">Browser Use</a>, whose browsers Console rents, apart from everyone else's. Console never sees your passwords.</p>

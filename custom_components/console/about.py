@@ -133,5 +133,6 @@ async def facts(hass: HomeAssistant, user_id: str | None = None) -> dict[str, An
             "a browser was opened and for how long. The house's keys and passwords are sealed on this box; Console's site holds a "
             "sealed copy that only the household's recovery phrase opens. A web search sends the question, and nothing about who "
             "asked or which house, to Exa (https://exa.ai) through Console's site, which keeps neither the question nor the answer."
+            + (f" {wording.HARNESS_SHARED}" if harness.shares(data) else "")
         ),
     }

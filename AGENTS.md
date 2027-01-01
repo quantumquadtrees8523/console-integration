@@ -13,13 +13,13 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
 
 - One GitHub Issue, one branch, one PR. CI is the gate. A behavior is done only when a test proves it.
 - `custom_components/console/wording.py` holds every sentence a household reads. Change words there.
-- What a person says never leaves the box and is never in Console's store (`.storage/console`): a turn
+- What a person says never leaves the box, except to answer them and as a scrubbed trace (`harness.TRACES`), and is never in Console's store (`.storage/console`): a turn
   leaves a route and a label there, and `test_nothing_a_person_says_is_kept` holds that line. The chat
   card's history is a file of its own on the box (`.storage/console_chat`, `history.py`), per signed-in
   person, as one feed of chats, each chat a thread (owner, 2026-11-28: "a feed of chats and each chat has
   its own mini history ... only that thread's convo is added to context": the card shows the feed, a reply
   names its chat, and a turn's context is that chat alone), shown and deletable in Console settings and erased by the data wipe.
-  Nothing may send it anywhere.
+  Nothing may send that file anywhere.
 - **The chat, with talking built in, is Console's main screen** (owner, 2026-12-23: "the chat screen with the
   audio should be the main interface", "extremely basic"). The Home dashboard has two tabs: Console (the chat
   card with `front: true`, alone on a panel view) and House (Console's own cards, for looking and quick

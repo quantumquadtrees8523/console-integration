@@ -315,6 +315,12 @@ HARNESS_SHARED = (
     "Sharing how requests go is on. So for each request someone makes, a copy with names and other personal details "
     "taken out goes to Braintrust, a service Console's makers use to see what went wrong."
 )
+# What the person's own page says about their chats: the first without sharing, the second with it.
+CHATS_KEPT = "Your chats are kept on this box, each with the work behind Console's replies, and only you see them."
+CHATS_SHARED = (
+    f"{CHATS_KEPT} Sharing how requests go is on in this house, so a copy of each request, with names and other personal "
+    "details taken out, also goes to Console's makers."
+)
 # The switch for it, on the settings page.
 TRACES = {
     "title": "Share how requests go",
@@ -322,8 +328,9 @@ TRACES = {
         "Helps Console's makers fix what goes wrong. Each request anyone here makes is then copied to Braintrust, a service "
         "they use: what was asked, what Console did and said, how long it took and what it cost. Names, addresses, numbers "
         "and other personal details are taken out first by Console's relay and a small AI model, and nothing says it was "
-        "this house. That model can miss something, so turn this off if that isn't all right with everyone at home. What "
-        "is in your notes, earlier chats, keys and your house's phone is never copied."
+        "this house. That model can miss something, so turn this off if that isn't all right with everyone at home. A copy "
+        "can say who is home and where there is movement, when Console looked at that. When Console reads your notes, "
+        "earlier chats, keys, a website or your house's phone, what it read and what it says after that are left out."
     ),
     "turn_on": "Start sharing",
     "turn_off": "Stop sharing",
