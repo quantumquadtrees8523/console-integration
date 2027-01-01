@@ -510,8 +510,6 @@ class ConsoleAgent(conversation.ConversationEntity):
                 this.reply = str(((result.response.speech or {}).get("plain") or {}).get("speech") or "")
             return result
         finally:
-            self.data.sharing.finish(sharing.SHARED.get(), clock.row.get("route"))
-            sharing.SHARED.reset(shared)
             self.data.overlaps.end(request)
             if task is not None:
                 self.data.stops.pop(asked, None)
@@ -522,6 +520,11 @@ class ConsoleAgent(conversation.ConversationEntity):
             self.data.timings.finish(clock, PATH.get())
             timings.CLOCK.reset(ticking)
             PATH.reset(token)
+            this = sharing.SHARED.get()
+            sharing.SHARED.reset(shared)
+            if this:
+                this.read(chat_log.content)
+                self.data.sharing.finish(this, clock.row.get("route"))
 
     async def _handle(
         self, user_input: conversation.ConversationInput, chat_log: conversation.ChatLog
@@ -976,6 +979,8 @@ class ConsoleAgent(conversation.ConversationEntity):
                 effort = EFFORT_FULL  # more to it than it looked
             chat_log.content[0] = conversation.SystemContent(content=toolbox.instructions(turn.system, turn.groups))
             messages = _messages(chat_log.content)
+            if shared:
+                shared.read(chat_log.content)
             if enough:
                 messages.append({"role": "user", "content": WRAP_UP})
             gate = LabelGate()

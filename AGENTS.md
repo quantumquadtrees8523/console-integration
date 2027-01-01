@@ -23,8 +23,9 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
 - The one exception is sharing (`sharing.py`; owner, 2027-01-01: "we should expand this to the actual agent chats too"):
   someone who manages the house can turn on, for their own typed chats only, sending each request to Console's operator
   as a trace, through Console's site. Off until they do, never on for anyone else, never a voice call, never the chat
-  file itself. What goes is what the model read, so a tool that shows the person something the model mustn't see keeps
-  it out of its result (`screen`). `tests/test_sharing.py` holds the line.
+  file itself. What goes is what the model read, taken from the chat's memory
+  (`Shared.read`) and never from a tool's raw result, which can hold what the model mustn't see (a screen, a website's words).
+  Not while support mode is on: then the one asking may be the operator. `tests/test_sharing.py` holds the line.
 - **The chat, with talking built in, is Console's main screen** (owner, 2026-12-23: "the chat screen with the
   audio should be the main interface", "extremely basic"). The Home dashboard has two tabs: Console (the chat
   card with `front: true`, alone on a panel view) and House (Console's own cards, for looking and quick

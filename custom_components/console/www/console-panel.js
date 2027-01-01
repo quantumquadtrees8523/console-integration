@@ -227,7 +227,7 @@ class ConsolePanel extends HTMLElement {
     const learned = k.learned.length ? `<table>${k.learned.map((l) => `<tr><td>“${esc(l.sentence)}”<div class="soft">${esc(l.names || "")} · learned ${day(l.learned_at)} · used ${l.uses || 0} times</div></td><td>${admin ? `<button class="act" data-do="forget" data-id="${esc(l.id)}">Forget</button>` : ""}</td></tr>`).join("")}</table>` : `<p class="soft">None yet. When you ask for the same thing the same way three times, Console teaches it to Home Assistant so it runs at home.</p>`;
     return `
       <section><h2>Notes the agents keep</h2>
-        <p class="soft">Sunrise's memory: what Console and any other agent have written down about this house and what you prefer. Kept on this box only. Open a note to read, change or delete it.</p>${memory}</section>
+        <p class="soft">Sunrise's memory: what Console and any other agent have written down about this house and what you prefer. Kept on this box. Open a note to read, change or delete it.</p>${memory}</section>
       <section><h2>Who's home</h2>
         <p class="soft">What your house thinks right now.${s.is_admin ? " Who is tracked, and how, is under Advanced on the General tab." : " Someone who manages the house can change who is tracked."}</p>${presence}</section>
       <section><h2>Your own things</h2>
@@ -240,6 +240,7 @@ class ConsolePanel extends HTMLElement {
       <section><h2>What is sent out</h2>
         <p class="soft">Once in a while Console sends these things to Console's relay, and nothing else: no messages, no device names, no rooms, no times of day.</p>
         ${s.passes ? `<p class="soft"><b>${esc(s.passes.besides)}</b> ${esc(s.passes.about)}</p>` : ""}
+        ${s.shared ? `<p class="soft"><b>Someone here shares their chats.</b> ${esc(s.shared)}</p>` : ""}
         <p class="soft"><b>1. This month's totals for this house.</b> This is exactly what is sent (<code>spend_usd</code> is in dollars: 0.12 there is 12 credits):</p>
         <pre>${esc(JSON.stringify(k.usage, null, 2))}</pre>
         <p class="soft"><b>2. What kind of thing each request was</b>, as a label from a fixed list, such as <code>lights.on_off</code> or <code>automations.create</code>. Console works the label out from what was done, not from your words. The relay adds these counts to one total for all houses together and does not keep them for this house. These are the counts on this box waiting to be sent:</p>

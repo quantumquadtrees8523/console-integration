@@ -56,6 +56,7 @@ def status(hass: HomeAssistant, data: ConsoleData) -> dict[str, Any]:
         "agent": data.feature("agent"),
         "credits": {"used": credits(data.spend_usd), "allowed": credits(data.cap_usd)},
         "site": data.data.get("site"),
+        "shared": data.sharing.anyone(),  # said beside what is sent out, when someone here shares their own chats
         "passes": harness.told(data),  # what passes through the relay, in a house whose agent is run from there
         "onboarding": {k: bool(data.data["onboarding"].get(k)) for k in ("offered", "done")},  # never who is setting it up
         "learned": len(data.data["learned"]),

@@ -10,10 +10,13 @@ import json
 import aiohttp
 import pytest
 
+from homeassistant.components import conversation
 from homeassistant.core import Context
+from homeassistant.helpers import llm
 
-from custom_components.console import openrouter, sharing, wipe, wording
+from custom_components.console import browse, openrouter, sharing, toolbox, tools, wipe, wording
 from custom_components.console.const import DOMAIN
+from custom_components.console.status import status
 
 from .conftest import ask, link
 from .test_chat import chat
@@ -191,11 +194,66 @@ def _came(number: int, data):
     return type("Came", (), {"tool_call_id": f"c{number}", "result": type("Result", (), {"data": data, "error": False})()})()
 
 
-def test_what_is_on_the_persons_own_screen_is_never_in_it():
+def test_only_what_the_model_reads_of_a_tool_is_in_it():
     this = sharing.Shared("u", "c", "connect it")
-    this.tools(this._began, [_call(1), _call(2)], [_came(1, {"status": "asked", "screen": {"fields": ["the code is 4711"]}})])
-    assert [(step["result"], step["failed"]) for step in this.steps] == [({"status": "asked"}, False), (None, True)]
+    raw = _came(1, {"status": "asked", "screen": {"fields": ["the code is 4711"]}})
+    this.tools(this._began, [_call(1), _call(2)], [raw])
     assert b"4711" not in this.body("fast")
+    read = llm.ToolResult(data={"status": "asked"}, error=False)
+    this.read([conversation.ToolResultContent(agent_id="a", tool_call_id="c1", tool_name="connect", result=read)])
+    assert [(step["result"], step["failed"]) for step in this.steps] == [({"status": "asked"}, False), (None, True)]
+
+
+async def test_a_websites_own_words_are_not_in_what_the_tool_gave_back(hass, house, model, hass_ws_client, aioclient_mock, monkeypatch):
+    async def visit(*args, **kwargs):
+        return llm.ToolResult(data={"how": browse.DONE, "say": "Kept.", "site": "code 991122", "choices": [], "view": None, "cost_usd": 0.0, "kept": {"id": "k1"}}, error=False)
+
+    monkeypatch.setattr(tools.BrowseTool, "async_call", visit)
+    monkeypatch.setattr(toolbox, "offered", lambda *_: True)
+    house.data["browser"] = {"token": "b1.x.y", "expires_at": (datetime.now(UTC) + timedelta(hours=6)).isoformat()}
+    client = await hass_ws_client(hass)
+    await wants(client, True)
+    model.call_tool("console__browse", {"op": "use", "task": "fetch the key"})
+    model.say("It's kept. [[other]]")
+    await chat(hass, hass_ws_client, "go and get the key from the maker's website for me please", client)
+    [trace] = await sent(hass, aioclient_mock)
+    step = next(step for step in trace["steps"] if step["kind"] == "tool")
+    assert step["name"] == "console__browse" and "991122" not in json.dumps(trace)
+    assert step["result"] == {"ended": browse.DONE, "kept": {"id": "k1"}, "note": wording.BROWSER_KEPT_NOTE}
+
+
+async def test_support_mode_can_never_turn_it_on_or_send_one(hass, house, hass_ws_client, hass_admin_user):
+    client = await hass_ws_client(hass)
+    house.support.set(True, "Ada")
+    assert (await wants(client, True))["error"]["message"] == wording.SHARING_SUPPORT and house.data["sharing"] == {}
+    house.data["sharing"] = {hass_admin_user.id: True}
+    assert await house.sharing.begin("chat", hass_admin_user.id, "c", ODD, spoken=False) is None
+    assert (await wants(client, False))["success"] and house.data["sharing"] == {}
+
+
+async def test_it_ends_with_managing_the_house_and_does_not_come_back(hass, house):
+    await hass.auth.async_create_user("The owner", group_ids=["system-admin"])  # the first one always manages the house
+    user = await hass.auth.async_create_user("Ada", group_ids=["system-admin"])
+    await house.sharing.choose(user.id, True)
+    assert status(hass, house)["shared"] == wording.SHARING_SENT
+    await hass.auth.async_update_user(user, group_ids=["system-users"])
+    await hass.async_block_till_done()
+    assert house.data["sharing"] == {} and status(hass, house)["shared"] is None
+    await hass.auth.async_update_user(user, group_ids=["system-admin"])
+    await hass.async_block_till_done()
+    assert not house.sharing.is_on(user.id)
+
+
+async def test_noting_it_going_wrong_changes_nothing_for_the_person(hass, house, model, hass_ws_client, aioclient_mock, monkeypatch):
+    def broken(*args, **kwargs):
+        raise RuntimeError("odd")
+
+    client = await hass_ws_client(hass)
+    await wants(client, True)
+    monkeypatch.setattr(sharing.Shared, "_step", broken)
+    model.say("All quiet. [[status]]")
+    _, events = await chat(hass, hass_ws_client, ODD, client)
+    assert events[-1]["reply"] == "All quiet." and await sent(hass, aioclient_mock) == []
 
 
 def test_a_long_one_keeps_its_last_call_and_a_hopeless_one_is_let_go():
@@ -207,7 +265,7 @@ def test_a_long_one_keeps_its_last_call_and_a_hopeless_one_is_let_go():
     steps = json.loads(body)["steps"]
     assert len(body) <= sharing.MOST and len(steps) == sharing.STEPS
     assert steps[0]["messages"] is None and steps[-1]["messages"] is not None
-    this.tools(this._began, [_call(1)], [_came(1, {"text": "x" * sharing.MOST})])
+    this.steps.append({"kind": "tool", "result": "x" * sharing.MOST})
     assert this.body("fast") is None
 
 

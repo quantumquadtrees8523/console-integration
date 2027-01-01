@@ -142,6 +142,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await data.logins.async_load()
     entry.async_on_unload(data.logins.listen())
     data.sharing = Sharing(hass, data)
+    entry.async_on_unload(data.sharing.listen())
     data.timings = Timings(hass)
     await data.timings.async_load()
     data.history = ChatHistory(hass)

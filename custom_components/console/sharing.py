@@ -13,7 +13,9 @@ is kept on the box, and one that can't be sent is gone.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from contextvars import ContextVar
+from functools import wraps
 import json
 import logging
 import time
@@ -22,7 +24,9 @@ import uuid
 
 import aiohttp
 
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.auth import EVENT_USER_REMOVED, EVENT_USER_UPDATED
+from homeassistant.components import conversation
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.json import json_dumps
 
@@ -45,6 +49,20 @@ class Refused(ValueError):
     """It can't be turned on, in words for the person."""
 
 
+def _extra(note: Callable[..., None]) -> Callable[..., None]:
+    """Noting a request for sharing is never worth the request: if it goes wrong, the request goes on and isn't shared."""
+
+    @wraps(note)
+    def quietly(self: Shared, *args: Any, **kwargs: Any) -> None:
+        try:
+            note(self, *args, **kwargs)
+        except Exception as error:  # noqa: BLE001
+            self.lost = True
+            _LOGGER.warning("Console: a chat couldn't be noted for sharing (%s)", type(error).__name__)
+
+    return quietly
+
+
 class Shared:
     """One request, while it runs: what the model read and said, and what the tools did."""
 
@@ -53,11 +71,14 @@ class Shared:
         self.at, self._began = time.time(), time.monotonic()
         self.reply = ""
         self.steps: list[dict[str, Any]] = []
+        self._unread: dict[str, dict[str, Any]] = {}  # a tool call's id -> its step, until what the model reads of it is known
+        self.lost = False  # something in it couldn't be noted: it isn't sent
 
     def _step(self, kind: str, began: float, **facts: Any) -> None:
         now = time.monotonic()
         self.steps.append({"kind": kind, "at": self.at + began - self._began, "ms": round((now - began) * 1000), **facts})
 
+    @_extra
     def model(self, began: float, model: str, effort: str, messages: list[dict[str, Any]], offered: list[dict[str, Any]],
               done: Any = None, error: str | None = None) -> None:
         """A call to a model that began at `began` (time.monotonic) and has just ended, with its answer or why there is none."""
@@ -66,17 +87,25 @@ class Shared:
             answer=done.message if done else None, stats={**done.stats, "cost_usd": done.cost_usd} if done else {}, error=error,
         )
 
+    @_extra
     def tools(self, began: float, calls: list[Any], results: list[Any]) -> None:
-        """Tools asked for together, and what came back of it. What a tool puts on the person's screen is theirs: the model
-        never reads it, so it isn't in here either."""
+        """Tools asked for together, and whether they worked. What they gave back isn't taken from here: it can hold what the
+        model mustn't read (a screen for the person, a website's own words). `read` takes what was left of it."""
         back = {one.tool_call_id: one.result for one in results}
         for call in calls:
             result = back.get(call.id)
             data = result.data if result else None
-            if isinstance(data, dict):
-                data = {key: value for key, value in data.items() if key != "screen"}
             failed = result is None or bool(result.error) or (isinstance(data, dict) and data.get("ok") is False)
-            self._step("tool", began, name=call.tool_name, args=call.tool_args, result=data, failed=failed)
+            self._step("tool", began, name=call.tool_name, args=call.tool_args, result=None, failed=failed)
+            self._unread[call.id] = self.steps[-1]
+
+    @_extra
+    def read(self, contents: list[Any]) -> None:
+        """What the tools gave back, as it stands in the chat's memory: what the model reads, and nothing it doesn't."""
+        for content in contents:
+            if isinstance(content, conversation.ToolResultContent) and content.tool_call_id in self._unread:
+                self._unread[content.tool_call_id]["result"] = content.result.data
+        self._unread = {}
 
     def body(self, route: str | None) -> bytes | None:
         """The trace as it's sent. Every call to a model reads all the one before it did, so when it's too long the earlier
@@ -105,6 +134,21 @@ class Sharing:
         self.hass, self.data = hass, data
         self._going = 0
 
+    def listen(self) -> Callable[[], None]:
+        """Sharing ends when somebody goes or stops managing the house, and doesn't come back by itself if they do."""
+
+        async def changed(event: Event) -> None:
+            user_id = event.data["user_id"]
+            if self.is_on(user_id) and not await self._may(user_id):
+                await self.choose(user_id, False)
+
+        stops = [self.hass.bus.async_listen(kind, changed) for kind in (EVENT_USER_UPDATED, EVENT_USER_REMOVED)]
+        return lambda: [stop() for stop in stops] and None
+
+    def anyone(self) -> str | None:
+        """For the page that says what is sent out, which everyone here can read: that someone shares, and not who."""
+        return wording.SHARING_SENT if self.data.data.get("sharing") else None
+
     async def _may(self, user_id: str | None) -> bool:
         """Whether this person can share at all: someone who manages the house."""
         user = await self.hass.auth.async_get_user(user_id) if user_id else None
@@ -128,6 +172,8 @@ class Sharing:
         """Turn it on or off for this person's own chats. Raises Refused. Turning it off always works."""
         if on and not await self._may(user_id):
             raise Refused(wording.SHARING_NOT_YOURS)
+        if on and self.data.support.on():  # then it may be Console's operator asking, and this is never theirs to turn on
+            raise Refused(wording.SHARING_SUPPORT)
         if on and not self._open():
             raise Refused(wording.SHARING_NOWHERE)
         here = {user.id for user in await self.hass.auth.async_get_users()}
@@ -138,14 +184,14 @@ class Sharing:
     async def begin(self, path: str | None, user_id: str | None, chat: str, asked: str, *, spoken: bool) -> Shared | None:
         """This request, to be shared when it's over, or None: almost always. `spoken` is a voice call, which comes in by the
         chat too: whoever is in the room can be heard on one, so it never is."""
-        if path != PATH_CHAT or spoken or not self.is_on(user_id) or not self._open() or not await self._may(user_id):
+        if path != PATH_CHAT or spoken or not self.is_on(user_id) or not self._open() or self.data.support.on():
             return None
-        return Shared(user_id, chat, asked)
+        return Shared(user_id, chat, asked) if await self._may(user_id) else None
 
     @callback
     def finish(self, shared: Shared | None, route: str | None) -> None:
         """The request is over, however it ended: send it, unless sharing was turned off meanwhile."""
-        if shared is None or self._going >= AT_ONCE or not self.is_on(shared.user_id):
+        if shared is None or shared.lost or self._going >= AT_ONCE or not self.is_on(shared.user_id):
             return
         self._going += 1
         self.hass.async_create_background_task(self._send(shared, route), "console: a shared chat")

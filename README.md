@@ -199,7 +199,7 @@ under it (when, **Reply**).
   of the feed.
 - **View more replies** opens a chat's own history in place, the newest fifty first. A reply doesn't move
   its chat in the feed. Earlier chats load ten at a time when you pull up past the top.
-- Chats are kept on the box only, per signed-in person: the newest 200 chats, 200 messages each. **Delete** under
+- Chats are kept on the box, per signed-in person (one who manages the house can choose to share theirs: "What leaves the house"): the newest 200 chats, 200 messages each. **Delete** under
   a chat's first comment deletes it; Console settings deletes all of yours; the data wipe erases everyone's.
 - A turn runs on the box whoever is watching. If the card reloads, the phone sleeps or the connection
   drops, the reply still lands in its chat, and a card that opens the feed meanwhile picks the turn up as
@@ -398,7 +398,9 @@ Each run goes in the log under Support mode: who, what went from which version t
   in Your profile (it's off until then): each request they type in the chat, with what the model read to answer it
   (that chat so far, the house's rooms and devices, what Console remembers), each model call and tool, and the reply.
   It goes through Console's site, which keeps none of it, and stays at Braintrust, where Console's operator can read
-  it, until the operator deletes it. Not voice calls, and nobody else's chats.
+  it, until the operator deletes it. Not voice calls or anyone else's chats; but when Console looks back at that
+  person's own earlier chats or calls to answer, what it read there is part of it. It can't be turned on, and nothing
+  is sent, while support mode is on.
 - To Console's relay, when it asks for the box's status: the versions of Console, Sunrise and Home
   Assistant, and the name, installed version and latest release of each integration HACS manages, so
   the site can show which houses have an update waiting.
