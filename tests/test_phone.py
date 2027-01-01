@@ -343,6 +343,20 @@ def test_a_password_only_travels_where_nobody_else_can_read_it():
         assert phone_lib.safe(bad) is None
 
 
+@pytest.mark.parametrize("unsaid", [False, True])
+async def test_a_picture_comes_whole_or_not_at_all(hass, house, phone, script, monkeypatch, hass_client, hass_admin_user, unsaid):
+    """Owner, 2027-01-01: "the mobile phone flashes like this". Only the piece that had arrived was passed on, so the card
+    drew a strip of the screen, or none of it, and white below."""
+    house.admin, phone.unsaid = hass_admin_user, unsaid
+    where = f"/api/console/phone/{await handed_over(hass, house, script)}/picture"
+    client = await hass_client()
+    phone.shows = b"\x89PNG" + bytes(300_000) + b"the end"
+    got = await client.post(where)
+    assert got.status == 200 and await got.read() == phone.shows
+    monkeypatch.setattr(phone_lib, "PICTURE_MAX", len(phone.shows) - 1)
+    assert (await client.post(where)).status == 502  # too big: none of it, and never a part
+
+
 async def test_the_picture_and_the_touches_go_over_web_requests(hass, house, phone, script, hass_client, hass_ws_client, hass_admin_user, hass_client_no_auth):
     house.admin = hass_admin_user
     id = await handed_over(hass, house, script)

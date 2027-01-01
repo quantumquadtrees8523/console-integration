@@ -152,12 +152,18 @@ class Link:
         return await self._post(f"/view/{what}", fields, self._person)
 
     async def picture(self) -> bytes:
+        """The screen as it is now: the whole picture, or nothing. Safari draws a part of one, with white for the rest."""
+        picture = bytearray()
         try:
             async with self._http.get(f"{self._address}/view/picture", headers={"Authorization": f"Bearer {self._person}"},
                                       timeout=aiohttp.ClientTimeout(total=30), allow_redirects=False) as answer:
                 if answer.status != 200:
                     raise cdp.Gone("no picture")
-                return await answer.content.read(PICTURE_MAX) if (answer.content_length or 0) <= PICTURE_MAX else b""
+                async for piece in answer.content.iter_any():  # `read(n)` gives only what has arrived so far
+                    picture += piece
+                    if len(picture) > PICTURE_MAX:
+                        return b""
+                return bytes(picture)
         except (aiohttp.ClientError, TimeoutError):
             raise cdp.Gone("the phone can't be reached") from None
 

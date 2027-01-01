@@ -3,6 +3,7 @@ with two small apps on it in place of Android. Its screen is 720 by 1280 dots. I
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass, field
 import secrets
 
@@ -28,6 +29,8 @@ class HousePhone:
     cursor: str = "Email"
     asked: list[tuple[str, dict]] = field(default_factory=list)  # by the agent
     touched: list[dict] = field(default_factory=list)  # by the person
+    shows: bytes = PICTURE
+    unsaid: bool = False  # its pictures come without their size
     done: list[str] = field(default_factory=list)  # what was really pressed
     yes: str = ""
     wifi: bool = False
@@ -114,12 +117,23 @@ class HousePhone:
                 self.cursor = "Password" if body["y"] > 500 else "Email"
         return {"ok": True, "state": "theirs" if self.theirs else "agent"}
 
+    async def picture(self, request: web.Request) -> web.StreamResponse:
+        """In two pieces with a wait between them: a real one is far too big to arrive at once."""
+        answer = web.StreamResponse()
+        answer.content_type, answer.content_length = "image/png", None if self.unsaid else len(self.shows)
+        await answer.prepare(request)
+        half = len(self.shows) // 2
+        await answer.write(self.shows[:half])
+        await asyncio.sleep(0.05)
+        await answer.write(self.shows[half:])
+        return answer
+
     async def answer(self, request: web.Request) -> web.Response:
         _, door, what = request.path.split("/")
         if request.headers.get("Authorization") != f"Bearer {self.token if door == 'v1' else self.way_in}":
             return web.json_response({"ok": False, "reason": "unauthorized"}, status=401)
         if what == "picture":
-            return web.Response(body=PICTURE, content_type="image/png")
+            return await self.picture(request)
         body = await request.json()
         return web.json_response(self.agent(what, body) if door == "v1" else self.person(what, body))
 
