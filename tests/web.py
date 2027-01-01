@@ -58,11 +58,13 @@ PAGES = {
         document.head.append(Object.assign(document.createElement("style"), { textContent: SCREEN_STYLE }));
         let state = "working", open = true;
         const ws = async (m) => { const what = m.type.split("/").pop();
-          if (what === "view") return open ? { open, state, live_url: "https://live.invalid/?a=1", site: "luigis.example", seconds: 540 } : { open };
+          if (what === "view") return open ? { open, state, live_url: "https://live.invalid/?a=1", site: "luigis.example", pictures: true, seconds: 540 } : { open };
           document.querySelector("#asked").textContent += ` ${what}${m.mine === undefined ? "" : m.mine ? "-mine" : "-back"}`;
           if (what === "stop") open = false; else { state = m.mine ? "yours" : "working"; setTimeout(() => bar.show("b1", state)); }
           return { open }; };
-        const bar = new Screen({ host: document.querySelector("#card"), ws, failed: () => {} });
+        const ask = async () => { const c = document.createElement("canvas"); c.width = 1280; c.height = 860; c.getContext("2d");
+          return new Response(await new Promise((done) => c.toBlob(done)), { status: open ? 200 : 410 }); };
+        const bar = window.bar = new Screen({ host: document.querySelector("#card"), ws, ask, failed: () => {} });
         await bar.show("b1", "working"); bar.step("k", { title: "Opening luigis.example" }); document.title = "Ready";</script>""",
     # The same bar with the house's phone in it (phone.py): pictures and touches are web requests, answered here.
     "/phone-bar": """<title>Bar</title><div id=card style="height:900px"><p id=asked>asked:</p><form></form></div><script type="module">
@@ -81,11 +83,35 @@ PAGES = {
             const c = document.createElement("canvas"); c.width = 360; c.height = 720; c.getContext("2d").fillRect(0, 0, 360, 720);
             return new Response(await new Promise((done) => c.toBlob(done)), { status: 200 }); }
           const got = JSON.parse(init.body); said(JSON.stringify(got.do) + (got.keep ? "+keep" : "+drop")); return Response.json({ ok: true }); };
-        window.tap = (x, y, tx = x, ty = y) => { const i = document.querySelector(".glass img"), b = i.getBoundingClientRect();
+        window.tap = (x, y, tx = x, ty = y) => { const i = document.querySelector(".w-glass img"), b = i.getBoundingClientRect();
           const at = (kind, px, py) => i.dispatchEvent(new PointerEvent(kind, { clientX: b.left + b.width * px, clientY: b.top + b.height * py, pointerId: 1, bubbles: true }));
           at("pointerdown", x, y); at("pointerup", tx, ty); };
-        const bar = new Screen({ host: document.querySelector("#card"), ws, ask, failed: said });
+        const bar = window.bar = new Screen({ host: document.querySelector("#card"), ws, ask, failed: said });
         await bar.show("p1", "working"); bar.step("k", { title: "Opening Lights" }); document.title = "Ready";</script>""",
+    # The whole chat card, with the same bar in it: the card's own rules once hid the picture, and the bar alone didn't show it.
+    "/chat-card": """<title>Chat</title><body style="margin:0;height:100vh"><script type="module">
+        customElements.define("ha-card", class extends HTMLElement {});
+        await import("/www/console-chat-card.js");
+        const phone = location.search === "?phone"; let state = "working", open = true;
+        const hass = { states: {}, user: { name: "Ada", is_admin: false }, language: "en", themes: {}, panels: {},
+          connection: { addEventListener() {}, subscribeMessage: async (told, m) => { if (m.type === "console/chat") window.tell = told; return () => {}; } },
+          fetchWithAuth: async () => { if (!open) return new Response(null, { status: 410 });
+            const c = document.createElement("canvas"); c.width = phone ? 720 : 1280; c.height = phone ? 1280 : 860; c.getContext("2d").fillRect(0, 0, 9, 9);
+            return new Response(await new Promise((done) => c.toBlob(done)), { status: 200 }); },
+          callWS: async (m) => { const what = m.type;
+            if (what === "console/browser/view") return open ? { open, state, site: "Luigi", seconds: 540, ...(phone ? { phone, theirs: state !== "working" } : { pictures: true, live_url: "https://live.invalid/" }) } : { open };
+            if (what === "console/browser/drive") { state = m.mine ? "yours" : "working"; setTimeout(() => tell({ kind: "browser", id: "b1", state })); return { open }; }
+            return what === "console/chat/feed" ? { chats: [], from: 0, more: false, total: 0 } : {}; } };
+        const card = document.createElement("console-chat-card"); card.setConfig({ front: true, title: "" }); document.body.append(card); card.hass = hass;
+        const inside = (s) => card.shadowRoot.querySelector(s);
+        window.size = (s) => { const e = inside(s); if (!e) return null; const b = e.getBoundingClientRect(); return e.checkVisibility() ? [Math.round(b.width), Math.round(b.height)] : [0, 0]; };
+        window.tap = (name) => [...card.shadowRoot.querySelectorAll(".web button")].find((b) => [b.textContent, b.getAttribute("aria-label")].includes(name)).click();
+        window.words = () => (inside(".web") || { textContent: "no bar" }).textContent;
+        window.begin = async () => { await new Promise((go) => setTimeout(go, 100)); inside("form textarea").value = "Look at Luigi's"; inside("form").requestSubmit();
+          while (!window.tell) await new Promise((go) => setTimeout(go, 20));
+          tell({ kind: "thread", thread_id: "t1", turn: 1 }); tell({ kind: "browser", id: "b1", state }); tell({ kind: "step", key: 1, title: "Opening Luigi", state: "running" }); return true; };
+        window.end = () => { open = false; tell({ kind: "done", reply: "Yes.", thread_id: "t1", ms: 6000 }); };
+        document.title = "Ready";</script>""",
     # An account at a maker's website: a sign-in form, and a page that makes a key and shows it once (vault.py). `{key}` is
     # made up afresh for every run (Web.key), so no key is written in this file.
     "/account": """<title>Sign in to Volta</title><h1>Sign in</h1><form method="post" action="/signed-in">

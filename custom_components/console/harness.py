@@ -17,6 +17,9 @@ it runs a model's, and asks again with their answers.
 - **After that, a drop ends the request** with what was done (`Dropped`), in wording.py's words.
 - **One socket is one turn there, made from one set of things.** When the tools a request takes change (toolbox.py), or
   how much it thinks, that turn is stopped and another opened with the chat as it stands.
+- **How requests go is shared with Console's makers** (owner, 2027-01-01: "default on"): with `TRACES` on, a turn
+  somebody asked for says `traced`, and the relay writes a scrubbed trace of it. It is on unless an administrator turns
+  it off (switch.py), and is said wherever the rest is (wording.HARNESS_SHARED).
 - **What passes through the relay**: the household's model key, the instructions, this chat, the tools' descriptions
   and what the tools answer. It keeps and logs none of it, and the household is told (wording.HARNESS_PASSES). Nothing
   of it is logged here either: only that a turn couldn't be opened or was dropped, and the kind of error.
@@ -39,7 +42,7 @@ import aiohttp
 from homeassistant.components import conversation as ha_conversation
 from homeassistant.core import HomeAssistant
 
-from . import openrouter, preferences, wording
+from . import features, openrouter, preferences, wording
 from .const import EFFORT_FAST, MAX_TOOL_ROUNDS, MAX_TOOL_ROUNDS_FULL, MODEL_NAMES, MODEL_TIMEOUT_S, MUST_THINK, ROUTE_FAST, ROUTE_FULL, ROUTE_PRO, TURN_USD
 
 if TYPE_CHECKING:
@@ -52,6 +55,7 @@ _LOGGER = logging.getLogger(__name__)
 BOX, CLOUD = "box", "cloud"  # what the handover's `harness` can say (state.py keeps it)
 V = 1  # the protocol's version, said in every turn
 WHERE = "/_console/agent"
+TRACES = "traces"  # the switch for sharing how requests go (state.py, switch.py)
 OPEN_S = 4  # to open the socket and send the turn. Longer than this and the box asks the model itself
 REST_S = 60  # after a turn couldn't be opened, the box's own loop takes every request for this long without trying
 BEAT_S = 20  # a socket that doesn't answer a ping within this is a dropped one
@@ -96,7 +100,27 @@ def link(data: ConsoleData) -> tuple[str, str] | None:
 
 def passes(data: ConsoleData) -> str | None:
     """What a household is told passes through the relay, in a house set to the cloud. None in any other."""
-    return wording.HARNESS_PASSES if data.data.get("harness") == CLOUD else None
+    if not can_share(data):
+        return None
+    return f"{wording.HARNESS_PASSES} {wording.HARNESS_SHARED}" if data.switch(TRACES) else wording.HARNESS_PASSES
+
+
+def can_share(data: ConsoleData) -> bool:
+    """Whether there is anything to share: only the relay makes traces, so only in a house set to it."""
+    return data.data.get("harness") == CLOUD
+
+
+def sharing(data: ConsoleData) -> dict[str, Any] | None:
+    """The switch for sharing how requests go, in words, for the settings page. None where it would do nothing."""
+    return {"on": data.switch(TRACES), **wording.TRACES} if can_share(data) else None
+
+
+def _traced(data: ConsoleData) -> bool:
+    """Whether the relay may write a trace of this request: the household has it on, and a person asked for it
+    (suggestions, style and setup are Console's own asking, made from how the household lives)."""
+    from .state import PATH  # noqa: PLC0415 (state.py comes first)
+
+    return can_share(data) and data.switch(TRACES) and PATH.get() not in (None, *features.OWN_SWITCH)
 
 
 def told(data: ConsoleData) -> dict[str, str] | None:
@@ -260,6 +284,7 @@ class Cloud:
             "base_url": inference["base_url"],
             "models": {"quick": model, "strong": self.strong if handing else model},
             "thinking": thinking,
+            "traced": _traced(self.data),
             "system": system,
             "messages": messages[1:] if system else messages,
             "tools": [{"name": tool["name"], "description": tool.get("description") or "", "parameters": tool.get("parameters") or {"type": "object", "properties": {}}} for tool in offered],

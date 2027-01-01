@@ -377,13 +377,18 @@ house are asked: a notification, and a card in Console settings with what's in i
 (between 3:00 and 5:00) or **Not now**. Nothing goes in until one of them says yes, a yes is for that update only,
 and the operator can't answer for them. The box's hub checks the yes itself before it changes anything. **Updates
 from Console's site** (`switch.console_updates`, on unless they turn it off) decides whether the house is asked at
-all. A house with an older Console or an older hub (before Console 0.46.0 and hub 0.20.0) is still updated at night
+all. A house with an older Console or an older hub (before Console 0.48.0 and hub 0.20.0) is still updated at night
 without being asked, until it has both. The code is `offers.py`, and the contract is `protocol/releases.md` in `console-home`.
 
 ## What leaves the house
 
 - To the model provider (OpenRouter): the conversation, the tool list and tool results, for requests
   that step 1 didn't answer.
+- To Console's relay, only in a house whose operator runs its agent from there: each request that step 1 didn't
+  answer passes through it on the way to the model provider. The relay keeps none of it. In such a house,
+  **Share how requests go** (`switch.console_share_requests`, on unless someone who manages the house turns it off)
+  also leaves a copy of each request with Braintrust, where Console's makers can see what went wrong. Names and other
+  personal details are taken out first, by rules and a small AI model that can miss some.
 - To Console's relay: once in a while, this month's totals. Requests by kind (`control`, `status`,
   `customization`, `setup`, `troubleshooting`, `other`), by route, by agent, how many were done, and
   the spend. No messages, device names, rooms or times of day. Console settings shows the exact payload.

@@ -296,6 +296,24 @@ HARNESS_PASSES = (
     "model and back. The relay keeps and logs none of it. The tools themselves still run on this box, and the chats are "
     "still kept only here."
 )
+# The same, while the household shares how its requests go: said right after the words above.
+HARNESS_SHARED = (
+    "Sharing how requests go is on. So for each request someone makes, a copy with names and other personal details "
+    "taken out goes to Braintrust, a service Console's makers use to see what went wrong."
+)
+# The switch for it, on the settings page.
+TRACES = {
+    "title": "Share how requests go",
+    "about": (
+        "Helps Console's makers fix what goes wrong. Each request anyone here makes is then copied to Braintrust, a service "
+        "they use: what was asked, what Console did and said, how long it took and what it cost. Names, addresses, numbers "
+        "and other personal details are taken out first by Console's relay and a small AI model, and nothing says it was "
+        "this house. That model can miss something, so turn this off if that isn't all right with everyone at home. What "
+        "is in your notes, earlier chats, keys and your house's phone is never copied."
+    ),
+    "turn_on": "Start sharing",
+    "turn_off": "Stop sharing",
+}
 HARNESS_BESIDES = "One exception in this house, because its agent is run from Console's relay."  # after what the settings page says is sent
 HARNESS_STEP = ("Worked out through Console's relay", "This house's agent is run from there. Its tools ran here, on the box.")
 HARNESS_DROPPED_STEP = ("Lost the connection", "The link to Console's relay closed partway through, so the request ended there.")

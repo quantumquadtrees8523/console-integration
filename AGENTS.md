@@ -237,7 +237,11 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   does a password the house doesn't keep. Add to "free" only
   what can't send, book, buy or change anything. A yes is read by `extras.said` from the person's own words, for one
   button on one unchanged page. The browser's address is control of it: memory only, never in a log, an event, the
-  chat or the store. The person can watch it from the chat's side bar (`console-browser.js`), stop it there, and take it over (owner, 2026-12-24: "i should also be able to
+  chat or the store. The person watches it in the chat's side bar (`console-browser.js`), which opens by itself (owner,
+  2027-01-01: "the panels are not showing... both functional and pretty"), shows pictures the box takes (`Browsers.picture`,
+  over `/api/console/browser/<id>/picture`, none while it's theirs) and stays with the last one when the job is over. Its class
+  names begin with `w-`, because the chat card's rules apply inside it: try a change to either in `tests/web.py`'s
+  `/chat-card`, where both are. They can stop it there, and take it over (owner, 2026-12-24: "i should also be able to
   take over from the agent"; `Browsers.drive`): while it's theirs no page is read and no model is asked, and the card
   holds back their clicks until the box says it's theirs. Administrators, in Console's own chat, ten minutes. `tests/test_browse.py` runs a real Chromium
   against pages served from the test (`tests/web.py`); it never rents one.
@@ -356,6 +360,10 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   the relay: with cloud access, AI or the cloud agent off, no socket is opened. What a person says then passes through
   the relay's memory, which keeps and logs none of it, and a house set this way is told so wherever it is told what
   leaves the box (`wording.HARNESS_PASSES`). Nothing of a turn is logged here either.
+- **How requests go is shared, scrubbed** (owner, 2027-01-01: "default on. we will do a privacy audit later";
+  `harness.TRACES`, console-home `protocol/harness.md` "Traces"). It is the one way words a person said leave for Console's
+  makers without a tap, and only in a house set to the cloud. The relay scrubs them first, only what a person asked for
+  is traced, and the household is told and can turn it off. One that did stays off. Don't make another way out.
 - Usage is shown to a household in credits (one cent each, `credits.py`), never dollars. A plan's price stays in dollars.
 - Usage is counted in one place, `metrics.py`, and everything reports through it: every request
   (`ConsoleData.count_turn`), every tool any agent calls, Console's own or Claude and Claude Code through the
