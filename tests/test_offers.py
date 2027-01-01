@@ -77,15 +77,20 @@ async def test_a_yes_is_for_one_offer_only(hass, console, site, hass_client, has
     assert await _hubs_view(hass_client) is None
 
 
-async def test_the_site_and_members_cannot_say_yes(hass, console, site, hass_client, hass_ws_client, hass_access_token, hass_read_only_access_token):
+async def test_members_cannot_say_yes_and_the_site_can_but_not_in_support_mode(hass, console, site, hass_client, hass_ws_client, hass_access_token, hass_read_only_access_token):
     await site()
     asked = (await _hubs_view(hass_client))["asked_at"]
     member = await hass_ws_client(hass, hass_read_only_access_token)
     assert (await _say(member, 1, asked, "now"))["error"]["code"] == "unauthorized"
     console.data["site_sign_in"] = hass.auth.async_validate_access_token(hass_access_token).id  # the hub's own
     the_site = await hass_ws_client(hass, hass_access_token)
-    assert (await _say(the_site, 1, asked, "now"))["error"]["code"] == "not_allowed"
+    console.support.set(True, "Mock User")  # now it could be Console's operator
+    refused = (await _say(the_site, 1, asked, "now"))["error"]
+    assert refused["code"] == "not_allowed" and "Support mode is on" in refused["message"]
     assert (await _hubs_view(hass_client))["answer"] is None
+    console.support.set(False, "Mock User")
+    assert (await _say(the_site, 2, asked, "now"))["success"]  # the owner, in a browser on Console's site
+    assert (await _hubs_view(hass_client))["answer"] == "now"
     reader = await hass_client(hass_read_only_access_token)
     assert (await reader.post(SITE, json=OFFER)).status == 403
 

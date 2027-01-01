@@ -703,11 +703,11 @@ async def ws_update_now(hass: HomeAssistant, connection: websocket_api.ActiveCon
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_update_answer(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
-    """The household's answer to an update it was offered (offers.py). Console's site can use the hub's sign-in,
-    so an answer that comes with that one isn't the household's."""
+    """The household's answer to an update it was offered (offers.py). On Console's site the owner comes with the
+    hub's sign-in. In support mode Console's operator can come with it too, so then it isn't surely the household's."""
     data = hass.data[DOMAIN]
-    if (site := data.data.get("site_sign_in")) and connection.refresh_token_id == site:
-        connection.send_error(msg["id"], "not_allowed", wording.UPDATE_NOT_THE_SITE)
+    if data.support.on() and (site := data.data.get("site_sign_in")) and connection.refresh_token_id == site:
+        connection.send_error(msg["id"], "not_allowed", wording.UPDATE_IN_SUPPORT)
         return
     if not await data.offers.answer(msg["kind"], msg["asked_at"], msg["answer"], connection.user.name or "An administrator"):
         connection.send_error(msg["id"], "not_found", wording.UPDATE_OFFER_GONE)
