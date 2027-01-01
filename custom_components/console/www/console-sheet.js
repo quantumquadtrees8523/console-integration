@@ -63,7 +63,9 @@ export function need(ask, words = {}) {
   const links = (ask.links || []).map((u, i) => `<a class="go${ask.kind === "wait" && !i ? "" : " quiet"}" href="${esc(u)}" target="_blank" rel="noopener noreferrer">Open ${esc(new URL(u).hostname.replace(/^www\./, ""))}</a>`).join("");
   const bad = ask.error ? `<p class="bad" role="alert">${esc(ask.error)}</p>` : "";
   const top = `<p class="label">Your turn</p><h3>${esc(ask.title)}</h3>${ask.text ? `<p>${esc(ask.text)}</p>` : ""}${bad}`;
-  if (ask.kind === "sign_in") return `<div class="turn">${top}<a class="go" href="${esc(ask.link)}" target="_blank" rel="noopener">${esc(ask.label)}</a></div>`;
+  // The address is an integration's own, or Music Assistant's: only a web address or a page of this house is a link.
+  const signIn = /^(https?:\/\/|\/(?!\/))/i.test(ask.link || "") ? ask.link : "#";
+  if (ask.kind === "sign_in") return `<div class="turn">${top}<a class="go" href="${esc(signIn)}" target="_blank" rel="noopener">${esc(ask.label)}</a></div>`;
   if (ask.kind === "wait") return `<div class="turn" role="status">${top}${links}<p class="safe"><span class="spin"></span>${ask.listening ? "I'm listening for it. I'll carry on by myself." : "I'll carry on as soon as it's done."}</p></div>`;
   if (ask.kind === "do") return `<div class="turn">${top}${links}<button class="go" data-act="did">${esc(ask.label)}</button></div>`;
   if (ask.kind === "choose") return `<div class="turn">${top}<div class="pick">${ask.options.map((o) => `<button data-act="choose" data-value="${esc(o.value)}">${esc(o.label)}</button>`).join("")}</div></div>`;

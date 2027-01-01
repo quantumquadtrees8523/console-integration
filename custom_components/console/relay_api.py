@@ -95,6 +95,12 @@ class ConfigView(HomeAssistantView):
             isinstance(inference, dict) and inference.get("key") and inference.get("base_url")
         ):
             return self.json_message("inference needs key and base_url.", 400)
+        # What people ask, and the house's answers to the model's tools, go to this address with the household's key.
+        # Never in the clear: like the site's own address (state.apply_relay_config), it is https or it isn't taken.
+        if inference is not None and not (
+            isinstance(inference["key"], str) and isinstance(inference["base_url"], str) and inference["base_url"].startswith("https://")
+        ):
+            return self.json_message("inference's base_url has to be an https address.", 400)
         data: ConsoleData = hass.data[DOMAIN]
         if data.data.get("unlinked"):
             return self.json_message("This house erased its link to Console. Someone here has to connect it again.", 409)

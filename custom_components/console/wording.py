@@ -1475,6 +1475,7 @@ METRIC_NAMES = {
 VAULT_KINDS = {"login": "A login", "key": "A key", "note": "A note"}
 VAULT_HIDDEN = "(hidden)"
 VAULT_ADMINS = "Only someone who manages this house can use the house's keys."
+BACKUP_ADMINS = "Only someone who manages this house can see its recovery code."
 VAULT_LOCKED = "This house's keys are locked on this box. Someone who manages the house opens them in Console settings, under Keys, with the recovery phrase."
 VAULT_GONE = "That one isn't kept any more."
 VAULT_NEEDS_NAME = "Give it a short name, so you know it again later."

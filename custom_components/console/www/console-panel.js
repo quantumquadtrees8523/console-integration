@@ -96,6 +96,13 @@ class ConsolePanel extends HTMLElement {
   set panel(value) { this._panel = value; }
 
   _ws(message) { return this._hass.callWS(message); }
+  // The recovery code opens every backup, so it comes over a request of its own, never the websocket (backups.py).
+  async _recoveryCode() {
+    const answer = await this._hass.fetchWithAuth("/api/console/backup/code", { method: "POST" });
+    const got = await answer.json().catch(() => ({}));
+    if (!answer.ok) throw new Error(got.message || "The recovery code couldn't be read.");
+    return got;
+  }
 
   async _load() {
     try {
@@ -464,9 +471,9 @@ class ConsolePanel extends HTMLElement {
         if (at.entity === "switch.console_cloud_access" && at.on === "0" && !confirm("Turn cloud access off? This house leaves Console's relay at once. If you're looking at this page from away from home it will stop loading, and it can only be turned back on from inside the house.")) return;
         await this._hass.callService("switch", at.on === "1" ? "turn_on" : "turn_off", { entity_id: at.entity }); await new Promise((done) => setTimeout(done, 300));
       }
-      else if (what === "code-show") { this._code = (await this._ws({ type: "console/backup/recovery_code" })).code; }
+      else if (what === "code-show") { this._code = (await this._recoveryCode()).code; }
       else if (what === "code-download") {
-        const got = await this._ws({ type: "console/backup/recovery_code" });
+        const got = await this._recoveryCode();
         const text = `Console recovery code\n\n${got.code}\n\nKeep this somewhere safe that isn't your Console box.\nTo restore a backup on a new Home Assistant: choose "Restore from backup" on its first screen, upload the backup file, and type this code when it asks for the encryption key.\nConsole's relay doesn't have this code. If you lose it, your backups can't be opened.\n`;
         const link = document.createElement("a");
         link.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));

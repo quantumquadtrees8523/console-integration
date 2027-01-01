@@ -20,7 +20,7 @@ from homeassistant.helpers.start import async_at_started
 import probatio as vol  # for the block above async_setup_entry
 from homeassistant.helpers import llm as ha_llm  # this folder has an llm.py of its own
 
-from . import dashboard, desktop, music_app, relay_api, setup_api, theme, tools, voice, websocket_api, wording
+from . import backups, dashboard, desktop, music_app, relay_api, setup_api, theme, tools, voice, websocket_api, wording
 from .const import DOMAIN, PANEL_URL, STATIC_URL
 from . import screens  # screens in the chat (owner, 2026-12-30)
 from . import adapters
@@ -173,6 +173,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             relay_api.DevicesView,
             relay_api.LinkView,
             relay_api.UpdateView,
+            backups.CodeView,  # the recovery code never goes over the websocket (backups.py)
             *music_app.VIEWS,
             *voice.VIEWS,
         ):
