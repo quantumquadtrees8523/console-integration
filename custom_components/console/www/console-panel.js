@@ -302,13 +302,14 @@ class ConsolePanel extends HTMLElement {
         ${this._code ? `<pre id="code">${esc(this._code)}</pre>` : ""}
         <p class="soft">${esc(this._backupSaid || "")}</p>` : `<p class="soft">Backups aren't set up on this box.</p>`}
       </section>
+      ${admin ? (s.offers || []).filter((o) => o.answer === "no").map((o) => this._offer(s, o)).join("") : ""}
       <section><h2>Updates</h2>
         <p class="soft">Console, Sunrise and the other integrations installed through HACS. <b>Update now</b> installs the latest release of each one that has an update waiting, then restarts the house once so they load (a minute or two). Home Assistant itself updates separately.</p>
         ${(s.updates || []).length ? `<table>${s.updates.map((u) => `<tr><td>${esc(u.name)}</td><td class="soft">${esc(u.version || "?")}${u.waiting ? ` → <b>${esc(u.latest)}</b>` : " (up to date)"}</td></tr>`).join("")}</table>` : `<p class="soft">HACS isn't installed here, or manages nothing.</p>`}
         ${admin ? `<div class="row"><button class="act" data-do="update-now">Update now</button></div>` : ""}
         <p class="soft">${esc(this._updateSaid || "")}</p>
         <p style="margin-top:14px"><b>Updates from Console's site: ${s.switches.updates ? "on" : "off"}</b></p>
-        <p class="soft">On: Console's operator can do the same from Console's site, so this house gets fixes without anyone here pressing anything. Each update is listed under Support mode below. Off: only someone here can update.</p>
+        <p class="soft">On: when Console's operator has an update for this house, the people who manage it are asked. It goes in only if one of them says yes, now or tonight. Each one is listed under Support mode below. Off: this house isn't asked, and only Update now above updates it.</p>
         ${admin ? `<div class="row"><button class="act" data-do="switch" data-entity="switch.console_updates" data-on="${s.switches.updates ? "0" : "1"}">${s.switches.updates ? "Turn updates from Console's site off" : "Turn updates from Console's site on"}</button></div>` : ""}
       </section>
       <section><h2>Support mode</h2>
@@ -421,7 +422,7 @@ class ConsolePanel extends HTMLElement {
     root.innerHTML = `<style>${STYLE}</style>
       <header><span id="menu"></span><span>${TITLE}</span></header>
       <nav>${TABS.filter(([key]) => !ADMIN_TABS.includes(key) || s.is_admin).map(([key, name]) => `<button data-tab="${key}" class="${key === this._tab ? "on" : ""}">${name}</button>`).join("")}</nav>
-      <main>${s.support && s.support.on ? `<div class="note on">Support mode is on until ${dayTime(s.support.until)}. Console's operator can open this house.</div>` : ""}${body}
+      <main>${s.support && s.support.on ? `<div class="note on">Support mode is on until ${dayTime(s.support.until)}. Console's operator can open this house.</div>` : ""}${s.is_admin ? (s.offers || []).filter((o) => o.answer !== "no").map((o) => this._offer(s, o)).join("") : ""}${body}
         <p class="soft" style="text-align:center">Console ${esc(s.version)}${s.sunrise ? " · with Sunrise" : " · Sunrise isn't installed"}</p>
       </main>`;
     const menu = document.createElement("ha-menu-button");   // opens the sidebar on phones and narrow windows
@@ -449,6 +450,20 @@ class ConsolePanel extends HTMLElement {
       house.addEventListener("submit", (event) => { event.preventDefault(); this._do("house-name", {}); });
     }
     root.querySelectorAll("[data-do]").forEach((el) => el.addEventListener("click", (event) => { event.preventDefault(); this._do(el.dataset.do, el.dataset); }));
+  }
+
+  /* An update this house is asked about (offers.py). Nothing goes in until someone who manages the house says yes. */
+  _offer(s, o) {
+    const button = (answer, name, look) => `<button class="act ${look || ""}" data-do="offer" data-kind="${o.kind}" data-asked="${esc(o.asked_at)}" data-answer="${answer}">${name}</button>`;
+    const said = { now: "<b>You said yes.</b> It starts within a few minutes.", tonight: "<b>You said tonight.</b> It goes in between 3:00 and 5:00.", no: "<b>You said not now.</b> It waits here in case you change your mind." }[o.answer];
+    const safe = o.kind === "release" ? " If something doesn't come back right, the house goes back to what it has now." : "";
+    return `<section id="offer"><h2>An update is ready</h2>
+      <table>${o.rows.map((r) => `<tr><td>${esc(r.name)}</td><td class="soft">${r.from ? `${esc(r.from)} → ` : ""}<b>${esc(r.to)}</b></td></tr>`).join("")}</table>
+      ${o.notes ? `<p style="white-space:pre-line">${esc(o.notes)}</p>` : ""}
+      <p class="soft">The house restarts once, which takes a few minutes.${safe}</p>
+      ${said ? `<p role="status">${said}</p>` : ""}
+      <div class="row">${o.answer === "now" ? "" : button("now", "Update now")}${o.answer === "tonight" || o.answer === "now" ? "" : button("tonight", "Tonight")}${o.answer === "no" ? "" : button("no", o.answer ? "Cancel it" : "Not now")}</div>
+      <p class="soft">${esc(this._offerSaid || "")}</p></section>`;
   }
 
   async _do(what, at) {
@@ -482,6 +497,10 @@ class ConsolePanel extends HTMLElement {
         this._backupSaid = "Downloaded console-recovery-code.txt.";
       }
       else if (what === "backup-now") { const r = await this._ws({ type: "console/backup/now" }); this._backupSaid = `Started \u201c${r.name}\u201d. It appears under Settings → System → Backups when it's done.`; }
+      else if (what === "offer") {
+        try { await this._ws({ type: "console/update/answer", kind: at.kind, asked_at: at.asked, answer: at.answer }); this._offerSaid = ""; }
+        catch (e) { this._offerSaid = e.message || "That didn't work. Nothing was changed."; }
+      }
       else if (what === "update-now") {
         if (!confirm("Update now? Each integration with an update waiting is installed, then the house restarts once. This page comes back in a minute or two.")) return;
         this._updateSaid = "Updating…"; this._draw();

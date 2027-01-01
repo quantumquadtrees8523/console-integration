@@ -42,10 +42,11 @@ from homeassistant.core import HomeAssistant
 
 from . import devices, metrics, wording
 from .const import DOMAIN, VERSION
+from .offers import NotAnOffer
 from .people import PERSON_ID, NotTheirs, SwitchedOff
 from .state import ConsoleData
 from .status import status
-from .updates import hacs_updates, update_all
+from .updates import hacs_updates
 
 # Home Assistant's own phone apps, and the one address each comes back to. They send no challenge, to Home
 # Assistant's login either; Home Assistant knows both addresses by heart.
@@ -72,6 +73,7 @@ def _report(hass: HomeAssistant, data: ConsoleData) -> dict[str, Any]:
         "unlinked": bool(data.data.get("unlinked")),
         "switches": {"cloud": data.switch("cloud"), "ai": data.switch("ai"), "updates": data.switch("updates"),
                      "metrics": data.switch("metrics")},
+        "offer": data.offers.for_hub(),
         "updates": [{k: r[k] for k in ("name", "version", "latest", "waiting")} for r in hacs_updates(hass)],
     }
 
@@ -403,8 +405,8 @@ def _owner_login(request: web.Request) -> Credentials | None:
 
 
 class UpdateView(HomeAssistantView):
-    """Console's operator pressed Update for this house: install every waiting HACS release, read each version
-    back, and restart Home Assistant once after answering. The household allows it (switch.console_updates)."""
+    """Console's operator pressed Update for this house: ask the household about every waiting HACS release
+    (offers.py). Nothing is installed here. The household can turn being asked off (switch.console_updates)."""
 
     url = "/api/console/relay/update"
     name = "api:console:relay:update"
@@ -418,11 +420,35 @@ class UpdateView(HomeAssistantView):
             return self.json_message("Cloud access is turned off for this house.", 423)
         if not data.switch("updates"):
             return self.json_message(wording.UPDATES_OFF, 423)
+        return self.json(await data.offers.store())
+
+
+class OfferView(HomeAssistantView):
+    """The relay offers this house a release, or takes the offer back (offers.py, console-home
+    protocol/releases.md). The answer is given on a person's own screen, never here."""
+
+    url = "/api/console/relay/offer"
+    name = "api:console:relay:offer"
+
+    async def post(self, request: web.Request) -> web.Response:
+        if not _admin(request):
+            return self.json_message("Administrators only.", 403)
+        data: ConsoleData = request.app["hass"].data[DOMAIN]
         try:
-            body = await request.json() if request.can_read_body else {}
+            body = await request.json()
         except ValueError:
             return self.json_message("That wasn't JSON.", 400)
-        restart = bool((body or {}).get("restart", True)) if isinstance(body, dict) else True
-        done = await update_all(hass, data, "Console's operator", restart=restart)
-        await data.async_save_now()
-        return self.json(done)
+        if not isinstance(body, dict):
+            return self.json_message("Send an object.", 400)
+        if body.get("release") is not None:  # taking an offer back is always fine
+            if data.data.get("unlinked"):
+                return self.json_message("This house erased its link to Console. Someone here has to connect it again.", 409)
+            if not data.switch("cloud"):
+                return self.json_message("Cloud access is turned off for this house.", 423)
+            if not data.switch("updates"):
+                return self.json_message(wording.UPDATES_OFF, 423)
+        try:
+            await data.offers.release(body)
+        except NotAnOffer as error:
+            return self.json_message(str(error), 400)
+        return self.json({"ok": True})

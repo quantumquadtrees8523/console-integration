@@ -53,6 +53,7 @@ def status(hass: HomeAssistant, data: ConsoleData) -> dict[str, Any]:
         "unlinked": bool(data.data.get("unlinked")),
         "switches": {"cloud": data.switch("cloud"), "ai": data.switch("ai"), "updates": data.switch("updates"), "metrics": data.switch("metrics")},
         "updates": updates.hacs_updates(hass),
+        "offers": data.offers.shown(),
         "agent": data.feature("agent"),
         "credits": {"used": credits(data.spend_usd), "allowed": credits(data.cap_usd)},
         "site": data.data.get("site"),
