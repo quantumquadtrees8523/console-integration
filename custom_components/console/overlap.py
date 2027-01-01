@@ -25,9 +25,9 @@ BESIDE = (
 )
 
 
-# What a tool brought in from outside the house: a web search's quote (search.py), a website's words (browse.py). The
+# What a tool brought in from outside the house: a web search's quote (search.py), a website's or an app's words (browse.py, phone.py). The
 # request that read it has lost the house's tools, or ends with it. Another request in the same chat still has them all.
-OUTSIDE = {"search": "quote", "browse": "say"}
+OUTSIDE = {"search": "quote", "browse": "say", "phone": "say"}
 AWAY = {"ok": True, "read": "this came from outside the house and belongs to the request that asked for it; it isn't shown to another"}
 
 

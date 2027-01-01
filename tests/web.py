@@ -64,6 +64,28 @@ PAGES = {
           return { open }; };
         const bar = new Screen({ host: document.querySelector("#card"), ws, failed: () => {} });
         await bar.show("b1", "working"); bar.step("k", { title: "Opening luigis.example" }); document.title = "Ready";</script>""",
+    # The same bar with the house's phone in it (phone.py): pictures and touches are web requests, answered here.
+    "/phone-bar": """<title>Bar</title><div id=card style="height:900px"><p id=asked>asked:</p><form></form></div><script type="module">
+        import { Screen, SCREEN_STYLE } from "/www/console-browser.js";
+        document.head.append(Object.assign(document.createElement("style"), { textContent: SCREEN_STYLE }));
+        let state = "working", open = true; const said = (what) => { document.querySelector("#asked").textContent += ` ${what}`; };
+        const ws = async (m) => { const what = m.type.split("/").pop();
+          if (what === "view") return open ? { open, phone: true, theirs: state === "yours", state, site: "Lights", seconds: 540 } : { open };
+          said(`${what}${m.mine === undefined ? "" : m.mine ? "-mine" : "-back"}`);
+          if (what === "stop") open = false; else { state = m.mine ? "yours" : "working"; setTimeout(() => bar.show("p1", state)); }
+          return { open }; };
+        let seen = false;
+        const ask = async (path, init) => {
+          if (path === "/api/console/phone/p1/picture") {
+            if (!seen) { seen = true; said("picture"); }
+            const c = document.createElement("canvas"); c.width = 360; c.height = 720; c.getContext("2d").fillRect(0, 0, 360, 720);
+            return new Response(await new Promise((done) => c.toBlob(done)), { status: 200 }); }
+          const got = JSON.parse(init.body); said(JSON.stringify(got.do) + (got.keep ? "+keep" : "+drop")); return Response.json({ ok: true }); };
+        window.tap = (x, y, tx = x, ty = y) => { const i = document.querySelector(".glass img"), b = i.getBoundingClientRect();
+          const at = (kind, px, py) => i.dispatchEvent(new PointerEvent(kind, { clientX: b.left + b.width * px, clientY: b.top + b.height * py, pointerId: 1, bubbles: true }));
+          at("pointerdown", x, y); at("pointerup", tx, ty); };
+        const bar = new Screen({ host: document.querySelector("#card"), ws, ask, failed: said });
+        await bar.show("p1", "working"); bar.step("k", { title: "Opening Lights" }); document.title = "Ready";</script>""",
     # An account at a maker's website: a sign-in form, and a page that makes a key and shows it once (vault.py). `{key}` is
     # made up afresh for every run (Web.key), so no key is written in this file.
     "/account": """<title>Sign in to Volta</title><h1>Sign in</h1><form method="post" action="/signed-in">

@@ -50,9 +50,10 @@ async def ws(hass, hass_ws_client, message: dict, token: str | None = None) -> d
 
 
 def test_every_ai_feature_is_registered():
-    """Each by its own name, but web search: the relay's list has it as the tool `search`, and that's how it's counted."""
+    """Each by its own name, but web search: the relay's list has it as the tool `search`, and that's how it's counted. And but using
+    an app: the relay's list has no name for that yet, so it goes with the tools it doesn't know."""
     assert metrics.IDS["features"] == tuple(feature.key for feature in features.FEATURES if feature.counted)
-    assert [feature.key for feature in features.FEATURES if not feature.counted] == [features.SEARCH] and "search" in metrics.IDS["tools"]
+    assert [feature.key for feature in features.FEATURES if not feature.counted] == [features.SEARCH, features.PHONE] and "search" in metrics.IDS["tools"]
 
 
 async def test_every_tool_console_gives_an_agent_is_registered(hass, console):

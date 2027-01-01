@@ -84,7 +84,8 @@ _SUNRISE_TOOLS = (
 _CONSOLE_TOOLS = ("music", "dashboard", "about", "chat_history", "console_handoff", "console_escalate",
                   "settings", "connect", "timings", "more_tools", "browse")  # fmt: skip
 # Console's own tools that go by another name in the contract: the relay refuses a report with a name it doesn't know.
-COUNTED_AS = {"console_cannot": "console_handoff"}
+# `phone` (phone.py) has no name there yet: it goes with the tools that don't, until a released relay knows it.
+COUNTED_AS = {"console_cannot": "console_handoff", "phone": UNREGISTERED}
 _SKILLS = (
     "add-a-device", "build-a-skill", "custom-cards", "device-diagnosis", "explain", "improve-home",
     "learn-the-house", "match-my-style", "music-assistant", "routines", "self-knowledge", "undo", "welcome",
@@ -294,11 +295,11 @@ def tap(data, kind: str, outcome: str, was_quick: bool = False, ms: float | None
         bands[band(ms)] = min(int(bands.get(band(ms)) or 0) + 1, MOST)
 
 
-def browser(data, ok: bool) -> None:
-    """A website was used for someone (browse.py): whether it worked. Never which one."""
-    data.browser_spend(0.0, turn=True)
-    if on(data):
-        _cell(_day(data), "features", ai_features.BROWSER, "ok" if ok else "failed")
+def browser(data, ok: bool, what: str = ai_features.BROWSER) -> None:
+    """A website (browse.py) or an app (phone.py) was used for someone: whether it worked. Never which one."""
+    data.browser_spend(0.0, turn=True, what=what)
+    if on(data) and what in IDS["features"]:
+        _cell(_day(data), "features", what, "ok" if ok else "failed")
     data.changed()
 
 

@@ -240,6 +240,31 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   take over from the agent"; `Browsers.drive`): while it's theirs no page is read and no model is asked, and the card
   holds back their clicks until the box says it's theirs. Administrators, in Console's own chat, ten minutes. `tests/test_browse.py` runs a real Chromium
   against pages served from the test (`tests/web.py`); it never rents one.
+- **Which one first** (owner, 2026-12-31: "we should choose to use exa as a first pass for any kind of research tasks etc...
+  then the browser to actually try and do things agentically. The android emulator should mostly be used for smarthome
+  apps"): the `search` tool for anything to look up; `browse` to get something done; `phone` for a smart-home maker's app,
+  once the house's own tools can't. It's in the agent's instructions, in the three descriptions and in `more_tools`, and
+  a plain lookup's words bring only `search` (`toolbox._WORDS`; `browse` is still there by asking for more tools, for a
+  house where search is off). A request that has searched can't then use a browser (it has read strangers' words): it
+  answers and offers, and the person's yes starts the browser.
+- **Using a maker's app for someone** (owner, 2026-12-31; `phone.py`, the `phone` tool; the phone itself is housekeeper's
+  `phone/`): an Android phone of the house's own, driven through a small service that reads its screen as text. `Phones`
+  is a `Browsers`: the loop, the waiting, take over, Stop and the yes are browse.py's, once, and the rules above hold. It
+  exists only in a house that was handed a `phone` (`{address, token, expires_at}`, `state.HANDED`; console-home
+  `protocol/phone.md`, from relay 0.37.0, for a house the operator gave one): passwords travel that way, so `phone.safe`
+  takes only HTTPS or the house's own network. What's its own:
+  **It's shown in the chat** ("this android use should be shown in chat"): the same side bar and the same `browser` event,
+  with pictures and touches over `/api/console/phone/<id>/...`, never the websocket, and never the phone's address or token.
+  **A password typed to sign in is kept** ("when a user signs in the passwords should be saved to the box's password
+  manager"): the phone says which kind of field each typed text went in, never the text; the box holds it in memory
+  (`InUse.typed`) and `_keep` puts it in the vault once the person gives the phone back and the app no longer asks. Not
+  kept, and said so: one the app still asks for, one typed in pieces with Delete, one about Wi-Fi, and one typed in a
+  web browser, whose app can't say whose it was. The card has a tick for it, on by default. Such an entry carries `app`, the
+  app's id, and goes back into that app only (`Vault.for_app`); it is for no website, so `browse` never gets it.
+  The agent's `needs_yes` code comes from the phone and is used only in `_press_agreed`, after the person's own yes.
+  If a website and an app both wait in a chat, a yes goes to the one that asked last (`conversation._waiting`).
+  Its use is counted here, and in a report only as a tool without a name (`metrics.COUNTED_AS`) until the relay's lists have it.
+  `tests/test_phone.py` uses a stand-in for the service (`tests/house_phone.py`): keep it as strict as the real one.
 - **The house's keys** (owner, 2026-12-30; `vault.py`, the `vault` tool, `www/console-keys.js`, console-home
   `protocol/vault.md`). Console can keep keys, passwords and notes for the house and use them; before this it could not
   see or handle one at all. **A model never sees a secret**: it sees `{id, label, kind, site, username}` and writes

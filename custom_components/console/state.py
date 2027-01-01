@@ -41,7 +41,7 @@ ASKER: ContextVar[str | None] = ContextVar("console_asker", default=None)
 CHAT: ContextVar[str | None] = ContextVar("console_chat_id", default=None)  # the chat a request is in, for a tool that asks something back
 
 
-HANDED = ("vault", "search", "adapters")  # tokens for Console's site, each for one thing only (protocol/tunnel.md)
+HANDED = ("vault", "search", "adapters", "phone")  # tokens for Console's site, each for one thing only (protocol/tunnel.md)
 
 
 def period_of(now: datetime) -> str:
@@ -110,6 +110,8 @@ def _fresh() -> dict[str, Any]:
         "vault": None,
         "search": None,
         "adapters": None,
+        # phone.py: the house's own phone. This one has its "address" beside the token: the box talks to the phone itself.
+        "phone": None,
         "metrics": metrics.fresh(),  # metrics.py: counts by day of what was used, from fixed lists only
     }
 
@@ -247,8 +249,9 @@ class ConsoleData:
     def set_switch(self, key: str, on: bool) -> None:
         self.data.setdefault("switches", {"cloud": True, "ai": True, "updates": True, "metrics": True})[key] = bool(on)
         self.changed()
-        if (browsers := getattr(self, "browsers", None)) is not None:
-            browsers.switched()
+        for used in ("browsers", "phones"):
+            if (open_now := getattr(self, used, None)) is not None:
+                open_now.switched()
 
     def feature(self, key: str) -> bool:
         """Whether one of the AI features is on (features.py)."""
@@ -286,9 +289,10 @@ class ConsoleData:
         self.changed()
 
     @callback
-    def browser_spend(self, usd: float, turn: bool = False) -> None:
-        """What using websites cost this month, for the AI features tab. It's part of what's counted above."""
-        row = self.month().setdefault("browser", {"turns": 0, "spend_usd": 0.0})
+    def browser_spend(self, usd: float, turn: bool = False, what: str = "browser") -> None:
+        """What using websites, or apps (`what` is "phone"), cost this month, for the AI features tab. It's part of what's
+        counted above."""
+        row = self.month().setdefault(what, {"turns": 0, "spend_usd": 0.0})
         row["turns"] += int(turn)
         row["spend_usd"] = round(float(row["spend_usd"]) + max(usd, 0.0), 6)
 

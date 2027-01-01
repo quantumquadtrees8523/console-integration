@@ -330,6 +330,8 @@ class Vault:
     def _row(entry: dict[str, Any]) -> dict[str, Any]:
         """One entry as a model may see it. `empty` says the person hasn't typed its secret yet."""
         row = {key: entry.get(key) or "" for key in ("id", "label", "kind", "site", "username")}
+        if entry.get("app"):
+            row["app"] = entry["app"]
         return row | ({"empty": True} if entry["kind"] != "note" and not entry.get("secret") else {})
 
     @callback
@@ -378,6 +380,24 @@ class Vault:
 
     def fits_site(self, entry_id: str, host: str) -> bool:
         return any(row["id"] == entry_id for row in self.for_site(host))
+
+    @callback
+    def for_app(self, app: str) -> list[dict[str, Any]]:
+        """The logins kept for this very app on the house's phone, by the app's own id (`com.example.lights`). A login for
+        a maker's website isn't one: an app only says what it's called, and could take any website's name."""
+        return [self._row(entry) for entry in self._entries.values() if app and entry.get("app") == app and entry.get("secret")]
+
+    async def keep_login(self, app: str, label: str, username: str, secret: str) -> tuple[dict[str, Any], bool]:
+        """A password somebody typed to sign in to an app on the house's phone (phone.py): in place of the one kept for
+        that app and that account, or as an entry of its own (as when the account isn't known: it could be another's). The
+        entry, and whether it's a new one."""
+        same = [row for row in self.for_app(app) if row["username"].lower() == username.strip().lower()]
+        if len(same) == 1:
+            row, _pushed = await self.change(same[0]["id"], secret=secret)
+            return row, False
+        taken = {entry["label"] for entry in self._entries.values()}
+        name = next(tried for n in range(1, MOST + 2) if (tried := label if n == 1 else f"{label} {n}") not in taken)
+        return await self.add(label=name, kind="login", username=username, secret=secret, app=app), True
 
     def redact(self, text: str) -> str:
         """Words on their way to a model, with any secret kept here taken out. A page can echo what was just filled in.
@@ -429,14 +449,15 @@ class Vault:
         return out
 
     async def add(self, *, label: str, kind: str = "key", site: str = "", username: str = "", secret: str = "", note: str = "",
-                  made_by: str = PERSON, exact: bool = False) -> dict[str, Any]:
+                  made_by: str = PERSON, exact: bool = False, app: str = "") -> dict[str, Any]:
         """Keep something new. An entry with no secret yet is one the person was asked for (`ask`). `exact`: it is for the
-        very website named and nothing under it (what `keep` took from a page: nobody chose that name)."""
+        very website named and nothing under it (what `keep` took from a page: nobody chose that name). `app`: it is for
+        that app on the house's phone, and only phone.py names one, from the phone itself."""
         self._must_be_open()
         if len(self._entries) >= MOST:
             raise Refused(wording.VAULT_FULL)
         entry = {"id": uuid.uuid4().hex[:12], "used_by": [], "made_by": made_by if made_by in (PERSON, AGENT) else PERSON,
-                 "updated_at": self.data.now().isoformat()} | ({"exact": True} if exact else {}) | self._clean(label, kind, site, username, secret, note)
+                 "updated_at": self.data.now().isoformat()} | ({"exact": True} if exact else {}) | ({"app": app} if app else {}) | self._clean(label, kind, site, username, secret, note)
         self._entries[entry["id"]] = entry
         await self._save(undo=lambda: self._entries.pop(entry["id"], None))
         return self._row(entry)
@@ -872,7 +893,7 @@ class VaultTool(llm.Tool):
     description = (
         "The house's keys, passwords and notes, kept sealed on the box. You never see a secret and never ask for one in "
         "words: you see id, label, kind, site and username, and write vault:<id> where a value goes (connect's fill; "
-        "browse signs in with what's kept for a website by itself). op=list shows them. op=ask when something needs a "
+        "browse signs in with what's kept for a website by itself, and phone with what's kept for an app). op=list shows them. op=ask when something needs a "
         "key or password the person has: give label, kind (login, key or note), and site and username if you know them; "
         "Console shows where to type it under your reply (a screen in the chat, a button anywhere else), so say in one "
         "sentence what it's for, and use the id it gives you once they say it's done. op=generate makes a new password nobody has seen (label, site, username), "

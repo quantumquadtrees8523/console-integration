@@ -150,6 +150,7 @@ class Browser:
     page: cdp.Page | None = field(default=None, repr=False)
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
     messages: list[dict[str, Any]] = field(default_factory=list, repr=False)
+    asked_at: float = 0.0  # when it last began to wait for the person
     waiting: str | None = None
     call: str | None = None  # the model's tool call that is still without its answer
     stop: Stop | None = field(default=None, repr=False)  # of the request that's using it now
@@ -202,6 +203,11 @@ def _ready(text: str) -> bool:
     return any(w in READY for w in words) and all(w in WITH_READY for w in words)
 
 
+def unmarked(text: str, *marks: str) -> str:
+    """A stranger's words without the marks that say where they begin and end."""
+    return re.sub(rf"</?\s*({'|'.join(('page', *marks))})\s*>", "", text, flags=re.IGNORECASE)
+
+
 def quoted(text: str) -> str:
     """What a website had a hand in, as a model reads it later in the chat: somebody else's words, not Console's own."""
     inside = re.sub(r"</?\s*website\s*>", "", text, flags=re.IGNORECASE)
@@ -215,6 +221,14 @@ def as_read(message: dict[str, Any]) -> str:
 
 
 class Browsers:
+    """The browsers open now. phone.py's `Phones` is this too, with the house's phone in a browser's place: the loop, the
+    waiting, the taking over and Stop are the same for both, and live here once."""
+
+    feature = features.BROWSER
+    words = wording.WITH_BROWSER
+    prompt = PROMPT
+    tools = TOOLS
+
     def __init__(self, hass: HomeAssistant, data: ConsoleData) -> None:
         self.hass, self.data = hass, data
         self._open: dict[str, Browser] = {}  # user id -> theirs
@@ -254,7 +268,7 @@ class Browsers:
 
     @callback
     def _on(self) -> bool:
-        return self.data.switch("cloud") and self.data.switch("ai") and self.data.feature(features.BROWSER)
+        return self.data.switch("cloud") and self.data.switch("ai") and self.data.feature(self.feature)
 
     @callback
     def switched(self) -> None:
@@ -268,10 +282,10 @@ class Browsers:
         """Why this person can't have a browser here, in words, or None when they can."""
         user = await self.hass.auth.async_get_user(user_id) if user_id else None
         if user is None or not user.is_active or not user.is_admin or self.data.logins.is_guest(user_id):
-            return wording.BROWSER_ADMINS
+            return self.words.admins
         if not self._on():
-            return wording.BROWSER_OFF
-        return None if self._token() else wording.BROWSER_NONE
+            return self.words.off
+        return None if self._token() else self.words.none
 
     # --- opening and closing ---------------------------------------------------------------------------
 
@@ -315,6 +329,9 @@ class Browsers:
             browser.over()
         if self._open.get(browser.user_id) is browser:
             del self._open[browser.user_id]
+        await self._let_go(browser)
+
+    async def _let_go(self, browser: Browser) -> None:
         if browser.page is not None:
             await browser.page.close()
         try:
@@ -402,27 +419,33 @@ class Browsers:
             return Outcome(FAILED, why)
         browser = self._open.get(user_id)
         if user_id in self._starting or (browser is not None and not browser.waiting):
-            return Outcome(FAILED, wording.BROWSER_BUSY)
+            return Outcome(FAILED, self.words.busy)
         if browser is not None and browser.chat != chat:
             await self.close(browser)
             browser = None
         self._starting.add(user_id)
         try:
             if browser is None:
-                key = trail.begin(wording.BROWSER_OPENING)
+                key = trail.begin(self.words.opening)
                 try:
                     browser = await self._rent(user_id, chat)
                 except (Refused, cdp.Gone, cdp.PageError) as refused:
                     trail.end(key, None, True)
                     reason = str(refused.args[0]) if isinstance(refused, Refused) else "provider"
-                    return self._count(Outcome(FAILED, wording.BROWSER_REFUSED.get(reason, wording.BROWSER_REFUSED["provider"])))
+                    return self._count(Outcome(FAILED, self.words.refused.get(reason, self.words.refused["provider"])))
                 trail.end(key, None, False)
                 today = dt_util.as_local(self.data.now()).strftime("%A %-d %B %Y")
-                browser.messages = [{"role": "system", "content": PROMPT.format(today=today)}, {"role": "user", "content": task}]
+                browser.messages = [{"role": "system", "content": self.prompt.format(today=today)}, {"role": "user", "content": task}]
                 return await self._go_on(browser, stop, trail)
             return await self._go_on(browser, stop, trail, f"The person says: {task}")
         finally:
             self._starting.discard(user_id)
+
+    @callback
+    def asked_at(self, user_id: str | None) -> float:
+        """When it last asked this person for something. A yes goes to whichever of the two asked last."""
+        browser = self._open.get(user_id or "")
+        return browser.asked_at if browser is not None and browser.waiting else 0.0
 
     @callback
     def answered(self, user_id: str | None, chat: str, text: str) -> str | None:
@@ -431,36 +454,46 @@ class Browsers:
         something else."""
         browser = self._open.get(user_id or "")
         if browser is not None and browser.chat == chat and browser.driving:
-            return "back" if _ready(text) else None
+            return "back" if text == self.words.done or _ready(text) else None
         if browser is None or browser.chat != chat or not browser.waiting:
-            return "gone" if text in (wording.BROWSER_DONE, wording.BROWSER_CLOSE, wording.BROWSER_YES, wording.BROWSER_NO) else None
+            return "gone" if text in (self.words.done, self.words.close, self.words.yes, self.words.no) else None
         said = text.strip().rstrip(".!")
-        if text == wording.BROWSER_CLOSE or CLOSE.fullmatch(said):
+        if text == self.words.close or CLOSE.fullmatch(said):
             return "close"
         if browser.waiting == YES:
-            yes = {wording.BROWSER_YES: True, wording.BROWSER_NO: False}.get(text, extras.said(text))
+            yes = {self.words.yes: True, self.words.no: False}.get(text, extras.said(text))
             return None if yes is None else "go" if yes else "no"
         if browser.waiting == PERSON:
-            return "go" if _ready(text) else None
+            return "go" if text == self.words.done or _ready(text) else None
         return "say"
 
     async def answer(self, user_id: str, what: str, text: str, stop: Stop, trail: Trail) -> Outcome:
         """Act on that."""
         browser = self._open.get(user_id)
         if browser is None or what == "gone":
-            return Outcome(DONE, wording.BROWSER_GONE)
+            return Outcome(DONE, self.words.gone)
         if what == "back":
             self.drive(user_id, browser.id, mine=False)
-            return Outcome(DONE, wording.BROWSER_BACK)
+            return Outcome(DONE, self.words.back)
         if what in ("no", "close"):
             await self.close(browser)
-            return Outcome(DONE, wording.BROWSER_NOT_PRESSED if what == "no" else wording.BROWSER_CLOSED)
+            return Outcome(DONE, self.words.not_pressed if what == "no" else self.words.closed)
         if await self.why_not(user_id) or self.data.cloud_state() not in ("ok", "near_limit"):  # switched off meanwhile
             await self.close(browser)
-            return Outcome(FAILED, wording.BROWSER_CLOSED)
+            return Outcome(FAILED, self.words.closed)
         if what == "say":
             return await self._go_on(browser, stop, trail, f"The person says: {text[:2000]}")
         return await self._go_on(browser, stop, trail, yes=browser.waiting == YES)
+
+    def _lost(self, browser: Browser) -> str:
+        """What to say when it went away in the middle."""
+        return self.words.ran_out if self._on() else self.words.switched_off
+
+    async def _taken_over(self, browser: Browser) -> None:
+        """The person has it now, before the card says so. A browser needs nothing: they're in the page itself."""
+
+    async def _given_back(self, browser: Browser, trail: Trail) -> None:
+        """They're done with it, before anything reads it again."""
 
     async def _go_on(self, browser: Browser, stop: Stop, trail: Trail, words: str | None = None, yes: bool = False) -> Outcome:
         """Browse until there's an answer, or something only the person can do. The browser stays open only for that."""
@@ -468,6 +501,7 @@ class Browsers:
         browser.waiting, browser.asked, browser.stop = None, None, stop
         trail.browser(browser.id, browser.state)
         try:
+            await self._given_back(browser, trail)
             if browser.call:
                 pressed = await self._press_agreed(browser, asked, trail) if yes and asked else None
                 await self._tell(browser, browser.call, pressed or words or "The person is done in the browser.", read=True)
@@ -475,7 +509,7 @@ class Browsers:
                 browser.messages.append({"role": "user", "content": words})
             outcome = await self._work(browser, stop, trail)
         except cdp.Gone:
-            outcome = Outcome(FAILED, wording.BROWSER_RAN_OUT if self._on() else wording.BROWSER_SWITCHED_OFF)
+            outcome = Outcome(FAILED, self._lost(browser))
         except Stopped:
             await self.close(browser)
             raise
@@ -484,7 +518,7 @@ class Browsers:
             outcome = Outcome(FAILED, wording.OVER_LIMIT_REPLY)
         except (openrouter.ModelError, openrouter.KeyRejected, cdp.PageError) as error:
             _LOGGER.warning("Console: using a website failed (%s)", type(error).__name__)
-            outcome = Outcome(FAILED, wording.BROWSER_FAILED)
+            outcome = Outcome(FAILED, self.words.failed)
         except BaseException:
             await self.close(browser)
             raise
@@ -498,7 +532,7 @@ class Browsers:
 
     def _count(self, outcome: Outcome) -> Outcome:
         if outcome.how != ASKS:
-            metrics.browser(self.data, outcome.how == DONE)
+            metrics.browser(self.data, outcome.how == DONE, self.feature)
         return outcome
 
     async def _press_agreed(self, browser: Browser, asked: dict[str, Any], trail: Trail) -> str:
@@ -529,7 +563,7 @@ class Browsers:
         model = preferences.models(self.data)[0]
         http = async_get_clientsession(self.hass)
         if browser.ends - time.monotonic() < BROWSE_MARGIN_S:
-            return Outcome(FAILED, wording.BROWSER_RAN_OUT)
+            return Outcome(FAILED, self.words.ran_out)
         step = 0
         while step < BROWSE_STEPS:
             if browser.taken.is_set():
@@ -542,16 +576,16 @@ class Browsers:
             if key is None:
                 return Outcome(FAILED, wording.NOT_LINKED_REPLY)
             try:
-                done = await self._think(browser, stop, openrouter.complete(http, key, model, messages, [] if enough else TOOLS, EFFORT_FULL, timeout_s=WRAP_UP_S, chat=browser.id))
+                done = await self._think(browser, stop, openrouter.complete(http, key, model, messages, [] if enough else self.tools, EFFORT_FULL, timeout_s=WRAP_UP_S, chat=browser.id))
             except openrouter.ModelError:
                 if step and enough:
                     raise
-                done = await self._think(browser, stop, openrouter.complete(http, key, preferences.spare(self.data), messages, [] if enough else TOOLS, EFFORT_FULL, timeout_s=WRAP_UP_S, chat=browser.id))
+                done = await self._think(browser, stop, openrouter.complete(http, key, preferences.spare(self.data), messages, [] if enough else self.tools, EFFORT_FULL, timeout_s=WRAP_UP_S, chat=browser.id))
             if done is None:
                 continue
             browser.cost_usd += done.cost_usd
             self.data.add_spend(done.cost_usd, model=model)
-            self.data.browser_spend(done.cost_usd)
+            self.data.browser_spend(done.cost_usd, what=self.feature)
             if browser.taken.is_set():  # taken over in the same moment: what it was about to do is off
                 continue
             step += 1
@@ -590,15 +624,17 @@ class Browsers:
         """The person has the browser: nothing is read or done until they give it back. How many seconds they had it."""
         began = time.monotonic()
         browser.driving = True
-        key = trail.begin(wording.BROWSER_YOURS)
-        trail.browser(browser.id, browser.state)
+        key = trail.begin(self.words.yours)
         try:
+            await self._taken_over(browser)
+            trail.browser(browser.id, browser.state)
             await stop.race(browser.back.wait())
         finally:
             browser.driving = False
             trail.end(key, None, False)
         if browser.closed:
             raise cdp.Gone("closed")
+        await self._given_back(browser, trail)
         trail.browser(browser.id, browser.state)
         said, browser.note = browser.note, ""
         words = "The person took the browser over for a while and has given it back. Go on from the page as it is now, and don't undo or repeat what they did."
@@ -700,7 +736,7 @@ class Browsers:
         return None
 
     def _wait(self, browser: Browser, what: str, words: str, choices: list[str]) -> Outcome:
-        browser.waiting = what
+        browser.waiting, browser.asked_at = what, time.monotonic()
         browser.taken.clear()  # it's theirs now anyway
         return Outcome(ASKS, words, choices, browser.id)
 
@@ -728,7 +764,7 @@ class Browsers:
         browser.host, browser.next = got["host"].removeprefix("www."), got["next"]
         dialog, browser.page.dialog = browser.page.dialog, ""
         parts = [f"address: {got['host']}{got['path'][:120]}", f"title: {got['title']}", *([f"a pop-up said: {dialog}"] if dialog else []), got["text"] or "(an empty page)"]
-        text = self.data.vault.redact(re.sub(r"</?\s*page\s*>", "", "\n".join(parts), flags=re.IGNORECASE))  # a page can echo what was filled in
+        text = self.data.vault.redact(unmarked("\n".join(parts)))  # a page can echo what was filled in
         more = f"\n(There is more of this page: read_on. {got['size'] - got['next']} characters left.)" if got["next"] else ""
         # What the house keeps for this website, by id and name and never by value: Console's own words, outside the page.
         saved = [row for row in self.data.vault.for_site(got["host"]) if self.data.vault.hides(row["id"])][:MOST_SAVED] if got.get("fillable") else []
