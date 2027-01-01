@@ -238,7 +238,7 @@ class ConsolePanel extends HTMLElement {
       <section><h2>Learned sentences</h2>
         <p class="soft">Phrasings this household says often, taught to the house's own agent so they run at home without the cloud.</p>${learned}</section>
       <section><h2>What is sent out</h2>
-        <p class="soft">Once in a while Console sends these things to Console's relay, and nothing else: no messages, no device names, no rooms, no times of day.</p>
+        <p class="soft">Once in a while Console sends these things to Console's relay, and nothing else${s.passes ? ", apart from what is said below" : ""}: no messages, no device names, no rooms, no times of day.</p>
         ${s.passes ? `<p class="soft"><b>${esc(s.passes.besides)}</b> ${esc(s.passes.about)}</p>` : ""}
         ${s.sharing ? `<p><b>${esc(s.sharing.title)}: ${s.sharing.on ? "on" : "off"}</b></p><p class="soft">${esc(s.sharing.about)}</p>
         ${s.is_admin ? `<div class="row"><button class="act" data-do="switch" data-entity="switch.console_share_requests" data-on="${s.sharing.on ? "0" : "1"}">${esc(s.sharing.on ? s.sharing.turn_off : s.sharing.turn_on)}</button></div>` : ""}` : ""}

@@ -904,3 +904,15 @@ async def test_erasing_consoles_data_never_turns_the_sharing_back_on(console, re
     console.set_switch(harness.TRACES, False)
     await console.async_erase()
     assert console.switch(harness.TRACES) is False
+
+
+async def test_the_person_s_page_and_the_chat_say_that_copies_go_out(hass, console, relay, hass_ws_client):
+    from custom_components.console import about
+
+    client = await hass_ws_client(hass)
+    for n, on in enumerate((True, False), 1):
+        console.set_switch(harness.TRACES, on)
+        await client.send_json({"id": n, "type": "console/profile"})
+        said = (await client.receive_json())["result"]["chats_kept"]
+        assert said == (wording.CHATS_SHARED if on else wording.CHATS_KEPT)
+        assert ("Braintrust" in (await about.facts(hass))["what_is_kept"]) is on
