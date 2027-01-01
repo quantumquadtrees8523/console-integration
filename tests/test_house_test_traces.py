@@ -168,7 +168,11 @@ def test_a_run_without_a_key_stops_first(monkeypatch) -> None:
         Traces.to("Console", {})
 
 
-def test_the_integration_never_uses_it() -> None:
-    """Traces hold whole conversations, so they are for the pretend house alone."""
-    used = [str(path) for path in (ROOT / "custom_components").rglob("*.py") if "braintrust" in path.read_text().lower()]
-    assert used == []
+def test_the_integration_never_sends_anything_there() -> None:
+    """These traces hold whole conversations as they were said, so they are for the pretend house alone. A real house's
+    box never talks to Braintrust: what a household chose to share is scrubbed and sent by the relay (harness.py). Only
+    the words that tell them so may name it."""
+    ways = ("import braintrust", "from braintrust", "braintrust.dev", "braintrust_api", "house_test")
+    code = {path: path.read_text().lower() for path in (ROOT / "custom_components").rglob("*.py")}
+    assert [str(path) for path, text in code.items() if any(way in text for way in ways)] == []
+    assert [path.name for path, text in code.items() if "braintrust" in text] == ["wording.py"]

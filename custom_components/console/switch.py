@@ -14,6 +14,9 @@
   fixed lists, and Console's relay reads those counts. Off: nothing is counted or sent, and the relay deletes
   what it has for this house.
 
+- switch.console_share_requests: sharing how requests go (harness.py). Only in a house whose agent runs at
+  Console's relay. On: each request somebody makes leaves a scrubbed trace with Console's makers. Off: none does.
+
 Neither of the first two is a firewall: other things on the box that use the internet by themselves (Home Assistant
 Cloud, a music service, HACS) are not affected by them.
 
@@ -35,6 +38,7 @@ from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from . import harness, wording
 from .const import DOMAIN
 from .state import ConsoleData
 
@@ -54,6 +58,7 @@ async def async_setup_entry(
             KillSwitch(data, entry, "ai", "switch.console_ai", "AI in this house", "mdi:robot-outline"),
             KillSwitch(data, entry, "updates", "switch.console_updates", "Updates from Console's site", "mdi:update"),
             KillSwitch(data, entry, "metrics", "switch.console_usage_details", "Usage details sent to Console", "mdi:chart-box-outline"),
+            ShareSwitch(data, entry, harness.TRACES, "switch.console_share_requests", wording.TRACES["title"], "mdi:share-variant-outline"),
         ]
     )
 
@@ -97,3 +102,11 @@ class KillSwitch(SwitchEntity):
     async def async_turn_off(self, **kwargs: Any) -> None:
         await self._theirs_to_change()
         self.data.set_switch(self.key, False)
+
+
+class ShareSwitch(KillSwitch):
+    """Sharing how requests go: there only while it does something."""
+
+    @property
+    def available(self) -> bool:
+        return harness.can_share(self.data)
