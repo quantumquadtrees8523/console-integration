@@ -16,6 +16,8 @@ from .state import ConsoleData, next_reset
 def banner(data: ConsoleData) -> dict[str, Any] | None:
     """The banner over the chat card, or None when there's nothing to say."""
     state = data.cloud_state()
+    if state == "operator_off":
+        return {"kind": "off", "text": wording.OPERATOR_OFF}
     support = getattr(data, "support", None)
     if support is not None and support.on():
         return {"kind": "support", "text": wording.support_on(datetime.fromisoformat(support.state["until"]))}
@@ -51,6 +53,7 @@ def status(hass: HomeAssistant, data: ConsoleData) -> dict[str, Any]:
         "sunrise": bool(sunrise),
         "support": {"on": data.support.on(), "until": data.data["support"].get("until"), "log": list(data.data["support"].get("log") or [])[-30:]},
         "unlinked": bool(data.data.get("unlinked")),
+        "turned_off": wording.OPERATOR_SWITCH if data.turned_off else None,  # by Console's operator: the first two below can't be changed
         "switches": {"cloud": data.switch("cloud"), "ai": data.switch("ai"), "updates": data.switch("updates"), "metrics": data.switch("metrics")},
         "updates": updates.hacs_updates(hass),
         "offers": data.offers.shown(),

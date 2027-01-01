@@ -286,6 +286,8 @@ class Browsers:
         user = await self.hass.auth.async_get_user(user_id) if user_id else None
         if user is None or not user.is_active or not user.is_admin or self.data.logins.is_guest(user_id):
             return self.words.admins
+        if self.data.turned_off:
+            return wording.OPERATOR_OFF
         if not self._on():
             return self.words.off
         return None if self._token() else self.words.none

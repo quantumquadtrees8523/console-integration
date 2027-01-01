@@ -359,13 +359,16 @@ class ConsoleScenesCard extends HearthCard {
 
 // --- Off switches ----------------------------------------------------------------------------------
 
+const AGENT = "sensor.console_cloud_agent";
+const OPERATORS = ["switch.console_cloud_access", "switch.console_ai"];
+
 class ConsoleOffSwitchesCard extends HearthCard {
   static getStubConfig(hass) { return { switches: stub(hass, ["switch"], 2).map((entity) => ({ entity })) }; }
   check(config) {
     if (!Array.isArray(config.switches)) throw new Error("List the switches: switches: [{entity, name, on, off}]");
     return { title: "Off switches", ...config };
   }
-  watched() { return this._config.switches.map((s) => s && s.entity).filter((id) => typeof id === "string"); }
+  watched() { return [AGENT, ...this._config.switches.map((s) => s && s.entity).filter((id) => typeof id === "string")]; }
   getCardSize() { return 1 + this._config.switches.length * 2; }
   getGridOptions() { return GRID; }
   styles() {
@@ -379,13 +382,16 @@ class ConsoleOffSwitchesCard extends HearthCard {
     `;
   }
   render() {
+    // Console's operator can turn these two off for the whole house (state.operator_says): then they can't be changed here.
+    const agent = this.st(AGENT), note = agent && agent.attributes.turned_off;
     const rows = this._config.switches.filter((s) => s && typeof s.entity === "string").map((s) => {
       const st = this.st(s.entity);
       if (!st) return missing(s.entity);
-      const on = st.state === "on";
-      const dead = unreachable(st);
+      const held = note && OPERATORS.includes(s.entity);
+      const on = st.state === "on" && !held;
+      const dead = unreachable(st) || held;
       const name = s.name || nameOf(st, s.entity);
-      const says = dead ? "Can't reach" : on ? s.on || "On" : s.off || "Off";
+      const says = held ? note : dead ? "Can't reach" : on ? s.on || "On" : s.off || "Off";
       return `<div class="sw${on ? " on" : ""}"><div class="line"><p>${esc(name)}</p><button class="switch" role="switch" aria-checked="${on}" aria-label="${esc(name)}" data-act="flip" data-id="${esc(s.entity)}" data-k="flip:${esc(s.entity)}" ${dead ? "disabled" : ""}></button></div><p>${esc(says)}</p></div>`;
     });
     return `<div class="surface"><div class="head"><h2>${esc(this._config.title)}</h2></div>${rows.join("") || `<p class="empty">Nothing here yet.</p>`}</div>`;

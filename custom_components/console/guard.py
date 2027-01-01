@@ -43,6 +43,8 @@ class CountedTool(llm.Tool):
         self._data = data
 
     async def async_call(self, hass: HomeAssistant, tool_input: llm.ToolInput, llm_context: llm.LLMContext):
+        if self._data.turned_off:  # since this agent was given its tools
+            raise HomeAssistantError(wording.OPERATOR_OFF_TOOLS)
         counted = PATH.get() is not None or llm_context.platform != DOMAIN
         if counted and PATH.get() is None and llm_context.context:
             metrics.person(self._data, llm_context.context.user_id)  # Claude, asked by someone here
@@ -72,7 +74,7 @@ class GuardedAPI(llm.API):
 
     async def async_get_api_instance(self, llm_context: llm.LLMContext) -> llm.APIInstance:
         if not self.allowed():
-            raise HomeAssistantError(wording.AI_OFF_TOOLS)
+            raise HomeAssistantError(wording.OPERATOR_OFF_TOOLS if self.data is not None and self.data.turned_off else wording.AI_OFF_TOOLS)
         instance = await self.inner.async_get_api_instance(llm_context)
         if self.data is not None:
             instance.tools = [CountedTool(tool, self.inner.id, self.data) for tool in instance.tools]

@@ -162,6 +162,8 @@ def change(data, setting: str, wanted: str, tapped: bool = False) -> Change:
     Console settings, where a model only passes on what it understood."""
     if setting not in wording.SETTINGS:
         raise Refused(wording.settings_unknown(setting))
+    if data.turned_off and setting != QUIET and SWITCHES.get(setting) != features.CHIPS:  # the rest are the agent's, which Console's operator turned off
+        raise Refused(wording.OPERATOR_SWITCH)
     wanted, was = str(wanted).strip().lower(), value(data, setting)
     if setting == THINKING:
         if wanted not in LEVELS:

@@ -563,6 +563,7 @@ class ConsoleAgent(conversation.ConversationEntity):
 
         state = self.data.cloud_state()
         blocked = {
+            "operator_off": (wording.OPERATOR_OFF_REPLY, "Console's operator turned it off for this house"),
             "ai_off": (wording.AI_OFF_REPLY, "AI is turned off for this house"),
             "cloud_off": (wording.CLOUD_OFF_REPLY, "Cloud access is turned off for this house"),
             "over_limit": (wording.OVER_LIMIT_REPLY, "This month's allowance is used up"),

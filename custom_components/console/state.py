@@ -13,9 +13,10 @@ from datetime import UTC, datetime
 from typing import Any
 
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.storage import Store
 
-from . import metrics
+from . import metrics, wording
 from .overlap import Overlaps
 from .stop import Stop
 from .tasks import Tasks
@@ -41,7 +42,16 @@ ASKER: ContextVar[str | None] = ContextVar("console_asker", default=None)
 CHAT: ContextVar[str | None] = ContextVar("console_chat_id", default=None)  # the chat a request is in, for a tool that asks something back
 
 
+OPERATORS = ("cloud", "ai")  # the off switches the operator's own (`turned_off`) stands above
+HUB_ASKS_S = 180  # the hub asks every few seconds whether to stay connected: silent for this long, it's another kind of hub
 HANDED = ("vault", "search", "adapters", "phone")  # tokens for Console's site, each for one thing only (protocol/tunnel.md)
+
+
+class TurnedOff(ServiceValidationError):
+    """Someone here tried to change what Console's operator has turned off. Nothing changed."""
+
+    def __init__(self) -> None:
+        super().__init__(wording.OPERATOR_SWITCH)
 
 
 def period_of(now: datetime) -> str:
@@ -86,6 +96,8 @@ def _fresh() -> dict[str, Any]:
         # the off switches (cloud access, AI), updates from Console's site, usage details and sharing how requests go
         # (harness.py): on unless the household turns one off
         "switches": {"cloud": True, "ai": True, "updates": True, "metrics": True, "traces": True},
+        # The operator's own switch for this house, "on" or "off", as the relay last said it (`operator_says`). Never the household's.
+        "operator_access": "on",
         "site": None,  # the relay's address for this household, as the relay last gave it
         "site_sign_in": None,  # the id of the Home Assistant sign-in the relay's hub uses: never the key itself (devices.py)
         "offers": {"release": None, "store": None},  # offers.py: updates this house is asked about, and its answers
@@ -126,6 +138,7 @@ class ConsoleData:
         self.data: dict[str, Any] = _fresh()
         self.now = now or (lambda: datetime.now(UTC))
         self._listeners: list[Callable[[], None]] = []
+        self._hub_asked: float | None = None  # when the hub last asked AccessView, on the monotonic clock
         # While a chat turn runs: where to send its trail, the turn itself (for a card that opens the chat
         # meanwhile), and the thread's earlier messages for a model starting fresh. By the turn's context id,
         # because a chat can have several at once. Held in memory for the length of the turn only.
@@ -153,6 +166,10 @@ class ConsoleData:
     @callback
     def changed(self) -> None:
         self._store.async_delay_save(lambda: self.data, 2)
+        self._tell()
+
+    @callback
+    def _tell(self) -> None:
         for listener in list(self._listeners):
             listener()
 
@@ -170,16 +187,19 @@ class ConsoleData:
         switches = dict(self.data.get("switches") or {})
         features = dict(self.data.get("features") or {})
         style_on = bool((self.data.get("style") or {}).get("on", True))
+        operator = self.data.get("operator_access", "on")  # the operator's word, which nothing done here lifts
         suggested = {k: v for k, v in (self.data.get("suggestions") or {}).items() if k in ("on", "chosen")}
         self.sounds.clear()
         self.data = _fresh()
         self.data["switches"].update(switches)
+        self.data["operator_access"] = operator
         self.data["features"] = features
         self.data["style"]["on"] = style_on
         self.data["suggestions"].update(suggested)  # turned off by someone here: still off, still their choice
         await self._store.async_remove()
-        for listener in list(self._listeners):
-            listener()
+        if self.turned_off:
+            await self.async_save_now()  # kept through a restart in the next moment too
+        self._tell()
 
     # --- this month -------------------------------------------------------------------------------
 
@@ -233,8 +253,52 @@ class ConsoleData:
             return None
         return inference
 
-    def switch(self, key: str) -> bool:
+    def chosen(self, key: str) -> bool:
+        """What the household chose for one of its off switches, whatever the operator's says."""
         return bool((self.data.get("switches") or {}).get(key, True))
+
+    def switch(self, key: str) -> bool:
+        """Whether it's on: what they chose, unless Console's operator has this house turned off."""
+        return self.chosen(key) and not (self.turned_off and key in OPERATORS)
+
+    # --- the operator's switch (console-home protocol/operator-access.md) --------------------------
+
+    @property
+    def turned_off(self) -> bool:
+        """Console's operator turned off the agent and cloud access for this house."""
+        return self.data.get("operator_access") == "off"
+
+    def theirs_to_change(self) -> None:
+        """Raises for a change to the agent or cloud access while the operator has both turned off: it would do nothing
+        now, and be a surprise once they're on again."""
+        if self.turned_off:
+            raise TurnedOff
+
+    @callback
+    def operator_says(self, on: bool) -> None:
+        """The relay said how the operator's switch stands. Off: the key and every token are dropped and what an agent
+        is doing here ends now. What the household chose, and everything it keeps, stays as it is."""
+        if on != self.turned_off:
+            return
+        self.data["operator_access"] = "on" if on else "off"
+        if not on:
+            self.data |= dict.fromkeys(("inference", "agent", "browser", *HANDED))
+            for stop in {*self.stops.values(), *(task.stop for task in self.tasks.running)}:
+                stop.press()
+        self.changed()
+        self._close_what_is_off()
+
+    @callback
+    def hub_asked(self) -> None:
+        """The hub asked whether to stay connected, in the way that tells it whose switch is off (relay_api.AccessView)."""
+        knew, self._hub_asked = self.hub_knows(), time.monotonic()
+        if self.turned_off and not knew:
+            self._tell()
+
+    def hub_knows(self) -> bool:
+        """Whether the hub here tells the operator's switch from the household's. An older one hangs up on any `off` in
+        switch.console_cloud_access, and then the operator couldn't turn it on again."""
+        return self._hub_asked is not None and time.monotonic() - self._hub_asked < HUB_ASKS_S
 
     def handed(self, what: str) -> str | None:
         """One of the tokens the relay handed over (`HANDED`), while it's good and there's a site to use it at."""
@@ -248,8 +312,14 @@ class ConsoleData:
 
     @callback
     def set_switch(self, key: str, on: bool) -> None:
+        if key in OPERATORS:
+            self.theirs_to_change()
         self.data.setdefault("switches", {"cloud": True, "ai": True, "updates": True, "metrics": True})[key] = bool(on)
         self.changed()
+        self._close_what_is_off()
+
+    @callback
+    def _close_what_is_off(self) -> None:
         for used in ("browsers", "phones"):
             if (open_now := getattr(self, used, None)) is not None:
                 open_now.switched()
@@ -261,8 +331,11 @@ class ConsoleData:
         return features.is_on(self, key)
 
     def cloud_state(self) -> str:
-        """ai_off or cloud_off (a kill switch is off), ok, near_limit, over_limit, or not_linked (no
-        usable key: never linked, or the relay has been out of reach for longer than a key lasts)."""
+        """operator_off (Console's operator turned it off), ai_off or cloud_off (a kill switch is off), ok,
+        near_limit, over_limit, or not_linked (no usable key: never linked, or the relay has been out of
+        reach for longer than a key lasts)."""
+        if self.turned_off:
+            return "operator_off"
         if not self.switch("ai"):
             return "ai_off"
         if not self.switch("cloud"):

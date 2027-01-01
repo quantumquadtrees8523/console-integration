@@ -164,6 +164,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 frontend.add_extra_js_url(hass, f"{served}/{name}")
         for view in (
             relay_api.ConfigView,
+            relay_api.AccessView,
             relay_api.StatusView,
             relay_api.MetricsView,
             relay_api.NotifyView,

@@ -62,6 +62,7 @@ def refused(data) -> str | None:
     """Why a call can't happen now, in words for the person. None: it can."""
     state = data.cloud_state()
     why = {
+        "operator_off": wording.OPERATOR_OFF,
         "ai_off": wording.AI_OFF,
         "cloud_off": wording.CLOUD_OFF,
         "over_limit": wording.CALL_OVER_LIMIT,

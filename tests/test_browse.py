@@ -451,15 +451,18 @@ async def test_a_websites_words_are_only_a_quote_afterwards(hass, house, model, 
     assert len(said) == 1 and said[0].startswith("(Already told to the person.") and said[0].count("</website>") == 1 and said[0].endswith("</website>")
 
 
-@pytest.mark.parametrize("off", ["cloud", "ai", "feature"])
+@pytest.mark.parametrize("off", ["cloud", "ai", "feature", "operator"])
 async def test_switching_it_off_closes_what_is_open(hass, house, script, off):
     script(browse_for("Check"), ("go", {"address": f"{house.web.address}/login"}), ("hand_over", {"why": "sign_in"}))
     await chat(hass, house.admin, "check my booking on Luigi's website")
     assert house.browsers._open
-    features.set_on(house, features.BROWSER, False) if off == "feature" else house.set_switch(off, False)
+    if off == "operator":  # Console's operator, on their own page (state.operator_says)
+        house.operator_says(on=False)
+    else:
+        features.set_on(house, features.BROWSER, False) if off == "feature" else house.set_switch(off, False)
     await hass.async_block_till_done()
     assert not house.browsers._open and house.asked[-1][0] == "stop"
-    assert await house.browsers.why_not(house.admin.id) == wording.BROWSER_OFF
+    assert await house.browsers.why_not(house.admin.id) == (wording.OPERATOR_OFF if off == "operator" else wording.BROWSER_OFF)
 
 
 async def test_the_card_gets_the_browser_and_only_its_person_does(hass, house, script, hass_ws_client, hass_admin_user, hass_read_only_access_token):

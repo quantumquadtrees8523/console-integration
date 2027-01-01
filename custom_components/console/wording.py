@@ -40,6 +40,20 @@ OFF_SWITCHES = {
 }
 
 
+# Console's operator turned the agent and cloud access off for this house, on their own page (state.operator_says). The
+# household's own switches read off then, and can't be changed until the operator turns it back on.
+OPERATOR_OFF = (
+    "Console's operator turned off the agent and cloud access for this home. Everything at home still works, and so do "
+    "plain commands. Only they can turn it back on."
+)
+OPERATOR_SWITCH = "Turned off by Console's operator. Only they can turn it back on."
+OPERATOR_OFF_REPLY = (
+    "I couldn't do that one: Console's operator turned off the agent for this home, so I can only do plain commands "
+    "like \u201cturn off the kitchen lights\u201d."
+)
+OPERATOR_OFF_TOOLS = "Console's operator turned off AI for this home. No AI agent can use its tools until they turn it back on."
+
+
 def _more(plan: dict[str, Any]) -> str:
     contact = plan.get("contact") or "Surya"
     nxt = plan.get("next")
