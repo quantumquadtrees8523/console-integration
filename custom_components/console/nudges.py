@@ -106,12 +106,12 @@ class Nudges:
         return self.data.suggestions.waiting() + len(self.state["problems"])
 
     async def push(self, tag: str, title: str, message: str, *, actions: list[dict[str, str]] | None = None, url: str = HOME, now: bool = False,
-                   stands: bool = False, belled: bool = False) -> str:
+                   stands: bool = False, belled: bool = False, managers: bool = False) -> str:
         """One push to every phone with the Companion app. In quiet hours it is held (the newest per tag)
         unless `now`: the answer to a button someone just pressed is never held. Returns sent, held or none.
         For the desktop app: `stands` is true until it's taken back, and `belled` is also in Home Assistant's own
         notifications, which the app shows by itself."""
-        note = {"tag": tag, "title": title, "message": message, "actions": actions or [], "url": url, "stands": stands, "belled": belled}
+        note = {"tag": tag, "title": title, "message": message, "actions": actions or [], "url": url, "stands": stands, "belled": belled, "managers": managers}
         if not now and in_quiet(dt_util.as_local(self.data.now()), self.state["quiet"]):
             self.state["held"][tag] = note
             self.data.changed()
@@ -122,6 +122,9 @@ class Nudges:
         if not note.get("belled"):
             self.data.desktops.tell(note, stands=bool(note.get("stands")))
         phones = self._phones()
+        if note.get("managers"):
+            theirs = await self._managers_phones()
+            phones = [phone for phone in phones if phone in theirs]
         extra: dict[str, Any] = {"tag": note["tag"], "group": "console", "url": note["url"], "clickAction": note["url"], "push": {"badge": self.badge()}}
         if note["actions"]:
             extra["actions"] = note["actions"]
@@ -140,6 +143,24 @@ class Nudges:
                 await self.hass.services.async_call("notify", service, {"message": "clear_notification", "data": {"tag": tag, "push": {"badge": self.badge()}}}, blocking=False)
             except Exception:  # noqa: BLE001
                 _LOGGER.warning("Console: couldn't clear a notification on %s", service)
+
+    async def _managers_phones(self) -> set[str]:
+        """The phones of the people who manage this house."""
+        from .connect import phones_of  # noqa: PLC0415
+
+        return {action for user in await self.hass.auth.async_get_users() if user.is_admin and user.is_active
+                for action in phones_of(self.hass, user.id)}
+
+    async def manage(self, tag: str, title: str, message: str, url: str) -> None:
+        """Something only the people who manage this house can answer: to their phones and nobody else's, and in
+        Home Assistant's own notifications for one of them without the app. Quiet hours hold the phones."""
+        await self._bell(tag, title, f"{message} [{wording.OPEN_IT}]({url})")
+        await self.push(tag, title, message, url=url, belled=True, managers=True)
+
+    async def unmanage(self, tag: str) -> None:
+        if "dismiss" in self.hass.services.async_services().get("persistent_notification", {}):
+            await self.hass.services.async_call("persistent_notification", "dismiss", {"notification_id": tag}, blocking=False)
+        await self._take_back(tag)
 
     async def _morning(self, _now: datetime | None = None) -> None:
         """Quiet hours are over: what was held goes out, each kind once."""

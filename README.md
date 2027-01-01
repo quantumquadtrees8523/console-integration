@@ -371,10 +371,15 @@ at 100% the cloud agent pauses until the 1st, as before, and the house keeps wor
 Console settings has **Update now**: it asks GitHub for new releases there and then (by itself the store looks
 every 48 hours, and an integration it couldn't check is named), installs the latest release of each integration HACS manages
 (Console, Sunrise, any other) that has an update waiting, reads each version back, then restarts Home
-Assistant once. Home Assistant itself updates separately. Console's site has the same button for each
-house, and one for every house, which the household allows with **Updates from Console's site**
-(`switch.console_updates`, on unless they turn it off; nothing reaches the house with cloud access off).
-Each run goes in the log under Support mode: who, what went from which version to which, what didn't.
+Assistant once. Home Assistant itself updates separately. Each run goes in the log under Support mode: who, what went from which version to which, what didn't.
+
+**An update from Console's operator needs two yeses.** The operator releases it, and then the people who manage the
+house are asked: a notification, and a card in Console settings with what's in it and **Update now**, **Tonight**
+(between 3:00 and 5:00) or **Not now**. Nothing goes in until one of them says yes, a yes is for that update only,
+and the operator can't answer for them. The box's hub checks the yes itself before it changes anything. **Updates
+from Console's site** (`switch.console_updates`, on unless they turn it off) decides whether the house is asked at
+all. A house with an older Console or an older hub (before Console 0.48.0 and hub 0.20.0) is still updated at night
+without being asked, until it has both. The code is `offers.py`, and the contract is `protocol/releases.md` in `console-home`.
 
 ## What leaves the house
 
@@ -402,7 +407,8 @@ Each run goes in the log under Support mode: who, what went from which version t
   erases them here and there.
 - To Console's relay, when it asks for the box's status: the versions of Console, Sunrise and Home
   Assistant, and the name, installed version and latest release of each integration HACS manages, so
-  the site can show which houses have an update waiting.
+  the site can show which houses have an update waiting; and whether this house said yes to the update it was
+  offered, and when. Never who said it.
 
 ## Claude Code plugin
 

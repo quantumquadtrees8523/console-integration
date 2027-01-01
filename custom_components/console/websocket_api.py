@@ -13,7 +13,7 @@ import probatio as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 
-from . import backups, dashboard, devices, features, harness, knows, metrics, overlap, preferences, suggestions, voice, wipe, wording
+from . import backups, dashboard, devices, features, harness, knows, metrics, offers, overlap, preferences, suggestions, voice, wipe, wording
 from .browse import Browsers
 from .const import DOMAIN, PATH_CHAT, ROUTE_LOCAL
 from .history import new_id
@@ -72,6 +72,7 @@ def async_setup(hass: HomeAssistant) -> None:
         ws_metrics_set,
         ws_metrics_seen,
         ws_update_now,
+        ws_update_answer,
         ws_chat_feed,
         ws_browser_view,
         ws_browser_drive,
@@ -687,6 +688,24 @@ async def ws_update_now(hass: HomeAssistant, connection: websocket_api.ActiveCon
     done = await updates.update_all(hass, data, connection.user.name or "An administrator")
     await data.async_save_now()
     connection.send_result(msg["id"], done)
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): "console/update/answer", vol.Required("kind"): vol.In([offers.RELEASE, offers.STORE]),
+    vol.Required("asked_at"): str, vol.Required("answer"): vol.In(offers.ANSWERS)})  # fmt: skip
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_update_answer(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """The household's answer to an update it was offered (offers.py). Console's site can use the hub's sign-in,
+    so an answer that comes with that one isn't the household's."""
+    data = hass.data[DOMAIN]
+    if (site := data.data.get("site_sign_in")) and connection.refresh_token_id == site:
+        connection.send_error(msg["id"], "not_allowed", wording.UPDATE_NOT_THE_SITE)
+        return
+    if not await data.offers.answer(msg["kind"], msg["asked_at"], msg["answer"], connection.user.name or "An administrator"):
+        connection.send_error(msg["id"], "not_found", wording.UPDATE_OFFER_GONE)
+        return
+    connection.send_result(msg["id"], {"ok": True})
 
 
 def _in_use(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> Browsers:

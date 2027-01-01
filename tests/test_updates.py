@@ -1,7 +1,7 @@
 """Updates (updates.py): one button, at the house (Console settings) or on Console's site (the relay asks
 /api/console/relay/update), installs the latest release of every HACS integration that has one waiting and
-restarts Home Assistant once. The household allows the site's button with switch.console_updates; every run
-is in the log the household reads."""
+restarts Home Assistant once. The site's button only asks: someone who manages the house says yes first
+(offers.py). switch.console_updates turns being asked off; every run is in the log the household reads."""
 
 from __future__ import annotations
 
@@ -48,7 +48,7 @@ async def _restarted(hass: HomeAssistant, restarts: list) -> int:
     return len(restarts)
 
 
-async def test_the_sites_button_updates_every_waiting_hacs_integration_and_restarts_once(hass, console, hass_client):
+async def test_the_sites_button_asks_and_a_yes_updates_what_was_asked_about_and_restarts_once(hass, console, hass_client, hass_ws_client):
     calls = _hacs(hass)
     restarts = async_mock_service(hass, "homeassistant", "restart")
     client = await hass_client()
@@ -59,16 +59,25 @@ async def test_the_sites_button_updates_every_waiting_hacs_integration_and_resta
     answer = await client.post("/api/console/relay/update", json={})
     assert answer.status == 200
     done = await answer.json()
-    assert done["ok"] and done["restarting"] and done["up_to_date"] == ["Mushroom"]
-    assert {(u["name"], u["from"], u["to"]) for u in done["updated"]} == {("Sunrise", "0.4.0", "0.6.0"), ("Console", "0.14.0", "0.15.0")}
-    assert sorted(c.data["entity_id"] for c in calls) == ["update.console_update", "update.sunrise_update"]  # never the firmware
-    assert not restarts and await _restarted(hass, restarts) == 1  # once, after answering
-    line = console.data["support"]["log"][-1]["what"]
-    assert line.startswith("Console's operator updated") and "Sunrise 0.4.0 → 0.6.0" in line and "restarted" in line
+    assert done["ok"] and done["asked"] and done["up_to_date"] == ["Mushroom"]
+    assert {(u["name"], u["from"], u["to"]) for u in done["waiting"]} == {("Sunrise", "0.4.0", "0.6.0"), ("Console", "0.14.0", "0.15.0")}
+    await hass.async_block_till_done()
+    assert calls == [] and done["updated"] == [] and not done["restarting"] and await _restarted(hass, restarts) == 0
 
-    again = await (await client.post("/api/console/relay/update", json={})).json()
-    assert again["updated"] == [] and not again["restarting"]
-    assert await _restarted(hass, restarts) == 1  # nothing new: no restart
+    ws = await hass_ws_client(hass)
+    await ws.send_json({"id": 1, "type": "console/status"})
+    (offer,) = (await ws.receive_json())["result"]["offers"]
+    assert offer["kind"] == "store" and offer["answer"] is None
+    # A newer Sunrise comes out before anyone answers: it isn't what they said yes to.
+    hass.states.async_set("update.sunrise_update", "on", {"title": "Sunrise", "installed_version": "0.4.0", "latest_version": "0.7.0"})
+    await ws.send_json({"id": 2, "type": "console/update/answer", "kind": "store", "asked_at": offer["asked_at"], "answer": "now"})
+    assert (await ws.receive_json())["success"]
+    await hass.async_block_till_done()
+    assert [c.data["entity_id"] for c in calls] == ["update.console_update"]  # never the firmware, never what nobody was asked about
+    assert await _restarted(hass, restarts) == 1  # once, after answering
+    line = console.data["support"]["log"][-1]["what"]
+    assert "Console 0.14.0 → 0.15.0" in line and "restarted" in line and "operator" not in line
+    assert console.data["offers"]["store"] is None
 
 
 async def test_the_household_can_turn_the_sites_button_off_and_only_admins_get_in(hass, console, hass_client, hass_read_only_access_token):

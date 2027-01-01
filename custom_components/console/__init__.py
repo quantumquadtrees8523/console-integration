@@ -30,6 +30,7 @@ from .alerts import UsageAlerts
 from .box import Box
 from .browse import Browsers
 from .nudges import Nudges
+from .offers import Offers
 from .extras import Extras
 from .guard import AiGuard
 from .guide import Guide
@@ -45,7 +46,7 @@ from .voices import Voices
 from .style import Style
 from .suggestions import Suggestions
 from .support import Support
-from . import phone, vault
+from . import browse, phone, vault
 from .search import Search
 from .phone import Phones
 from .vault import Vault
@@ -107,6 +108,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     data.alerts = UsageAlerts(hass, data)
     data.desktops = desktop.Desktops(hass, data.now)
     data.nudges = Nudges(hass, data)
+    data.offers = Offers(hass, data)
     data.box = Box(hass)
     data.installer = Installer(hass, data)
     entry.async_on_unload(data.installer.start_listening())
@@ -173,6 +175,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             relay_api.DevicesView,
             relay_api.LinkView,
             relay_api.UpdateView,
+            relay_api.OfferView,
             backups.CodeView,  # the recovery code never goes over the websocket (backups.py)
             *music_app.VIEWS,
             *voice.VIEWS,
@@ -180,6 +183,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             hass.http.register_view(view())
         websocket_api.async_setup(hass)
         vault.async_setup(hass)
+        browse.async_setup(hass)
         phone.async_setup(hass)
         desktop.async_setup(hass)
         setup_api.async_setup(hass)
@@ -242,6 +246,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     data.style.start()
     data.alerts.start()
     data.nudges.start()
+    data.offers.start()
     data.box.start()
 
     async def build_dashboard(_event=None) -> None:
@@ -303,6 +308,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         data.style.stop()
         data.alerts.stop()
         data.nudges.stop()
+        data.offers.stop()
         data.box.stop()
         await data.browsers.close_all()
         await data.phones.close_all()

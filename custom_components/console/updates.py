@@ -3,9 +3,8 @@
 get to a point where i simply just click update on the cloud or local machine and it updates with
 whatever is most up to date on the integrations?"
 
-Two buttons reach this: Update now in Console settings (an administrator at the house), and the relay's
-admin page (POST /api/console/relay/update), which the household allows with switch.console_updates (on
-unless they turn it off). Each run goes in the log the household reads. HACS downloads the releases;
+An administrator at the house starts this: with Update now in Console settings, or by saying yes to what
+Console's operator offered from the relay's admin page (offers.py), which installs only what was offered. Each run goes in the log the household reads. HACS downloads the releases;
 Home Assistant itself and its built-in integrations are not touched.
 """
 
@@ -83,10 +82,11 @@ async def refresh(hass: HomeAssistant) -> list[str]:
     return sorted(unchecked, key=str.lower)
 
 
-async def update_all(hass: HomeAssistant, data, by: str, restart: bool = True) -> dict[str, Any]:
-    """Install every waiting HACS release, one at a time, reading each version back; restart once if any landed."""
+async def update_all(hass: HomeAssistant, data, by: str, restart: bool = True, only: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Install every waiting HACS release, one at a time, reading each version back; restart once if any landed.
+    `only`, entity id to version, holds it to what someone said yes to: a newer release since then waits."""
     unchecked = await refresh(hass)
-    waiting = [r for r in hacs_updates(hass) if r["waiting"]]
+    waiting = [r for r in hacs_updates(hass) if r["waiting"] and (only is None or only.get(r["id"]) == r["latest"])]
     updated, failed = [], []
     for row in waiting:
         try:
