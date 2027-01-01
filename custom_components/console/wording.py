@@ -369,6 +369,27 @@ def updated(by: str, updated: list[dict], failed: list[dict], restarting: bool, 
 
 
 UPDATES_OFF = "Updates from Console's site are turned off for this house."
+# An update the household is asked about (offers.py).
+UPDATE_PIECES = {"console": "Console", "sunrise": "Sunrise", "hub": "Console's hub"}
+OPEN_IT = "Open it"
+UPDATE_OFFER_TITLE = "An update is ready"
+UPDATE_OFFER = "Someone who manages this house can choose when it goes in, or say not now. It's in Console settings."
+UPDATE_OFFER_GONE = "That update isn't waiting any more. Nothing was changed."
+UPDATE_NOT_THE_SITE = "Only someone who manages this house can answer this, signed in as themselves."
+UPDATE_TONIGHT_BY = "This house, as agreed for tonight,"
+
+
+def update_offered(rows: list[dict]) -> str:
+    """The log line for an update the household is asked about."""
+    what = ", ".join(f"{r['name']} {r['to']}" for r in rows)
+    return f"Console's operator offered an update{f': {what}' if what else ''}. Nothing goes in until someone here says yes."
+
+
+def update_answered(by: str, answer: str) -> str:
+    said = {"now": "said yes to the update", "tonight": "said yes to the update, for tonight", "no": "said not now to the update"}
+    return f"{by} {said[answer]}."
+
+
 # Someone invited, connecting the login they already had here (relay_api.LinkView).
 LINK_NOT_THEIRS = "That login can't be connected to you: it's the owner's, or someone else's."
 LINK_TOO_LATE = "That took too long, or was already used. Start again."

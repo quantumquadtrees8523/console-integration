@@ -7,8 +7,8 @@
 - switch.console_ai: AI in this house. Off: no AI agent (Console's, Claude, any other) can use the
   house's tools. Only Home Assistant's own sentence matching answers.
 
-- switch.console_updates: updates from Console's site. On: Console's operator can install the latest release of
-  each integration HACS manages here, then restart Home Assistant (updates.py). Off: only someone at the house can.
+- switch.console_updates: updates from Console's site. On: the people who manage the house are asked about
+  each update Console's operator has for it, and one of them has to say yes (offers.py). Off: the house isn't asked.
 
 - switch.console_usage_details: usage details (metrics.py). On: this box counts what is used by day, from
   fixed lists, and Console's relay reads those counts. Off: nothing is counted or sent, and the relay deletes
