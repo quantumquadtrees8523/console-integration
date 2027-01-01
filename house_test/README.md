@@ -30,3 +30,8 @@ out what a real run would cost (about 10 to 20 cents in December 2026).
 That is real money: the owner says yes to each budget first. Never use a household's own key: it spends their allowance.
 
 `--only kitchen_off,unlock` runs just those. `--out rows.jsonl` keeps every row, with times and cost.
+
+`--braintrust "Console house test"` also writes the run to that project in [Braintrust](https://www.braintrust.dev/docs)
+(`pip install braintrust`, with the key in `BRAINTRUST_API_KEY`). Each request is one trace: what was said, the replies and
+how they were judged, with every model call under it, whole. It works with `--model none` too, which is a free way to try
+it. It is for this pretend house only: nothing a real household says may go there.

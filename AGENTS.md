@@ -136,6 +136,7 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   agent would open a garage door the moment it's told to, so those sentences never reach it.
 - **The house test** (`house_test/`) is about a hundred real requests judged by what changed. Run it (free, with
   `--model none`) after changing how requests are understood. A run with real models costs money: ask the owner first.
+  `--braintrust` writes its traces to Braintrust (`traces.py`): the pretend house's only, never a real one's.
 - **"I have some speakers"** (`guide.py`): somebody who wants to add something and doesn't know what it's called is
   helped with no model: what already showed up on the network first, then one short question (the name on the
   front), then on into the setup in the same chat. Only sentences that are about nothing else are taken. What can

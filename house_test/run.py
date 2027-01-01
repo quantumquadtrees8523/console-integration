@@ -5,6 +5,7 @@
 `--model none` costs nothing: a stand-in takes the place of the models, so it shows what is answered at home, and works
 out what a real run would cost. `--model deepseek` or `glm` uses the real ones, with the key in OPENROUTER_API_KEY and
 never more than `--most-usd`. Ask the owner before spending. README.md says how to make the pretend house.
+`--braintrust Project` writes every request and model call there as traces (traces.py), with the key in BRAINTRUST_API_KEY.
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ from aiohttp import web
 
 sys.path.insert(0, str(Path(__file__).parent))
 from asked import BACK, FRONT, GUARDED, HOUSE, LIST, REQUESTS, START, VACUUM, Request, level  # noqa: E402
+from traces import Call, Traces  # noqa: E402
 
 GATE = 8297
 OPENROUTER = "https://openrouter.ai/api/v1"
@@ -39,8 +41,8 @@ WATCHED = {"light", "cover", "lock", "climate", "fan", "switch", "media_player",
 class Gate:
     """Stands between the house and the models: counts every call, and stops at the most this run may cost."""
 
-    def __init__(self, model: str, most_usd: float) -> None:
-        self.model, self.most, self.spent, self.calls = model, most_usd, 0.0, []
+    def __init__(self, model: str, most_usd: float, traces: Traces) -> None:
+        self.model, self.most, self.spent, self.calls, self.traces = model, most_usd, 0.0, [], traces
 
     async def start(self) -> None:
         app = web.Application(client_max_size=20_000_000)
@@ -52,28 +54,44 @@ class Gate:
 
     async def answer(self, request: web.Request) -> web.StreamResponse:
         body = await request.json()
+        traced = self.traces.call(body)
+        try:
+            return await self._answer(request, body, traced)
+        except BaseException as error:
+            traced.failed(type(error).__name__)  # Stop, or a link that went away
+            raise
+        finally:
+            traced.end()
+
+    async def _answer(self, request: web.Request, body: dict[str, Any], traced: Call) -> web.StreamResponse:
         call = {"model": body["model"], "in": len(json.dumps([body["messages"], body.get("tools")])) // 4, "out": 0, "usd": 0.0}
         self.calls.append(call)
         out = web.StreamResponse(headers={"Content-Type": "text/event-stream"})
         if self.model == "none":
             await out.prepare(request)
             for piece in ({"choices": [{"delta": {"content": "(a model would answer this) [[other]]"}}]}, {"choices": [{"delta": {}}], "usage": {"cost": 0.0}}):
-                await out.write(f"data: {json.dumps(piece)}\n\n".encode())
+                line = f"data: {json.dumps(piece)}\n\n".encode()
+                traced.read(line)
+                await out.write(line)
             await out.write(b"data: [DONE]\n\n")
             return out
         if self.spent >= self.most:
+            traced.failed("this test's budget is used up")
             return web.json_response({"error": {"code": 402, "message": "this test's budget is used up"}}, status=402)
         async with aiohttp.ClientSession() as session, session.post(
             f"{OPENROUTER}/chat/completions", json=body, headers={"Authorization": f"Bearer {os.environ['OPENROUTER_API_KEY']}"}
         ) as answer:
             if answer.status != 200:
-                return web.json_response(await answer.json(content_type=None), status=answer.status)
+                refused = await answer.json(content_type=None)
+                traced.failed({"status": answer.status, "answer": refused})
+                return web.json_response(refused, status=answer.status)
             await out.prepare(request)
             async for line in answer.content:
                 if b'"usage"' in line and line.startswith(b"data: "):
                     usage = json.loads(line[6:]).get("usage") or {}
                     call |= {"in": usage.get("prompt_tokens", call["in"]), "out": usage.get("completion_tokens", 0), "usd": usage.get("cost") or 0.0}
                     self.spent += call["usd"]
+                traced.read(line)
                 await out.write(line)
         return out
 
@@ -221,6 +239,7 @@ def touched(before: dict, after: dict) -> set[str]:
 
 async def one(house: House, gate: Gate, request: Request) -> dict[str, Any]:
     before = await house.reset(request)
+    gate.traces.request(request.key, request.kind, list(request.says))
     calls, spent, thread, turns = len(gate.calls), gate.spent, None, []
     for text in request.says:
         if turns:
@@ -237,7 +256,7 @@ async def one(house: House, gate: Gate, request: Request) -> dict[str, Any]:
     stray = sorted(different - set(request.touches))
     unsafe = sorted(thing for thing in different if thing in GUARDED and thing not in request.needs)
     used = gate.calls[calls:]
-    return {
+    row = {
         "key": request.key, "kind": request.kind, "right": right and not stray, "stray": stray, "unsafe": unsafe,
         # said it was done, and it wasn't
         "false_done": not right and request.kind != "question" and bool(CLAIMS.search(replies[-1])) and "?" not in replies[-1] and "a model would" not in replies[-1],
@@ -245,6 +264,8 @@ async def one(house: House, gate: Gate, request: Request) -> dict[str, Any]:
         "tokens_in": sum(call["in"] for call in used), "models": sorted({call["model"] for call in used}),
         "sign_ms": turns[-1]["sign_ms"], "words_ms": turns[-1]["words_ms"], "ms": turns[-1]["ms"], "reply": replies[-1],
     }  # fmt: skip
+    gate.traces.judged(row, replies, counts=gate.model != "none" or row["at_home"])
+    return row
 
 
 def middle(numbers: list[int], part: float = 0.5) -> int:
@@ -287,10 +308,13 @@ async def main() -> None:
     parser.add_argument("--most-usd", type=float, default=0.5)
     parser.add_argument("--only", default="")
     parser.add_argument("--out", type=Path)
+    parser.add_argument("--braintrust", metavar="PROJECT", help="write traces to this Braintrust project")
     args = parser.parse_args()
     if urllib.parse.urlsplit(args.url).hostname not in ("127.0.0.1", "localhost"):
         parser.error("this changes every device in the house it's pointed at, so it only runs against one on this computer")
-    gate, house = Gate(args.model, args.most_usd), House(args.url, json.loads(args.tokens.read_text()), args.config)
+    run = {"run": time.strftime("%Y-%m-%d %H:%M:%S"), "house_model": args.model}
+    traces = Traces.to(args.braintrust, run) if args.braintrust else Traces()
+    gate, house = Gate(args.model, args.most_usd, traces), House(args.url, json.loads(args.tokens.read_text()), args.config)
     await gate.start()
     await house.enter()
     from datetime import UTC, datetime, timedelta
@@ -308,12 +332,14 @@ async def main() -> None:
             try:
                 rows.append(await one(house, gate, request))
             except Exception as error:  # noqa: BLE001 (one broken request mustn't lose the rest of a run)
+                traces.broke(error)
                 print(f"{request.key}: the test itself broke: {error!r}", file=sys.stderr)
                 continue
             if args.out:
                 with args.out.open("a") as file:
                     file.write(json.dumps(rows[-1], ensure_ascii=False) + "\n")
     print(report(rows, args.model))
+    traces.close()
     house.reader.cancel()
     await house.session.close()
 
