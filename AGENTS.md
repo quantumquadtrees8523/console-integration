@@ -58,6 +58,10 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   anything here that switches something without Sunrise's tools asks `kept.holds` first, or it's a way round them.
 - Console can be changed by asking (`preferences.py`, the `settings` tool): how hard it thinks, quiet hours, its
   own features. Never the off switches, support mode, or whether the chat works at all. Admins only.
+- **The operator's switch stands above the household's** (owner, 2027-01-01; `state.operator_says`, console-home
+  `protocol/operator-access.md`). Off, `data.switch("cloud")` and `data.switch("ai")` are false whatever the household chose;
+  `data.chosen(key)` is what they chose, never overwritten. So anything that uses the agent or the cloud asks `switch`, and
+  what has to go on in a house that is off (updates, recovery) asks `chosen`.
 - **Adding things** (`installer.py`, `catalog.py`, `setup_api.py`, `connect.py`, `www/console-add.js`): the Add
   tab shows what Home Assistant can connect to, by brand; one tap, or "connect X" in the chat, and Console runs
   Home Assistant's own setup itself. It hands over only for what a person alone can do (a sign-in on the maker's page, a

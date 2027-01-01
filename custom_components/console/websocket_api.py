@@ -17,6 +17,7 @@ from . import backups, dashboard, devices, features, knows, metrics, offers, ove
 from .browse import Browsers
 from .const import DOMAIN, PATH_CHAT, ROUTE_LOCAL
 from .history import new_id
+from .state import TurnedOff
 from .status import status
 from .stop import BACK_S, Stopped
 from .trail import LiveTurn
@@ -503,7 +504,7 @@ async def ws_suggestions(hass: HomeAssistant, connection: websocket_api.ActiveCo
     """What the chat offers right now (`suggested`, always three, and `quick`), and for the settings
     page the suggested routines, the weekly run's setting and its last run."""
     data = hass.data[DOMAIN]
-    routines = data.cloud_state() not in ("ai_off", "cloud_off")  # the tools behind a suggested routine are off
+    routines = data.cloud_state() not in ("operator_off", "ai_off", "cloud_off")  # the tools behind a suggested routine are off
     answer = await data.suggestions.listing(admin=connection.user.is_admin, routines=routines, user_id=connection.user.id)
     if not data.feature(features.CHIPS):
         answer["suggested"], answer["quick"] = [], []
@@ -517,7 +518,10 @@ async def ws_suggestions(hass: HomeAssistant, connection: websocket_api.ActiveCo
 @websocket_api.require_admin
 @callback
 def ws_suggestions_set(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
-    connection.send_result(msg["id"], hass.data[DOMAIN].suggestions.set_on(msg["on"]))
+    try:
+        connection.send_result(msg["id"], hass.data[DOMAIN].suggestions.set_on(msg["on"]))
+    except TurnedOff as error:
+        connection.send_error(msg["id"], "refused", str(error))
 
 
 @websocket_api.websocket_command({vol.Required("type"): "console/suggestions/run"})
@@ -615,7 +619,10 @@ def ws_features(hass: HomeAssistant, connection: websocket_api.ActiveConnection,
 @callback
 def ws_features_set(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     data = hass.data[DOMAIN]
-    connection.send_result(msg["id"], {"feature": msg["feature"], "on": features.set_on(data, msg["feature"], msg["on"])})
+    try:
+        connection.send_result(msg["id"], {"feature": msg["feature"], "on": features.set_on(data, msg["feature"], msg["on"])})
+    except TurnedOff as error:
+        connection.send_error(msg["id"], "refused", str(error))
 
 
 @websocket_api.websocket_command(

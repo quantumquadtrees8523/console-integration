@@ -9,6 +9,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from . import wording
 from .const import DOMAIN
 from .state import ConsoleData
 from .status import banner
@@ -52,4 +53,5 @@ class CloudAgentSensor(SensorEntity):
             "banner": shown["text"] if shown else None,
             "banner_kind": shown["kind"] if shown else None,
             "support": self.data.support.on(),
+            "turned_off": wording.OPERATOR_SWITCH if self.data.turned_off else None,  # for the off switches on the dashboard (www/console.js)
         }

@@ -46,6 +46,7 @@ async def facts(hass: HomeAssistant, user_id: str | None = None) -> dict[str, An
             "AI in this house": {"on": data.switch("ai"), "off_means": "no AI agent can use this house's tools; plain commands still work"},
             "Cloud access": {"on": data.switch("cloud"), "off_means": "the house is off Console's relay: no access from outside, no other agent through the connector, no cloud agent; it can only be turned back on from inside the house"},
             "where": "Home dashboard tiles, or Console settings > General",
+            **({"turned_off_by_the_operator": wording.OPERATOR_OFF} if data.turned_off else {}),
         },
         "ai_features": {
             "what": "each use of Console's cloud agent has its own switch, with what it tends to cost and what it used this month",

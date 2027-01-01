@@ -8,6 +8,8 @@
 - GET  /api/console/relay/status: versions, the cloud agent's state and the usage summary, and the
   batch of topic counts waiting to go (labels from a fixed list; the relay adds them to one total for
   all houses and tells this box in the next handover that it can forget the batch).
+- GET  /api/console/relay/access: the hub asks whether to stay connected: what the household chose for cloud access, and
+  whether Console's operator has this house turned off (state.operator_says), when it does stay.
 - POST /api/console/relay/notify: show the household a notification.
 - POST /api/console/relay/update: install the latest release of each HACS integration that has one waiting,
   then restart Home Assistant once (updates.py). Refused while switch.console_updates is off.
@@ -71,7 +73,9 @@ def _report(hass: HomeAssistant, data: ConsoleData) -> dict[str, Any]:
         "usage": data.summary(),
         "support": {"on": data.support.on(), "until": data.data["support"].get("until")},
         "unlinked": bool(data.data.get("unlinked")),
-        "switches": {"cloud": data.switch("cloud"), "ai": data.switch("ai"), "updates": data.switch("updates"),
+        # The operator's switch as this box holds it, and below it what the household chose, which it leaves alone.
+        "operator_access": "off" if data.turned_off else "on",
+        "switches": {"cloud": data.chosen("cloud"), "ai": data.chosen("ai"), "updates": data.switch("updates"),
                      "metrics": data.switch("metrics")},
         "offer": data.offers.for_hub(),
         "updates": [{k: r[k] for k in ("name", "version", "latest", "waiting")} for r in hacs_updates(hass)],
@@ -104,6 +108,18 @@ class ConfigView(HomeAssistantView):
         ):
             return self.json_message("inference's base_url has to be an https address.", 400)
         data: ConsoleData = hass.data[DOMAIN]
+        # The operator's word comes before everything else here. While it's off nothing else in a handover is taken, and
+        # only "on" lifts it: a relay that doesn't know the word yet (rolled back) leaves it as it was.
+        if (word := body.get("operator_access")) == "on" and data.turned_off:
+            data.operator_says(on=True)
+            await data.async_save_now()
+        elif word == "off" and not data.turned_off:
+            if not data.chosen("cloud"):
+                return self.json_message("Cloud access is turned off for this house.", 423)
+            data.operator_says(on=False)
+            await data.async_save_now()
+        if data.turned_off:
+            return self.json(_report(hass, data))
         if data.data.get("unlinked"):
             return self.json_message("This house erased its link to Console. Someone here has to connect it again.", 409)
         if not data.switch("cloud"):
@@ -115,6 +131,22 @@ class ConfigView(HomeAssistantView):
         hass.async_create_task(data.browsers.settle_owed(), "console: saved website sign-ins still to erase")
         hass.async_create_task(data.vault.settle(), "console: the vault's sealed copy")
         return self.json(_report(hass, data))
+
+
+class AccessView(HomeAssistantView):
+    """Whether the hub stays connected. It does when the household's own cloud access is on, and also while Console's
+    operator has the house turned off: otherwise nobody could turn it on again. A hub that doesn't know this asks for
+    the state of switch.console_cloud_access instead (switch.py)."""
+
+    url = "/api/console/relay/access"
+    name = "api:console:relay:access"
+
+    async def get(self, request: web.Request) -> web.Response:
+        if not _admin(request):
+            return self.json_message("Administrators only.", 403)
+        data: ConsoleData = request.app["hass"].data[DOMAIN]
+        data.hub_asked()
+        return self.json({"cloud": data.chosen("cloud"), "operator": "off" if data.turned_off else "on"})
 
 
 class StatusView(HomeAssistantView):
@@ -244,6 +276,8 @@ class AllowView(HomeAssistantView):
         if credentials is None:
             return self.json_message("The owner only.", 403)
         hass: HomeAssistant = request.app["hass"]
+        if hass.data[DOMAIN].turned_off:
+            return self.json_message(wording.OPERATOR_OFF, 423)
         try:
             body = await request.json()
             client_id, returns_to, challenge = body["client_id"], body["redirect_uri"], body.get("code_challenge")
@@ -304,6 +338,8 @@ class LinkTicketView(HomeAssistantView):
     async def post(self, request: web.Request) -> web.Response:
         if _owner_login(request) is None:
             return self.json_message("The owner only.", 403)
+        if request.app["hass"].data[DOMAIN].turned_off:
+            return self.json_message(wording.OPERATOR_OFF, 423)
         try:
             body = await request.json()
             person_id, has_one = body["person"], body["has_one"]
@@ -416,7 +452,7 @@ class UpdateView(HomeAssistantView):
             return self.json_message("Administrators only.", 403)
         hass: HomeAssistant = request.app["hass"]
         data: ConsoleData = hass.data[DOMAIN]
-        if not data.switch("cloud"):
+        if not data.chosen("cloud"):  # their own choice: an update is also for a house the operator has turned off
             return self.json_message("Cloud access is turned off for this house.", 423)
         if not data.switch("updates"):
             return self.json_message(wording.UPDATES_OFF, 423)
@@ -443,7 +479,7 @@ class OfferView(HomeAssistantView):
         if body.get("release") is not None:  # taking an offer back is always fine
             if data.data.get("unlinked"):
                 return self.json_message("This house erased its link to Console. Someone here has to connect it again.", 409)
-            if not data.switch("cloud"):
+            if not data.chosen("cloud"):  # the household's own: updates go on in a house the operator turned off
                 return self.json_message("Cloud access is turned off for this house.", 423)
             if not data.switch("updates"):
                 return self.json_message(wording.UPDATES_OFF, 423)

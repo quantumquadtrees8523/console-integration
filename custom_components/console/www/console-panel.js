@@ -3,7 +3,7 @@
 const CATEGORY_NAMES = { control: "Controlling things", status: "Questions about the house", customization: "Customizing", setup: "Setting up", troubleshooting: "Fixing problems", other: "Other" };
 const ROUTE_NAMES = { local: "Answered at home (no cloud)", flash_fast: "Cloud agent, quick", flash: "Cloud agent", pro: "Cloud agent, stronger model", fallback: "Cloud agent unavailable", other_agent: "Another agent" };
 const AGENT_NAMES = { console: "Console", other_agents: "Other agents" };
-const STATE_NAMES = { ok: "Working", near_limit: "Working, allowance running low", over_limit: "Paused until next month", not_linked: "Not connected", cloud_off: "Off: cloud access is turned off (General → Cloud access)", ai_off: "Off: AI is turned off (General → AI in this house)" };
+const STATE_NAMES = { ok: "Working", near_limit: "Working, allowance running low", over_limit: "Paused until next month", not_linked: "Not connected", cloud_off: "Off: cloud access is turned off (General → Cloud access)", ai_off: "Off: AI is turned off (General → AI in this house)", operator_off: "Off: turned off by Console's operator" };
 const TABS = [["profile", "Your profile"], ["plan", "Plan and usage"], ["knows", "What the house knows about you"], ["features", "AI features"], ["keys", "Keys"], ["box", "This box"], ["settings", "General"]];
 const ADMIN_TABS = ["keys", "box"];
 const TITLE = "Console settings";
@@ -271,6 +271,7 @@ class ConsolePanel extends HTMLElement {
 
   _settings(s) {
     const admin = s.is_admin;
+    const held = s.turned_off ? `<div class="note">${esc(s.turned_off)}</div>` : "";  // by Console's operator (state.operator_says)
     return `
       <section><h2>Your house's name</h2>
         ${admin ? `<p class="soft"><label for="house-name">What this house is called here and on Console's site. If it runs on an Arduino board, the board takes the name too, within a minute: “Lake House” is <code>lake-house</code> on your network.</label></p>
@@ -282,13 +283,14 @@ class ConsolePanel extends HTMLElement {
         <p class="soft">${esc(this._said)}</p></section>
       <section><h2>Off switches</h2>
         <p class="soft">These two switch everything off at once. To switch off one use of AI and keep the rest, see the AI features tab.</p>
+        ${held}
         <p><b>Cloud access: ${s.switches.cloud ? "on" : "off"}</b></p>
-        <p class="soft">Off: this house is off Console's relay. Nothing reaches it from outside: no opening it away from home, no other agent through the connector, no access for Console's operator. And Console sends nothing out: its cloud agent is off, no key is renewed, no usage totals are reported. Plain commands still work. <b>It can only be turned back on from inside the house</b>, on your home network. It is not a firewall: other things on this box that use the internet by themselves (Home Assistant Cloud, a music service, HACS) carry on.</p>
+        <p class="soft">Off: this house is off Console's relay. Nothing reaches it from outside: no opening it away from home, no other agent through the connector, no access for Console's operator. And Console sends nothing out: its cloud agent is off, no key is renewed, no usage totals are reported. Plain commands still work. ${s.turned_off ? "" : "<b>It can only be turned back on from inside the house</b>, on your home network. "}It is not a firewall: other things on this box that use the internet by themselves (Home Assistant Cloud, a music service, HACS) carry on.</p>
         ${s.passes ? `<p class="soft">${esc(s.passes.about)}</p>` : ""}
-        <div class="row"><button class="act ${s.switches.cloud ? "danger" : ""}" data-do="switch" data-entity="switch.console_cloud_access" data-on="${s.switches.cloud ? "0" : "1"}">${s.switches.cloud ? "Turn cloud access off" : "Turn cloud access on"}</button></div>
+        <div class="row"><button class="act ${s.switches.cloud ? "danger" : ""}" ${s.turned_off ? "disabled" : ""} data-do="switch" data-entity="switch.console_cloud_access" data-on="${s.switches.cloud ? "0" : "1"}">${s.switches.cloud ? "Turn cloud access off" : "Turn cloud access on"}</button></div>
         <p style="margin-top:14px"><b>AI in this house: ${s.switches.ai ? "on" : "off"}</b></p>
         <p class="soft">Off: no AI agent can read or change anything in this house through its tools. That means Console's cloud agent, an agent you connected, and any other AI set up in this house. Only the house's own sentence matching answers, so plain commands still work. Two limits: an add-on that reloads is covered again within 15 seconds, and something holding a Home Assistant password or token of its own is not stopped by this switch.</p>
-        <div class="row"><button class="act ${s.switches.ai ? "danger" : ""}" data-do="switch" data-entity="switch.console_ai" data-on="${s.switches.ai ? "0" : "1"}">${s.switches.ai ? "Turn all AI off" : "Turn AI back on"}</button></div>
+        <div class="row"><button class="act ${s.switches.ai ? "danger" : ""}" ${s.turned_off ? "disabled" : ""} data-do="switch" data-entity="switch.console_ai" data-on="${s.switches.ai ? "0" : "1"}">${s.switches.ai ? "Turn all AI off" : "Turn AI back on"}</button></div>
         <p class="soft">Both are also switches in your house (<code>switch.console_cloud_access</code>, <code>switch.console_ai</code>) and tiles on the Home dashboard.</p>
       </section>
       ${admin && s.site ? `<section><h2>Use another agent</h2>
@@ -362,17 +364,18 @@ class ConsolePanel extends HTMLElement {
           <tr><td>Used this month</td><td>${esc(used(x.this_month))}</td></tr>
           <tr><td>If you turn it off</td><td>${esc(x.off.replace(/^Off: (.)/, (all, first) => first.toUpperCase()))}</td></tr>
         </table>
-        ${admin ? `<div class="row"><button class="act ${x.on ? "danger" : ""}" data-do="feat" data-key="${esc(x.key)}" data-on="${x.on ? "0" : "1"}">${x.on ? "Turn it off" : "Turn it on"}</button>${x.key === "suggestions" ? `<button class="act" ${this._suggRuns ? `data-do="sugg-stop">Stop` : `data-do="sugg-run">Suggest now`}</button>` : ""}</div>` : ""}
+        ${admin && f.turned_off && x.key !== "chips" ? `<p class="soft">${esc(f.turned_off)}</p>` : admin ? `<div class="row"><button class="act ${x.on ? "danger" : ""}" data-do="feat" data-key="${esc(x.key)}" data-on="${x.on ? "0" : "1"}">${x.on ? "Turn it off" : "Turn it on"}</button>${x.key === "suggestions" ? `<button class="act" ${this._suggRuns ? `data-do="sugg-stop">Stop` : `data-do="sugg-run">Suggest now`}</button>` : ""}</div>` : ""}
         ${x.key === "suggestions" ? this._routines(admin) : ""}
         ${x.key === "chips" ? this._chipRules() : ""}
       </section>`).join("");
     return `
       <section><h2>AI features</h2>
         <p class="soft">${esc(f.about)}</p>
+        ${f.turned_off ? `<div class="note">${esc(f.turned_off)}</div>` : ""}
         <p class="soft">This month so far: ${f.credits.used} of ${credits(f.credits.allowed)}. The Plan and usage tab shows where they went.</p>
         ${admin ? "" : `<p class="soft">Only someone who manages this house can turn a feature on or off.</p>`}
         <p class="soft">${esc(this._said)}</p></section>
-      ${this._asked(f.settings || [], admin)}
+      ${this._asked(f.settings || [], admin && !f.turned_off)}
       ${rows}`;
   }
 

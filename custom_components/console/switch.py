@@ -20,6 +20,12 @@
 Neither of the first two is a firewall: other things on the box that use the internet by themselves (Home Assistant
 Cloud, a music service, HACS) are not affected by them.
 
+Above the first two stands a switch that isn't the household's: Console's operator can turn the agent and cloud access
+off for a house (state.operator_says). Both then read off and can't be changed here, and what the household had chosen
+comes back when the operator turns it on again. A hub before 0.21.0 takes `off` in switch.console_cloud_access as the
+household's word and hangs up, and nobody could then turn it on again from outside; so with such a hub that one reads
+unavailable, which every hub takes as on. Console's own screens say off either way.
+
 Only someone who manages the house changes one (a security review, 2027-01-01). Home Assistant lets every account
 switch any switch, and these are offered to Assist like any other, so before this a member, a guest, or an agent
 asked by one, could turn back on what an administrator had turned off: the relay, AI, updates from Console's site.
@@ -29,6 +35,7 @@ speaker in the house) is still taken, as before.
 
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import Any
 
 from homeassistant.components.switch import SwitchEntity
@@ -37,10 +44,11 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.helpers.event import async_track_time_interval
 
 from . import harness, wording
 from .const import DOMAIN
-from .state import ConsoleData
+from .state import OPERATORS, ConsoleData
 
 OLD_CLOUD_SWITCH = "switch.console_cloud_agent"
 
@@ -77,6 +85,13 @@ class KillSwitch(SwitchEntity):
 
     async def async_added_to_hass(self) -> None:
         self.async_on_remove(self.data.listen(self._changed))
+        if self.key == "cloud":  # a hub that stopped asking doesn't say so
+            self.async_on_remove(async_track_time_interval(self.hass, self._look, timedelta(minutes=1)))
+
+    @callback
+    def _look(self, _now: Any) -> None:
+        if self.data.turned_off:
+            self._changed()
 
     @callback
     def _changed(self) -> None:
@@ -85,6 +100,14 @@ class KillSwitch(SwitchEntity):
     @property
     def is_on(self) -> bool:
         return self.data.switch(self.key)
+
+    @property
+    def available(self) -> bool:
+        return not (self.key == "cloud" and self.data.turned_off) or self.data.hub_knows()
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        return {"note": wording.OPERATOR_SWITCH} if self.data.turned_off and self.key in OPERATORS else None
 
     async def _theirs_to_change(self) -> None:
         """Raises unless whoever asked manages the house, or nobody did (an automation)."""
