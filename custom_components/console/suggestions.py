@@ -750,7 +750,7 @@ class Suggestions:
             self.data.count_path(PATH_TAPS)
         unsure = any(t.get("result") not in (None, "CHECKED") for t in things)
         metrics.tap(self.data, metrics.suggestion_kind(sid, item is not None), "unconfirmed" if unsure else "ok", was_quick,
-                    (time.monotonic() - began) * 1000)  # fmt: skip
+                    (time.monotonic() - began) * 1000, asker=user_id)  # fmt: skip
         promoted = self._promote(row)
         self.data.changed()
         note = wording.suggestion_progress(int(row["taps"]), len(row["tap_days"]), PROMOTE_TAPS, PROMOTE_DAYS, promoted, was_quick)

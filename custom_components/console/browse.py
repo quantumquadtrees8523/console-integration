@@ -57,6 +57,7 @@ from homeassistant.util import dt as dt_util
 from . import cdp, extras, features, metrics, openrouter, preferences, vault, wording
 from .const import BROWSE_MARGIN_S, BROWSE_S, BROWSE_STEPS, BROWSE_USD, EFFORT_FULL, WRAP_UP_S
 from .stop import Stop, Stopped
+from .state import ASKER
 
 if TYPE_CHECKING:
     from .state import ConsoleData
@@ -532,7 +533,7 @@ class Browsers:
 
     def _count(self, outcome: Outcome) -> Outcome:
         if outcome.how != ASKS:
-            metrics.browser(self.data, outcome.how == DONE, self.feature)
+            metrics.browser(self.data, outcome.how == DONE, self.feature, ASKER.get())
         return outcome
 
     async def _press_agreed(self, browser: Browser, asked: dict[str, Any], trail: Trail) -> str:

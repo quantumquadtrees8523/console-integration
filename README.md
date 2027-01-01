@@ -385,10 +385,11 @@ Each run goes in the log under Support mode: who, what went from which version t
 - To Console's relay, usage details: for each day (a UTC date), how often each AI feature, tool, skill,
   agent and screen was used, whether it worked (done, failed, not confirmed by the read-back), which model
   tier answered and how long it took in four bands; how many different people asked that day, that week and
-  that month (a number: who asked stays on this box); what exists on this box and was never used; and a few
+  that month, and how much of each of these every one of them used that day (each person is a number this box gives them,
+  the same every day: whose number it is stays on this box); what exists on this box and was never used; and a few
   sentences that say the same in words, written on the box from the counts alone. Every name in it is from
-  a fixed list that ships with Console (`metrics.py`), so nothing you say and no device, room or person
-  can be in it, and there is no time of day. Unlike the labels above, the relay keeps these for this house,
+  a fixed list that ships with Console (`metrics.py`), so nothing you say and no device, room or person's
+  name can be in it, and there is no time of day. Unlike the labels above, the relay keeps these for this house,
   where Console's operator can read them. Console settings → What the house knows about you shows the exact
   bytes that are sent. **Usage details sent to Console** (`switch.console_usage_details`, on unless you turn
   it off) stops the counting and the sending, and the relay then deletes what it has. Erasing Console's data

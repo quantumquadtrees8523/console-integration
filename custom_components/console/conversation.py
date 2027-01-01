@@ -1015,7 +1015,7 @@ class ConsoleAgent(conversation.ConversationEntity):
                 except ValueError as error:
                     raise openrouter.ModelError("tool arguments weren't JSON") from error
                 if function.get("name") in (ESCALATE, CANNOT):  # Console's own two: every other tool is counted in guard.py
-                    metrics.tool(self.data, DOMAIN, function["name"], None, None, False)
+                    metrics.tool(self.data, DOMAIN, function["name"], None, None, False, ASKER.get())
                 if function.get("name") == ESCALATE:
                     raise Escalate
                 if function.get("name") == CANNOT:
