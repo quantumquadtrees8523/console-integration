@@ -13,7 +13,7 @@ import probatio as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 
-from . import backups, dashboard, devices, features, knows, metrics, overlap, preferences, suggestions, voice, wipe, wording
+from . import backups, dashboard, devices, features, knows, metrics, overlap, preferences, sharing, suggestions, voice, wipe, wording
 from .browse import Browsers
 from .const import DOMAIN, PATH_CHAT, ROUTE_LOCAL
 from .history import new_id
@@ -35,6 +35,7 @@ def async_setup(hass: HomeAssistant) -> None:
         ws_knows,
         ws_profile,
         ws_profile_end,
+        ws_profile_share,
         ws_memory_read,
         ws_memory_write,
         ws_memory_delete,
@@ -145,6 +146,7 @@ async def ws_profile(hass: HomeAssistant, connection: websocket_api.ActiveConnec
         "devices": devices.mine(hass, user, connection.refresh_token_id, data.data.get("site"), data.data.get("site_sign_in")),
         "voice": {"made": data.voices.made(user.id), "available": await data.voices.available()},
         "chat_messages": data.history.count(user.id),
+        "sharing": await data.sharing.page(user.id),
         "website_sign_ins": data.browsers.remembers(user.id),
     })
 
@@ -158,6 +160,18 @@ async def ws_profile_end(hass: HomeAssistant, connection: websocket_api.ActiveCo
         connection.send_result(msg["id"], {"ok": True})
     else:
         connection.send_error(msg["id"], "not_found", wording.PROFILE_NO_DEVICE)
+
+
+@websocket_api.websocket_command({vol.Required("type"): "console/profile/share", vol.Required("on"): bool})
+@websocket_api.async_response
+async def ws_profile_share(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Share the person's own chats with Console's operator, or stop (sharing.py)."""
+    try:
+        await hass.data[DOMAIN].sharing.choose(connection.user.id, msg["on"])
+    except sharing.Refused as error:
+        connection.send_error(msg["id"], "refused", str(error))
+        return
+    connection.send_result(msg["id"], {"on": msg["on"]})
 
 
 @websocket_api.websocket_command({vol.Required("type"): "console/memory/read", vol.Required("name"): str})

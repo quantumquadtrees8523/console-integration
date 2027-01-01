@@ -47,6 +47,7 @@ from .suggestions import Suggestions
 from .support import Support
 from . import phone, vault
 from .search import Search
+from .sharing import Sharing
 from .phone import Phones
 from .vault import Vault
 
@@ -140,6 +141,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     data.logins = Logins(hass)
     await data.logins.async_load()
     entry.async_on_unload(data.logins.listen())
+    data.sharing = Sharing(hass, data)
     data.timings = Timings(hass)
     await data.timings.async_load()
     data.history = ChatHistory(hass)

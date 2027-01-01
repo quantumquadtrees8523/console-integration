@@ -394,6 +394,11 @@ Each run goes in the log under Support mode: who, what went from which version t
   bytes that are sent. **Usage details sent to Console** (`switch.console_usage_details`, on unless you turn
   it off) stops the counting and the sending, and the relay then deletes what it has. Erasing Console's data
   erases them here and there.
+- To [Braintrust](https://www.braintrust.dev), only for someone who manages the house and turned on **Share your chats**
+  in Your profile (it's off until then): each request they type in the chat, with what the model read to answer it
+  (that chat so far, the house's rooms and devices, what Console remembers), each model call and tool, and the reply.
+  It goes through Console's site, which keeps none of it, and stays at Braintrust, where Console's operator can read
+  it, until the operator deletes it. Not voice calls, and nobody else's chats.
 - To Console's relay, when it asks for the box's status: the versions of Console, Sunrise and Home
   Assistant, and the name, installed version and latest release of each integration HACS manages, so
   the site can show which houses have an update waiting.

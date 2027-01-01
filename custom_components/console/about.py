@@ -118,7 +118,7 @@ async def facts(hass: HomeAssistant, user_id: str | None = None) -> dict[str, An
         ],
         "when_it_cannot": "call console_cannot: the person is told plainly, with the nearest thing they can do",
         "what_is_kept": (
-            "Chats are kept on this box only, per signed-in person, as threads with the steps behind each reply, "
+            "Chats are kept on this box, per signed-in person, as threads with the steps behind each reply, "
             "and are deletable in the chat card's list and on the person's own page, Your profile, in Console "
             "settings. A saved voice is 512 numbers on this box, never the sound. Monthly totals (counts by kind and route, and "
             "credits used) go to Console's relay, and so do counts of what kind of thing each request was, as "
@@ -131,6 +131,9 @@ async def facts(hass: HomeAssistant, user_id: str | None = None) -> dict[str, An
             "keeps that person's website sign-ins until they erase them there in Console settings or by asking; Console's relay is told only that "
             "a browser was opened and for how long. The house's keys and passwords are sealed on this box; Console's site holds a "
             "sealed copy that only the household's recovery phrase opens. A web search sends the question, and nothing about who "
-            "asked or which house, to Exa (https://exa.ai) through Console's site, which keeps neither the question nor the answer."
+            "asked or which house, to Exa (https://exa.ai) through Console's site, which keeps neither the question nor the answer. "
+            "One exception to chats being on this box only: someone who manages the house can choose, in Your profile, to share their own "
+            "chats with Console's operator. It is off until they turn it on, and then each request in their chats, with everything the model "
+            "read to answer it, is kept at Braintrust (https://www.braintrust.dev), where the operator can read it."
         ),
     }

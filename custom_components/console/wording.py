@@ -294,7 +294,7 @@ HARNESS_PASSES = (
     "This house's agent is run from Console's relay. While Console answers a request that plain commands can't, what was "
     "asked, that chat so far, what the house's tools answer and the reply pass through the relay on their way to the AI "
     "model and back. The relay keeps and logs none of it. The tools themselves still run on this box, and the chats are "
-    "still kept only here."
+    "kept here."
 )
 HARNESS_BESIDES = "One exception in this house, because its agent is run from Console's relay."  # after what the settings page says is sent
 HARNESS_STEP = ("Worked out through Console's relay", "This house's agent is run from there. Its tools ran here, on the box.")
@@ -1711,6 +1711,21 @@ PROFILE_ROLES = {
     "member": "You live with this home. You can use everything that's shared here, and make routines of your own.",
     "guest": "You're here for a stay. You can use what's shared here, and routines you make go when you do.",
 }
+# Sharing your own chats with Console's operator (sharing.py), on the same page. Off until the person turns it on.
+SHARING_OFF = "Off. Your chats stay on this box. Share them, and Console's operator can look into an answer that was wrong or slow."
+SHARING_ON = (
+    "On. What you type in the chat, and how Console worked it out, goes to Console's operator and is kept at Braintrust. "
+    "Voice calls aren't sent."
+)
+SHARING_ASK = (
+    "Each time you type something in the chat, this is sent: what you said, that chat so far, what Console did, its reply, and "
+    "everything the AI model was given to answer. That includes this home's rooms and devices, and what Console remembers about "
+    "the home and the people in it. It's kept at Braintrust, a service that stores AI conversations, where Console's operator can "
+    "read it. Voice calls aren't sent, unless you go on with the same chat by typing: then the call is part of that chat so far."
+)
+SHARING_GONE = "You can stop at any time. What was already sent stays at Braintrust until Console's operator deletes it, even if you delete your chats here."
+SHARING_NOT_YOURS = "Only the people who manage this home can share their chats, because what Console is told about the home goes with them."
+SHARING_NOWHERE = "There's nowhere to send them right now. This home has to be connected to Console's site, with Cloud access on."
 PROFILE_NO_DEVICE = "That device isn't signed in any more, or can't be signed out from here."
 
 # --- Adapters (adapters.py, app.py): how an app fits Console, and what it can do beyond the generic. ------------

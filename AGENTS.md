@@ -13,13 +13,18 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
 
 - One GitHub Issue, one branch, one PR. CI is the gate. A behavior is done only when a test proves it.
 - `custom_components/console/wording.py` holds every sentence a household reads. Change words there.
-- What a person says never leaves the box and is never in Console's store (`.storage/console`): a turn
+- What a person says never leaves the box (but see sharing, below) and is never in Console's store (`.storage/console`): a turn
   leaves a route and a label there, and `test_nothing_a_person_says_is_kept` holds that line. The chat
   card's history is a file of its own on the box (`.storage/console_chat`, `history.py`), per signed-in
   person, as one feed of chats, each chat a thread (owner, 2026-11-28: "a feed of chats and each chat has
   its own mini history ... only that thread's convo is added to context": the card shows the feed, a reply
   names its chat, and a turn's context is that chat alone), shown and deletable in Console settings and erased by the data wipe.
   Nothing may send it anywhere.
+- The one exception is sharing (`sharing.py`; owner, 2027-01-01: "we should expand this to the actual agent chats too"):
+  someone who manages the house can turn on, for their own typed chats only, sending each request to Console's operator
+  as a trace, through Console's site. Off until they do, never on for anyone else, never a voice call, never the chat
+  file itself. What goes is what the model read, so a tool that shows the person something the model mustn't see keeps
+  it out of its result (`screen`). `tests/test_sharing.py` holds the line.
 - **The chat, with talking built in, is Console's main screen** (owner, 2026-12-23: "the chat screen with the
   audio should be the main interface", "extremely basic"). The Home dashboard has two tabs: Console (the chat
   card with `front: true`, alone on a panel view) and House (Console's own cards, for looking and quick
@@ -136,7 +141,7 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   agent would open a garage door the moment it's told to, so those sentences never reach it.
 - **The house test** (`house_test/`) is about a hundred real requests judged by what changed. Run it (free, with
   `--model none`) after changing how requests are understood. A run with real models costs money: ask the owner first.
-  `--braintrust` writes its traces to Braintrust (`traces.py`): the pretend house's only, never a real one's.
+  `--braintrust` writes its traces to Braintrust (`traces.py`): the pretend house's only. A real one's go by `sharing.py`, if someone there chose to.
 - **"I have some speakers"** (`guide.py`): somebody who wants to add something and doesn't know what it's called is
   helped with no model: what already showed up on the network first, then one short question (the name on the
   front), then on into the setup in the same chat. Only sentences that are about nothing else are taken. What can

@@ -169,6 +169,8 @@ def test_a_run_without_a_key_stops_first(monkeypatch) -> None:
 
 
 def test_the_integration_never_uses_it() -> None:
-    """Traces hold whole conversations, so they are for the pretend house alone."""
-    used = [str(path) for path in (ROOT / "custom_components").rglob("*.py") if "braintrust" in path.read_text().lower()]
+    """This script's traces are the pretend house's alone. What someone at a real house chooses to share goes through Console's
+    site (sharing.py): no house reaches Braintrust itself, or has a key to it."""
+    wrong = ("api.braintrust", "import braintrust", "braintrust_api")
+    used = [str(path) for path in (ROOT / "custom_components").rglob("*.py") if any(one in path.read_text().lower() for one in wrong)]
     assert used == []

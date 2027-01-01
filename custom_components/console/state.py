@@ -41,7 +41,7 @@ ASKER: ContextVar[str | None] = ContextVar("console_asker", default=None)
 CHAT: ContextVar[str | None] = ContextVar("console_chat_id", default=None)  # the chat a request is in, for a tool that asks something back
 
 
-HANDED = ("vault", "search", "adapters", "phone")  # tokens for Console's site, each for one thing only (protocol/tunnel.md)
+HANDED = ("vault", "search", "adapters", "phone", "traces")  # tokens for Console's site, each for one thing only (protocol/tunnel.md)
 
 
 def period_of(now: datetime) -> str:
@@ -112,6 +112,8 @@ def _fresh() -> dict[str, Any]:
         "adapters": None,
         # phone.py: the house's own phone. This one has its "address" beside the token: the box talks to the phone itself.
         "phone": None,
+        "traces": None,  # what sends a chat someone chose to share (sharing.py), handed over like the others
+        "sharing": {},  # sharing.py: user id -> True, for whoever shares their own chats with Console's operator
         "metrics": metrics.fresh(),  # metrics.py: counts by day of what was used, from fixed lists only
     }
 

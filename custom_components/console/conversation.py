@@ -33,7 +33,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.json import json_dumps
 from homeassistant.util import slugify
 
-from . import adapters, app, browse, connect, features, kept, metrics, openrouter, preferences, router, search, timings, toolbox, tools, topics, wording
+from . import adapters, app, browse, connect, features, kept, metrics, openrouter, preferences, router, search, sharing, timings, toolbox, tools, topics, wording
 from . import screens  # a screen under the reply (owner, 2026-12-30)
 from .const import (
     AGENT_NAME,
@@ -500,9 +500,18 @@ class ConsoleAgent(conversation.ConversationEntity):
         if not joined:
             self._earlier(user_input, chat_log)
         request = self.data.overlaps.begin(chat_log)
+        shared = sharing.SHARED.set(None)
         try:
-            return await self._handle(user_input, chat_log)
+            sharing.SHARED.set(await self.data.sharing.begin(
+                PATH.get(), ASKER.get(), chat_log.conversation_id, user_input.text, spoken=bool(user_input.extra_system_prompt),
+            ))
+            result = await self._handle(user_input, chat_log)
+            if this := sharing.SHARED.get():
+                this.reply = str(((result.response.speech or {}).get("plain") or {}).get("speech") or "")
+            return result
         finally:
+            self.data.sharing.finish(sharing.SHARED.get(), clock.row.get("route"))
+            sharing.SHARED.reset(shared)
             self.data.overlaps.end(request)
             if task is not None:
                 self.data.stops.pop(asked, None)
@@ -947,7 +956,7 @@ class ConsoleAgent(conversation.ConversationEntity):
     ) -> None:
         """Model calls and tool calls until the model answers in words."""
         session = async_get_clientsession(self.hass)
-        clock = timings.CLOCK.get()
+        clock, shared = timings.CLOCK.get(), sharing.SHARED.get()
         schemas: dict[str, dict[str, Any]] = {}
         if chat_log.llm_api:
             serializer = chat_log.llm_api.custom_serializer
@@ -994,13 +1003,17 @@ class ConsoleAgent(conversation.ConversationEntity):
                         on_delta=on_delta if trail.live else None,
                         chat=chat_log.conversation_id,
                     ))
-            except TimeoutError as error:
-                raise openrouter.ModelError("no answer in time") from error
-            except Stopped:
-                if generation:
+            except Exception as error:
+                if shared:
+                    shared.model(asked, model, effort, messages, offered, error="no answer in time" if isinstance(error, TimeoutError) else str(error)[:200] or type(error).__name__)
+                if isinstance(error, TimeoutError):
+                    raise openrouter.ModelError("no answer in time") from error
+                if isinstance(error, Stopped) and generation:
                     self.hass.async_create_background_task(self._settle(inference, generation[0], model), "console: what a stopped answer cost")
                 raise
             clock.model(model=model, effort=effort, ms=timings.since(asked), tools=len(offered), **done.stats)
+            if shared:
+                shared.model(asked, model, effort, messages, offered, done)
             turn.model_calls += 1
             turn.cost_usd += done.cost_usd
             self.data.add_spend(done.cost_usd, model=model)
@@ -1066,8 +1079,12 @@ class ConsoleAgent(conversation.ConversationEntity):
                 async with asyncio.timeout(max(TOOL_S, turn.until - running) if calls != browsing[:1] else BROWSE_WHOLE_S):
                     await turn.stop.race(use(), grace=GRACE_S, leave=True)
             except TimeoutError as error:
+                if shared:
+                    shared.tools(running, calls, results)
                 raise GaveUp("a tool didn't come back") from error
             except Stopped:
+                if shared:
+                    shared.tools(running, calls, results)
                 back = {result.tool_call_id for result in results}
                 for call in calls if any(getattr(content, "tool_calls", None) is calls for content in chat_log.content) else ():
                     if call.id not in back:  # a call has to have an answer, or this chat's next request is refused
@@ -1083,6 +1100,8 @@ class ConsoleAgent(conversation.ConversationEntity):
             })  # fmt: skip
             names = [_bare(call.tool_name) for call in calls]
             clock.tool(names, timings.since(running), any(result.result.error for result in results))
+            if shared:
+                shared.tools(running, calls, results)
             for call, name in zip(calls, names, strict=True):
                 turn.groups |= {str(call.tool_args.get("kind"))} & toolbox.ALL if name == toolbox.MORE else toolbox.of_tool(name)
             for key, result in zip(keys, results, strict=False):

@@ -49,7 +49,7 @@ class ConsoleProfile extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" }).innerHTML = `<style>${TOKENS}${BASE}${STYLE}</style>
-      ${["who", "devices", "voice", "chats", "password", "looks", "out"].map((part) => `<section class="surface" id="${part}" hidden></section>`).join("")}
+      ${["who", "devices", "voice", "chats", "sharing", "password", "looks", "out"].map((part) => `<section class="surface" id="${part}" hidden></section>`).join("")}
       <p class="soft" id="wait" role="status">Reading…</p>`;
     this._me = null; this._listed = null; this._asking = ""; this._said = {}; this._drawn = {};
     const root = this.shadowRoot;
@@ -125,11 +125,17 @@ class ConsoleProfile extends HTMLElement {
         ${voice.available ? `<div class="buttons"><button class="pill strong" data-act="voice-learn">Teach Console my voice</button></div>` : `<p class="soft">This Home Assistant can't compare voices: a part it needs isn't installed.</p>`}`}${this._status("voice")}`);
     const n = me.chat_messages;
     this._put("chats", `<h2>What you've asked</h2>
-      <p class="soft">Your chats are kept on this box, each with the work behind Console's replies, and only you see them. ${n ? `There ${n === 1 ? "is 1 message" : `are ${n} messages`} in them. The newest 200 chats are kept.` : "There are none right now."}</p>
+      <p class="soft">Your chats are kept on this box, each with the work behind Console's replies, ${me.sharing && me.sharing.on ? "and you share new ones with Console's operator (below)" : "and only you see them"}. ${n ? `There ${n === 1 ? "is 1 message" : `are ${n} messages`} in them. The newest 200 chats are kept.` : "There are none right now."}</p>
       ${!n ? "" : this._asking === "chats" ? this._sure("chats-clear", "", "All your chats are deleted from this box. They can't be brought back.", "Delete my chats") : `<div class="buttons"><button class="pill" data-act="ask" data-id="chats">Delete my chats</button></div>`}
       ${me.website_sign_ins ? `<p style="margin-top:16px"><b>Websites Console used for you</b></p>
       <p class="soft">When you sign in to a website for Console, the browser stays signed in for next time. That is kept by <a href="https://browser-use.com" target="_blank" rel="noopener">Browser Use</a>, whose browsers Console rents, apart from everyone else's. Console never sees your passwords.</p>
       ${this._asking === "websites" ? this._sure("websites-forget", "", "You'll sign in again the next time Console uses those websites.", "Erase my sign-ins") : `<div class="buttons"><button class="pill" data-act="ask" data-id="websites">Erase my website sign-ins</button></div>`}` : ""}${this._status("chats")}`);
+    const share = me.sharing;
+    this._put("sharing", !share ? "" : `<h2>Share your chats to help fix Console</h2>
+      <p class="soft">${esc(share.about)}</p>${share.on ? `<p class="soft">${esc(share.gone)}</p>` : ""}
+      ${this._asking === "share" ? `<div class="ask"><p>${esc(share.ask)}</p><p>${esc(share.gone)}</p><p><a href="https://www.braintrust.dev" target="_blank" rel="noopener">What Braintrust is</a></p>
+        <div class="buttons"><button class="pill strong" data-act="share-on">Share my chats</button><button class="pill quiet" data-act="keep">Not now</button></div></div>`
+      : `<div class="buttons">${share.on ? `<button class="pill" data-act="share-off">Stop sharing</button>` : `<button class="pill" data-act="ask" data-id="share">Share my chats</button>`}</div>`}${this._status("sharing")}`);
     this._put("password", me.password === "none" ? `<h2>Your sign-in</h2><p class="soft">You sign in with Google, on Console's site. There's no password to remember.</p>`
       : me.password === "yes" ? `<h2>Your password</h2><p class="soft">For Home Assistant's own login on this box, which also works when the internet is out.</p>
       <form><label>Current password <input type="password" name="current" autocomplete="current-password" required></label>
@@ -153,7 +159,7 @@ class ConsoleProfile extends HTMLElement {
   }
 
   async _act(what, at) {
-    const id = at.dataset.id || "", part = { end: "devices", "voice-forget": "voice", "chats-clear": "chats", "websites-forget": "chats" }[what];
+    const id = at.dataset.id || "", part = { end: "devices", "voice-forget": "voice", "chats-clear": "chats", "websites-forget": "chats", "share-on": "sharing", "share-off": "sharing" }[what];
     if (what === "again") { this._put("wait", "Reading…"); return this._load(); }
     if (what === "clock") return this._tell("hass-time-format-select", id);
     if (what === "look") return this._tell("settheme", { dark: { auto: undefined, light: false, dark: true }[id] });
@@ -187,6 +193,9 @@ class ConsoleProfile extends HTMLElement {
       } else if (what === "chats-clear") {
         await this._hass.callWS({ type: "console/chat/clear" });
         this._said.chats = "Your chats are deleted.";
+      } else if (what === "share-on" || what === "share-off") {
+        const { on } = await this._hass.callWS({ type: "console/profile/share", on: what === "share-on" });
+        this._said.sharing = on ? "Your chats are shared from now on." : "Your chats aren't shared any more.";
       } else if (what === "websites-forget") this._said.chats = (await this._hass.callWS({ type: "console/browser/forget" })).says;
     } catch (error) { this._said[part] = String((error && error.message) || error); }
     this._asking = "";
