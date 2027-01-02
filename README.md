@@ -395,6 +395,14 @@ from Console's site** (`switch.console_updates`, on unless they turn it off) dec
 all. A house with an older Console or an older hub (before Console 0.48.0 and hub 0.20.0) is still updated at night
 without being asked, until it has both. The code is `offers.py`, and the contract is `protocol/releases.md` in `console-home`.
 
+## At home with no cloud
+
+Console's apps for the Mac, iPhone, iPad and Android open this house straight from its box when Console's site can't be
+reached, as long as the device is on the home's network. It is the same Console, without what needs the cloud: its AI.
+Each device gets a sign-in of its own the first time it opens the house through the site. It is listed under the person in
+**Console settings**, and an administrator can end it there. Guests don't get one. It needs hub 0.24.0
+(`custom_components/console/at_home.py`; the contract is console-home's `protocol/nearby.md`).
+
 ## What leaves the house
 
 - To the model provider (OpenRouter): the conversation, the tool list and tool results, for requests

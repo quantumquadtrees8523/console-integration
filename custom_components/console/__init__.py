@@ -20,7 +20,7 @@ from homeassistant.helpers.start import async_at_started
 import probatio as vol  # for the block above async_setup_entry
 from homeassistant.helpers import llm as ha_llm  # this folder has an llm.py of its own
 
-from . import backups, dashboard, desktop, inference, music_app, relay_api, setup_api, theme, tools, voice, websocket_api, wording
+from . import at_home, backups, dashboard, desktop, inference, music_app, relay_api, setup_api, theme, tools, voice, websocket_api, wording
 from .const import DOMAIN, PANEL_URL, STATIC_URL
 from . import screens  # screens in the chat (owner, 2026-12-30)
 from . import adapters
@@ -142,6 +142,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     data.logins = Logins(hass)
     await data.logins.async_load()
     entry.async_on_unload(data.logins.listen())
+    data.at_home = at_home.AtHome(hass)
+    await data.at_home.async_load()
     data.timings = Timings(hass)
     await data.timings.async_load()
     data.history = ChatHistory(hass)
@@ -179,6 +181,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             relay_api.OfferView,
             backups.CodeView,  # the recovery code never goes over the websocket (backups.py)
             *music_app.VIEWS,
+            *at_home.VIEWS,  # the native apps' way in on the home's own network
             *voice.VIEWS,
             inference.OwnKeyView,  # the house's own OpenRouter key: a secret, so never over the websocket either
         ):

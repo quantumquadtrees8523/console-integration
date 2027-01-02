@@ -46,6 +46,7 @@ OPERATOR_OFF = (
     "Console's operator turned off the agent and cloud access for this home. Everything at home still works, and so do "
     "plain commands. Only they can turn it back on."
 )
+AT_HOME_GUEST = "Guests open this home through Console's site."
 OPERATOR_SWITCH = "Turned off by Console's operator. Only they can turn it back on."
 OPERATOR_OFF_REPLY = (
     "I couldn't do that one: Console's operator turned off the agent for this home, so I can only do plain commands "

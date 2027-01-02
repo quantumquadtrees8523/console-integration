@@ -8,8 +8,8 @@
 import { TOKENS, BASE, esc, icon, follow } from "./console-hearth.js";
 
 const ROLES = { owner: "Owner", admin: "Admin", member: "Member", guest: "Guest" };
-const KINDS = { phone: "Home Assistant app", app: "Home Assistant app", agent: "An app or agent", key: "A long-lived access token", browser: "Browser" };
-const ICONS = { phone: "cellphone", app: "cellphone", agent: "puzzle-outline", key: "key-outline", browser: "web" };
+const KINDS = { phone: "Home Assistant app", app: "Home Assistant app", agent: "An app or agent", key: "A long-lived access token", browser: "Browser", console: "Console's own app, at home" };
+const ICONS = { phone: "cellphone", app: "cellphone", agent: "puzzle-outline", key: "key-outline", browser: "web", console: "home-circle-outline" };
 const CLOCKS = [["language", "Automatic"], ["12", "12-hour"], ["24", "24-hour"]];
 const LOOKS = [["auto", "Automatic"], ["light", "Light"], ["dark", "Dark"]];
 const day = (iso) => new Date(iso).toLocaleDateString(undefined, { month: "long", day: "numeric" });
