@@ -62,9 +62,18 @@ that is spent, Console's site out of reach, or a model that fails) the person is
 
 ## Talking with the house
 
-The microphone beside the chat box starts a voice call with Console's agent. Talk, and it answers aloud; talk
-over it and it stops. What was said stays in one chat, like typed messages. **End call** hangs up, and so does
-a minute of silence. The microphone is on only during a call, and it needs an https address (Console's site has one).
+Console's main screen listens from the moment it's open, in a browser and in the apps. Talk, and it answers aloud; talk
+over it and it stops. What was said goes into the chat on the screen, like typed messages.
+
+- **The small floating microphone mutes it**, and turns it on again. That's your own setting, kept with your account on the
+  box: mute it once and it's muted in every browser and app you use, now and next time.
+- **The edges of the screen glow** orange while it hears sound and blue while Console speaks.
+- Muted, or with another page or app in front, the microphone is let go of. Some browsers hold sound back until the page is
+  touched: the button then says **Tap to start**. It needs an https address (Console's site has one).
+- It answers whoever it hears, the television too, until you teach it your voice ("Only listening to you" below).
+
+A Console chat card on another dashboard has no open microphone: the button beside its box starts a voice call, and
+**End call** or a minute of silence ends it.
 
 When an answer is going to take a while, typed or spoken, Console says so first in a few words that fit the request
 ("Good question. Let me figure that out."), then gives the answer when it has it. A quick answer comes on its own. The

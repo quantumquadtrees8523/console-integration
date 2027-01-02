@@ -26,6 +26,11 @@
 //
 // Three ways in, side by side: type, speak into the box (Dictation), or talk and hear the answer (Call).
 //
+// The main screen listens from the moment it's open (owner, 2027-01-01: "the audio should be default listening"): talk and
+// it answers, with the chat still there to read and type in. One small button floating over it mutes it. Muted or not is
+// the person's own setting, kept on the box with their account (LISTENS), so it's the same in every browser and app, the
+// next time and right away. The microphone is open only while this page is what's on the screen.
+//
 // A chat can have several turns at once: what's said while Console is still answering in it goes beside that, with
 // what is known so far (overlap.py). `_lives` holds the turns this card is watching.
 import { firstName, halts, hello, houseLine } from "./console-hearth.js";
@@ -41,10 +46,13 @@ const REPLIES = 50;   // a chat's replies, read at a time
 const OPENING = 2;    // a chat's opening in the feed: what was asked and the reply (history.py)
 const REFRESH_MS = 5 * 60 * 1000;
 const ASK = "Ask Console";
+const LISTENS = "console_listens";      // the person's own (frontend/set_user_data): false is muted, anything else listens
 const SAY_MS = 10 * 60 * 1000;          // how long a question with buttons waits for its answer (extras.py)
 const LAST = "console-chat-last";       // the chat that was on screen, so a look at the house and back finds it
+const TOUCHES = ["click", "keydown", "touchend"];
 const LAST_MS = 30 * 60 * 1000;
 const MIC = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-3.1A7 7 0 0 0 19 11h-2z"/></svg>`;
+const MIC_OFF = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 11.2V5a3 3 0 0 0-5.9-.8L15 10.1zM4.3 3 3 4.3l6 6V11a3 3 0 0 0 4.1 2.8l1.5 1.5A5 5 0 0 1 7 11H5a7 7 0 0 0 6 6.9V21h2v-3.1a7 7 0 0 0 3-1.1L19.7 21 21 19.7zM19 11h-2c0 .7-.1 1.3-.4 1.9l1.5 1.5c.6-1 .9-2.2.9-3.4z"/></svg>`;
 const TALK = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 3h2v18h-2zM7 7h2v10H7zm8 0h2v10h-2zM3 10h2v4H3zm16 0h2v4h-2z"/></svg>`;
 const STOP = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>`;
 const SEND = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 20V7.8l-5.6 5.6L4 12l8-8 8 8-1.4 1.4L13 7.8V20z"/></svg>`;
@@ -136,6 +144,7 @@ const STYLE = `
   button.dictate { background: none; color: var(--secondary-text-color); }
   button.dictate.on { color: var(--text-primary-color, #fff); background: var(--error-color, #db4437); box-shadow: 0 0 0 calc(var(--level, 0) * 10px) color-mix(in srgb, var(--error-color, #db4437) 30%, transparent); }
   form svg { width: 22px; height: 22px; fill: currentColor; }
+  .ears:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
   button.halt[disabled] { opacity: .5; cursor: default; }
   button:focus-visible, a:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
   .note { padding: 6px 20px 0; font-size: 14px; color: var(--error-color, #db4437); }
@@ -177,7 +186,12 @@ const STYLE = `
   [data-view=feed] .foot .open { display: block; order: -1; flex: 1; min-width: 0; min-height: 52px; text-align: start; font-size: 16px; font-weight: 400; color: var(--primary-text-color); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   [data-view=feed] .foot span { flex: none; } [data-view=feed] .foot button { min-height: 44px; }
   [data-view=start] > .log, [data-view=chat] .post:not(.now), [data-view=chat] .top, [data-view=chat] .view, [data-view=chat] .reply,
-  [data-view=chat] > .strip, [data-view=feed] > .strip, [data-view=start] form .call { display: none !important; }
+  [data-view=chat] > .strip, [data-view=feed] > .strip, [data-view] form .call, .live form .dictate { display: none !important; }
+  .ears { position: absolute; z-index: 4; right: max(12px, env(safe-area-inset-right, 0px)); top: 60px; display: inline-flex; align-items: center; gap: 6px; min-width: 44px; height: 44px; padding: 0 11px; box-sizing: border-box;
+          border: 1px solid var(--divider-color); border-radius: 22px; background: var(--card-background-color, #fff); color: var(--secondary-text-color); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; box-shadow: 0 6px 20px -8px rgba(0, 0, 0, .35); }
+  ha-card[data-view] > .ears { width: auto; margin: 0; } .ears svg { width: 20px; height: 20px; fill: currentColor; flex: none; }
+  @media (max-width: 860px) { ha-card[data-view=chat] > .log, ha-card[data-view=feed] > .log { padding-top: 64px; } }   /* the first words aren't under it */
+  .live .ears { color: var(--text-primary-color, #fff); background: var(--primary-color); border-color: transparent; }
   [data-view=start] > .welcome { display: flex; flex: 1; min-height: 0; overflow-y: auto; flex-direction: column; align-items: center; justify-content: safe center; text-align: center; padding: 0 20px 12px; }
   .welcome h1 { margin: 0; font-family: "Fraunces", ui-serif, Georgia, serif; font-weight: 400; letter-spacing: -.01em; font-size: clamp(30px, 8vw, 44px); line-height: 1.12; }
   .welcome h1 em { color: var(--primary-color); }
@@ -338,16 +352,20 @@ class ConsoleChatCard extends HTMLElement {
     if (this._sheet) this._sheet.hass = hass;
     const sensor = hass.states[SENSOR];
     const key = sensor ? `${sensor.state}|${sensor.attributes.banner || ""}` : "none";
-    if (key !== this._banner) { this._banner = key; this._drawBanner(sensor); }
+    if (key !== this._banner) { this._banner = key; this._drawBanner(sensor); if (this._loaded) this._tune(); }   // it may be able to listen now
     if (this._front) { this._greet(); this.shadowRoot.querySelector("console-homes").hass = hass; }
     if (first) this._start();
   }
 
   connectedCallback() {
-    if (this._loaded) this._follow_tasks();
+    if (this._loaded) { this._follow_tasks(); this._follow_listening(); }
+    if (!this._touched) {   // a browser may hold sound back until the page is touched: any touch will do
+      this._touched = () => { if (this._audio && this._audio.state !== "running") this._audio.resume().catch(() => {}); };
+      for (const kind of TOUCHES) window.addEventListener(kind, this._touched, true);
+    }
     if (!this._timer) this._timer = setInterval(() => { if (!this._busy && document.visibilityState === "visible") this._loadSuggested(); }, REFRESH_MS);
     if (!this._onVisible) {
-      this._onVisible = () => { if (document.visibilityState === "visible" && this._loaded) this._resync(); };
+      this._onVisible = () => { this._tune(); if (document.visibilityState === "visible" && this._loaded) this._resync(); };
       document.addEventListener("visibilitychange", this._onVisible);
     }
   }
@@ -355,6 +373,10 @@ class ConsoleChatCard extends HTMLElement {
   disconnectedCallback() {
     if (this._web) this._web.close();
     if (this._call && this._call.end) this._call.end();
+    if (this._ear) this._ear.end();
+    if (this._audio) { this._audio.close().catch(() => {}); this._audio = null; }
+    if (this._setting) { const stop = this._setting; this._setting = null; try { stop(); } catch (e) { /* already closed */ } }
+    if (this._touched) { for (const kind of TOUCHES) window.removeEventListener(kind, this._touched, true); this._touched = null; }
     if (this._dictation) this._dictation.stop();
     clearInterval(this._timer); this._timer = null;
     clearTimeout(this._later);
@@ -367,7 +389,7 @@ class ConsoleChatCard extends HTMLElement {
   async _start() {
     // When the connection to Home Assistant comes back (the phone woke up, the Wi-Fi returned), read the
     // chat again from the box: the turn that was running went on without this card.
-    this._hass.connection.addEventListener("ready", () => { if (this._loaded) this._resync(true); });
+    this._hass.connection.addEventListener("ready", () => { if (this._loaded) { this._resync(true); this._tune(); } });
     try { this._welcome = (await this._ws({ type: "console/status" })).onboarding || {}; } catch (e) { this._welcome = {}; }
     this._follow_tasks();
     if (this._front && this._hass.user && this._hass.user.is_admin) this._pick();
@@ -376,6 +398,7 @@ class ConsoleChatCard extends HTMLElement {
     if (this._front) this._current = this._lastChat();
     await this._loadFeed();
     this._loaded = true;
+    if (this.isConnected) this._follow_listening();
     this._bottom();
     this._draft();
   }
@@ -401,6 +424,7 @@ class ConsoleChatCard extends HTMLElement {
         <div class="log" role="log" aria-live="polite"><div class="top"></div>${this._front ? "" : `<div class="hello"></div>`}</div>
         <div class="welcome"><h1></h1><p class="now" role="status"></p>${this._front ? `<div class="hello"></div>` : ""}
           <button class="orb" type="button" aria-label="Talk to Console">${TALK}</button><p class="hint" aria-hidden="true">Tap to talk</p></div>
+        ${this._front ? `<button class="ears" type="button"></button>` : ""}
         <div class="strip suggested" hidden><div class="row" role="group" aria-label="Suggestions"></div></div>
         <div class="tasks" role="group" aria-label="What Console is working on" hidden></div>
         <div class="note" role="alert" hidden></div>
@@ -423,18 +447,19 @@ class ConsoleChatCard extends HTMLElement {
     const submit = async () => {
       if (this._dictation) await this._dictation.stop();   // the last words said are part of it
       const text = area.value.trim();
-      if (this._running && halts(text)) { area.value = ""; this._sized(); this._halt(); return; }
+      if ((this._running && halts(text)) || (this._aloud() && halts(text))) { area.value = ""; this._sized(); this._stop(); return; }
       if (text && this._free(this._on()) && this._loaded) { area.value = ""; this._sized(); this._send(text, this._on()); }
     };
     root.querySelector("form").addEventListener("submit", (event) => { event.preventDefault(); submit(); });
-    area.addEventListener("keydown", (event) => { if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); submit(); } if (event.key === "Escape" && this._running) this._halt(); });
-    root.querySelector("button.halt").addEventListener("click", () => this._halt());
+    area.addEventListener("keydown", (event) => { if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); submit(); } if (event.key === "Escape" && (this._running || this._aloud())) this._stop(); });
+    root.querySelector("button.halt").addEventListener("click", () => this._stop());
     area.addEventListener("input", () => { this._note(""); this._sized(); });
     root.addEventListener("console-say", (event) => {
       const at = event.composedPath()[0], post = [...this._posts.values()].find((p) => p.node.contains(at)) || this._on();
       if (this._free(post) && this._loaded) this._send(event.detail, post);
     });
-    for (const talk of root.querySelectorAll("button.call, button.orb")) talk.addEventListener("click", () => this._talk());
+    for (const talk of root.querySelectorAll("button.call, button.orb, button.ears")) talk.addEventListener("click", () => (this._front ? this._mute() : this._talk()));
+    if (this._front) this._draw_ears();
     root.querySelector("button.dictate").addEventListener("click", () => this._dictate());
     root.querySelector(".bar .pick").addEventListener("click", () => this._open_picker(root.querySelector(".picker").hidden));
     root.addEventListener("pointerdown", (event) => { if (!root.querySelector(".picker").hidden && !event.composedPath().some((n) => n.classList && (n.classList.contains("picker") || n.classList.contains("pick")))) this._open_picker(false); });
@@ -493,7 +518,7 @@ class ConsoleChatCard extends HTMLElement {
     const area = this._area, form = area.form, some = Boolean(area.value.trim());
     area.style.height = "auto";
     area.style.height = area.value ? `${Math.min(area.scrollHeight + 2, 140)}px` : "";
-    form.querySelector(".halt").hidden = !this._running;
+    form.querySelector(".halt").hidden = !this._running && !this._aloud();
     form.querySelector(".send").hidden = !some || !this._free(this._on());
     form.querySelector(".call").hidden = some || Boolean(this._running);
   }
@@ -520,6 +545,10 @@ class ConsoleChatCard extends HTMLElement {
     this._sized();
     if (had && !post && matchMedia("(pointer: fine)").matches) this._area.focus({ preventScroll: true });
   }
+
+  // Whether Console is reading a reply aloud, and the Stop for all of it: the words, and what is still being answered.
+  _aloud() { return Boolean(this._ear && this._ear.saying); }
+  _stop() { if (this._ear) this._ear.stop(); if (this._running) this._halt(); }
 
   // Stop. The turn ends on the box, and its own reply says what was already done. Closing the card isn't a Stop.
   // `live`: that turn alone.
@@ -615,16 +644,17 @@ class ConsoleChatCard extends HTMLElement {
     const show = (on) => { button.classList.toggle("on", on); button.setAttribute("aria-pressed", String(on)); button.title = on ? "Stop listening" : "Speak instead of typing"; area.placeholder = on ? "Listening…" : ASK; button.style.setProperty("--level", 0); };
     this._note(""); show(true);
     this._dictation = { stop: () => Promise.resolve() };   // held while the page fetches the code
+    this._tune();   // one of them has the microphone at a time
     try {
       const { Dictation } = await import("./console-call.js");
       this._dictation = new Dictation({
         audio, language: this._hass.language, fetch: (path, options) => this._hass.fetchWithAuth(path, options),
         wrote: (text) => { area.value = `${area.value.trimEnd()} ${text}`.trimStart(); this._sized(); area.scrollTop = area.scrollHeight; },
         level: (level) => button.style.setProperty("--level", level),
-        ended: (why) => { this._dictation = null; show(false); if (why) this._note(why); area.focus(); },
+        ended: (why) => { this._dictation = null; show(false); if (why) this._note(why); area.focus(); this._tune(); },
       });
       await this._dictation.start();
-    } catch (error) { console.warn("console: couldn't listen", error); this._dictation = null; show(false); audio.close().catch(() => {}); this._note("I can't listen right now. You can still type."); }
+    } catch (error) { console.warn("console: couldn't listen", error); this._dictation = null; show(false); audio.close().catch(() => {}); this._note("I can't listen right now. You can still type."); this._tune(); }
   }
 
   _drawBanner(sensor) {
@@ -1215,19 +1245,81 @@ class ConsoleChatCard extends HTMLElement {
     return post;
   }
 
-  // A voice call (console-call.js): what's said goes into one chat, like messages typed there.
-  async _talk() {
-    if (this._call || !this._loaded) return;
-    if (this._dictation) this._dictation.stop();
-    const Audio = window.AudioContext || window.webkitAudioContext;
-    const audio = new Audio();   // made and woken in the tap itself, or a phone won't let it play
-    audio.resume().catch(() => {});
-    this._call = {};
+  // --- listening from the start (console-call.js, an ambient Call) ---------------------------------------
+
+  // The person's own setting, and every change to it, from whichever browser or app. If it can't be read, nothing listens:
+  // they may have muted it.
+  async _follow_listening() {
+    if (!this._front || this._setting) return;
+    const mine = this._setting = () => {};
+    const told = ({ value }) => { this._listens = value !== false; this._tune(); };
+    try {
+      const stop = await this._hass.connection.subscribeMessage(told, { type: "frontend/subscribe_user_data", key: LISTENS });
+      if (this._setting === mine) this._setting = stop; else stop();
+    } catch (e) { if (this._setting === mine) this._setting = null; }
+  }
+
+  _wanted() { return Boolean(this._front && this._listens && !this._refused && this.isConnected && document.visibilityState === "visible" && !this._dictation); }
+
+  // Listen, or stop listening, whichever is wanted now. `tapped`: they're waiting for it, so what's wrong is said.
+  async _tune(tapped) {
+    if (!this._front) return;
+    if (!this._wanted()) { if (this._ear) this._ear.listen(false); this._draw_ears(); return; }
+    try {
+      if (!this._audio) {   // made in the tap itself when there was one, or a phone won't let it play
+        const audio = this._audio = new (window.AudioContext || window.webkitAudioContext)();
+        audio.addEventListener("statechange", () => this._draw_ears());
+      }
+      if (this._audio.state !== "running") this._audio.resume().catch(() => {});
+      const { Call } = await import("./console-call.js");
+      if (!this._wanted()) return;
+      if (!this._ear) {
+        this._ear = new Call({
+          ambient: true, host: this.shadowRoot.querySelector("ha-card"), audio: this._audio, ask: this._asks(true), halt: () => this._halt(), language: this._hass.language,
+          fetch: (path, options) => this._hass.fetchWithAuth(path, options), changed: () => { this._draw_ears(); this._sized(); }, trouble: (text) => this._note(text), ended: () => { this._ear = null; },
+        });
+      }
+      await this._ear.listen(true);
+      if (tapped) this._note("");
+    } catch (error) {
+      this._refused = Boolean(error.refused);   // the browser asked them, and they said no: it's asked again only when they tap
+      if (tapped) this._note(error.message || "I can't listen right now. You can still type.");
+    }
+    this._draw_ears();
+  }
+
+  // The one button. Muted for good, or listening again; and when it should be listening and isn't, another try.
+  async _mute() {
+    const live = Boolean(this._ear && this._ear.live);
+    if (this._listens && !live) { this._refused = false; this._tune(true); return; }
+    this._listens = !live; this._refused = false;
+    this._tune(true);
+    try { await this._ws({ type: "frontend/set_user_data", key: LISTENS, value: this._listens }); }
+    catch (e) { this._note("That's only for now: I couldn't save it. Check the connection and try again."); }
+  }
+
+  // Says what is so, never what was asked for: it looks like listening only when somebody would be heard.
+  _draw_ears() {
+    const root = this.shadowRoot, button = root.querySelector(".ears"), orb = root.querySelector(".orb");
+    if (!button) return;
+    const live = Boolean(this._ear && this._ear.live), held = Boolean(!live && this._ear && this._ear.mic && this._ear.mic.stream), key = `${live}|${held}|${this._listens}`;
+    if (key === this._ears) return;
+    this._ears = key;
+    root.querySelector("ha-card").classList.toggle("live", live);
+    button.innerHTML = `${live ? MIC : MIC_OFF}${held ? "<span>Tap to start</span>" : ""}`;
+    for (const one of [button, orb]) { one.setAttribute("aria-label", live ? "Mute. Console is listening" : "Talk to Console"); one.title = live ? "Mute" : "Listen"; }
+    root.querySelector(".hint").textContent = live ? "Listening. Just talk." : held ? "Tap anywhere, then just talk" : this._listens === false ? "Muted. Tap to talk" : "Tap to talk";
+  }
+
+  // Sends what was said, one thing after another, and brings back the reply. A call stays with the chat it began in;
+  // listening beside the chat (`follow`) goes on with whichever is on the screen.
+  _asks(follow) {
     let post = this._on();   // the chat on screen goes on aloud
     let line = Promise.resolve();   // one is sent after another, though they're answered side by side
-    const ask = (text, on) => {
+    return (text, on) => {
       const send = async (call) => {
-        if (post && post.id) post = this._posts.get(post.id) || null;   // the feed may have been drawn again, or the chat deleted
+        if (follow) post = this._on();
+        else if (post && post.id) post = this._posts.get(post.id) || null;   // the feed may have been drawn again, or the chat deleted
         for (let i = 0; !this._free(post) && i < 240; i++) await new Promise((go) => setTimeout(go, 50));   // a new chat learns its id with its first event
         post = (await this._send(text, post, call)) || null;
         if (!post) throw new Error("That didn't go through. Say it again.");
@@ -1238,6 +1330,17 @@ class ConsoleChatCard extends HTMLElement {
         line = line.then(() => send(call)).catch((error) => { clearTimeout(late); reject(error); });
       });
     };
+  }
+
+  // A voice call (console-call.js): what's said goes into one chat, like messages typed there.
+  async _talk() {
+    if (this._call || !this._loaded) return;
+    if (this._dictation) this._dictation.stop();
+    const Audio = window.AudioContext || window.webkitAudioContext;
+    const audio = new Audio();   // made and woken in the tap itself, or a phone won't let it play
+    audio.resume().catch(() => {});
+    this._call = {};
+    const ask = this._asks();
     try {
       const { Call } = await import("./console-call.js");
       this._call = new Call({
@@ -1247,7 +1350,7 @@ class ConsoleChatCard extends HTMLElement {
           const { Lesson } = await import("./console-voice.js");
           new Lesson({ host: document.body, fetch: (path, options) => this._hass.fetchWithAuth(path, options), ended: () => {} });
         },
-        ended: () => { this._call = null; if (this.isConnected) { this.shadowRoot.querySelector(this._view === "start" ? "button.orb" : "button.call").focus(); this._bottom(); } },
+        ended: () => { this._call = null; if (this.isConnected) { this.shadowRoot.querySelector("button.call").focus(); this._bottom(); } },
       });
       await this._call.start();
     } catch (error) { console.warn("console: the call didn't start", error); this._call = null; audio.close().catch(() => {}); }

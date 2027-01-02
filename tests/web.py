@@ -89,21 +89,40 @@ PAGES = {
         const bar = window.bar = new Screen({ host: document.querySelector("#card"), ws, ask, failed: said });
         await bar.show("p1", "working"); bar.step("k", { title: "Opening Lights" }); document.title = "Ready";</script>""",
     # The whole chat card, with the same bar in it: the card's own rules once hid the picture, and the bar alone didn't show it.
-    "/chat-card": """<title>Chat</title><body style="margin:0;height:100vh"><script type="module">
+    "/chat-card": """<title>Chat</title><body style="margin:0;height:100vh;--primary-color:#d97230;--divider-color:#dfd6cb;--secondary-background-color:#ede5d9;--secondary-text-color:#74665b"><script type="module">
         customElements.define("ha-card", class extends HTMLElement {});
         await import("/www/console-chat-card.js");
+        // ?talks: a house that can hear. The microphone is a tone that `speak` turns up, and what is said is always `says`.
+        const talks = location.search === "?talks"; window.says = "Lights on"; window.mics = [];
+        const made = new AudioContext(), tone = made.createOscillator(), mouth = made.createGain(); mouth.gain.value = 0; tone.connect(mouth); tone.start();
+        if (talks) navigator.mediaDevices.getUserMedia = async () => {
+          if (window.deny) throw new DOMException("no", "NotAllowedError");
+          const to = made.createMediaStreamDestination(); mouth.connect(to); mics.push(to.stream.getTracks()[0]); return to.stream; };
+        window.hearing = () => mics.filter((track) => track.readyState === "live").length;
+        window.speak = async (ms) => { await made.resume(); mouth.gain.value = .5; await new Promise((go) => setTimeout(go, ms)); mouth.gain.value = 0; };
+        window.sides = () => { const e = document.querySelector(".console-edges"); return e ? ["in", "out"].filter((s) => Number(e.shadowRoot.querySelector("." + s).style.opacity) > 0).join() : "none"; };
+        window.ears = () => inside(".ears").getAttribute("aria-label") + "|" + inside(".ears").textContent;
+        const voice = async (path, init) => {
+          if (path.endsWith("/hear")) return Response.json(init ? { text: says, ms: 1 } : { ok: true, known: false });
+          if (!path.endsWith("/say")) return Response.json({ ok: true });
+          const off = new OfflineAudioContext(1, 16000, 16000), o = off.createOscillator(); o.connect(off.destination); o.start();
+          const { wav } = await import("/www/console-call.js"); return new Response(wav([(await off.startRendering()).getChannelData(0)]), { headers: { "Content-Type": "audio/wav" } }); };
         const phone = location.search === "?phone"; let state = "working", open = true;
         const hass = { states: {}, user: { name: "Ada", is_admin: false }, language: "en", themes: {}, panels: {},
-          connection: { addEventListener() {}, subscribeMessage: async (told, m) => { if (m.type === "console/chat") window.tell = told; return () => {}; } },
-          fetchWithAuth: async () => { if (!open) return new Response(null, { status: 410 });
+          connection: { addEventListener() {}, subscribeMessage: async (told, m) => {
+              if (m.type === "console/chat") { window.tell = told; window.asked = [...(window.asked || []), m.text]; }
+              if (m.type === "frontend/subscribe_user_data" && talks) { window.setting = told; told({ value: JSON.parse(localStorage.getItem(m.key)) }); }
+              return () => {}; } },
+          fetchWithAuth: async (path, init) => { if (talks) return voice(path, init); if (!open) return new Response(null, { status: 410 });
             const c = document.createElement("canvas"); c.width = phone ? 720 : 1280; c.height = phone ? 1280 : 860; c.getContext("2d").fillRect(0, 0, 9, 9);
             return new Response(await new Promise((done) => c.toBlob(done)), { status: 200 }); },
           callWS: async (m) => { const what = m.type;
+            if (what === "frontend/set_user_data") { localStorage.setItem(m.key, JSON.stringify(m.value)); setting({ value: m.value }); return {}; }
             if (what === "console/browser/view") return open ? { open, state, site: "Luigi", seconds: 540, ...(phone ? { phone, theirs: state !== "working" } : { pictures: true, live_url: "https://live.invalid/" }) } : { open };
             if (what === "console/browser/drive") { state = m.mine ? "yours" : "working"; setTimeout(() => tell({ kind: "browser", id: "b1", state })); return { open }; }
             return what === "console/chat/feed" ? { chats: [], from: 0, more: false, total: 0 } : {}; } };
         const card = document.createElement("console-chat-card"); card.setConfig({ front: true, title: "" }); document.body.append(card); card.hass = hass;
-        const inside = (s) => card.shadowRoot.querySelector(s);
+        const inside = window.inside = (s) => card.shadowRoot.querySelector(s);
         window.size = (s) => { const e = inside(s); if (!e) return null; const b = e.getBoundingClientRect(); return e.checkVisibility() ? [Math.round(b.width), Math.round(b.height)] : [0, 0]; };
         window.tap = (name) => [...card.shadowRoot.querySelectorAll(".web button")].find((b) => [b.textContent, b.getAttribute("aria-label")].includes(name)).click();
         window.words = () => (inside(".web") || { textContent: "no bar" }).textContent;

@@ -32,8 +32,15 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   box). The Devices card shows the main control someone chose on a device's screen, and the House screens leave
   out what was hidden there.
 - Three ways in, one microphone (`www/console-call.js`): type, speak into the box (`Dictation`: the words are
-  written at each pause, to read over and send) or talk and hear the answer (`Call`). It's open only from a tap
-  until it stops, and what's heard is never kept as sound.
+  written at each pause, to read over and send) or talk and hear the answer (`Call`). What's heard is never kept as sound.
+- **The main screen listens by default** (owner, 2027-01-01: "the audio should be default listening", "a small floating mute
+  vs no mute button", "persist across sessions and apps", "the outsides of the screen to flash to indicate the audio in and
+  audio out"). It's the same `Call` with `ambient`, beside the chat. Muted or not is the person's own, in Home Assistant's
+  user data (`console_listens`; only `false` is muted), and every open screen follows it at once; when it can't be read,
+  nothing listens. Muted, hidden or on another page, the microphone is closed, never only ignored. The button shows whether
+  somebody would be heard, never what was asked for. `Edges` glows for every call, orange in and blue out, and is smoothed on
+  purpose: don't make it blink. Anywhere else the microphone is open only from a tap until it stops, and one thing has it at a
+  time: whatever else opens it on that screen calls `_tune` first and after.
 - **A call listens to the person whose account it is** (owner, 2026-12-24: "only i can get the agent to do something",
   "when there is cross talk the agent ignores people who are not me"; `voices.py`, `voiceprint.py`,
   `www/console-voice.js`). Once someone taught it their voice, every recording from their account goes through
