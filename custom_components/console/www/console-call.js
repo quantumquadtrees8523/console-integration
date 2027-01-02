@@ -2,6 +2,11 @@
 // thing the person says as a message in one chat, and reads the reply aloud. The house turns speech into
 // words and back (voice.py). The microphone is on only from the tap that starts a call until it ends.
 //
+// On Console's main screen there is nothing to start (owner, 2027-01-01: "the audio should be default listening"): the
+// same call runs beside the chat (`ambient`), with no screen of its own, and listens until the person mutes it. Muted
+// means the microphone is let go of, not just ignored. Every call glows at the edges of the screen (Edges): one colour
+// for what it hears, another for what it says.
+//
 // How a request turned out is heard before there are words for it: a sound of its own for done, didn't work and
 // needs something from you. They are files (sounds/, made by scripts/make_sounds.py), fetched when the call starts,
 // and so is the word "Done": nothing is asked of a model for them. When the answer will take a while, Console says so
@@ -102,7 +107,38 @@ const TAP = `registerProcessor("console-ear", class extends AudioWorkletProcesso
   }
 });`;
 
+// The edges of the screen while there is sound: "in" is somebody speaking, "out" is Console. It follows how loud it is, and
+// comes up at once but goes down slowly: a glow that breathes, never one that flickers (no more than three flashes a second
+// is the limit for people who get seizures from them). Two colours that are also told apart by people who mix up red and
+// green, and two shapes: a line for in, a wide glow for out. It lies over the page and takes no taps.
+const FADES = 0.94;           // what is left of the glow after each 20 ms of quiet
+export class Edges {
+  constructor() {
+    this.node = document.createElement("div"); this.node.setAttribute("aria-hidden", "true"); this.node.className = "console-edges";
+    this.node.attachShadow({ mode: "open" }).innerHTML = `<style>
+      :host { position: fixed; inset: 0; z-index: 2147483000; pointer-events: none; }
+      div { position: absolute; inset: 0; opacity: 0; transition: opacity .2s linear; }
+      .in { box-shadow: inset 0 0 0 4px #e78a45, inset 0 0 26px 4px #e78a4599; } .out { box-shadow: inset 0 0 48px 8px #4f86f7cc; }</style>
+      <div class="in"></div><div class="out"></div>`;
+    this.sides = { in: this.node.shadowRoot.querySelector(".in"), out: this.node.shadowRoot.querySelector(".out") };
+    this.calm = matchMedia("(prefers-reduced-motion: reduce)"); this.kind = ""; this.level = 0;
+    document.body.appendChild(this.node);
+  }
+  show(kind, level = 0) {
+    const was = this.kind;
+    if (!kind && !was) return;
+    if (kind !== was) { if (was) this.sides[was].style.opacity = 0; this.kind = kind; this.level = 0; this.shown = -1; this.at = performance.now(); }
+    if (!kind) return;
+    const now = performance.now();
+    this.level = Math.max(Math.min(1, level), this.level * FADES ** ((now - this.at) / 20)); this.at = now;
+    const glow = this.calm.matches ? 0.7 : 0.4 + 0.6 * this.level;
+    if (Math.abs(glow - this.shown) > 0.02) { this.shown = glow; this.sides[kind].style.opacity = glow.toFixed(2); }
+  }
+  remove() { this.node.remove(); }
+}
+
 export const STYLE = `
+  :host([ambient]) { display: none !important; }
   :host { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 20px; box-sizing: border-box;
           background: var(--card-background-color, #fff); color: var(--primary-text-color); text-align: center; }
   .orb { width: 112px; height: 112px; border-radius: 50%; background: var(--primary-color); transform: scale(calc(1 + var(--level, 0) * .35)); transition: transform .08s linear, opacity .3s; }
@@ -133,7 +169,7 @@ export class Mic {
     if (!navigator.mediaDevices || !window.AudioWorkletNode) throw new Error("This page can't use the microphone. Open the house at its https address.");
     let stream;
     try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
-    catch (error) { throw error.name === "NotAllowedError" || error.name === "NotFoundError" ? new Error("I need the microphone. Allow it for this site or app, then try again.") : error; }
+    catch (error) { throw error.name === "NotAllowedError" || error.name === "NotFoundError" ? Object.assign(new Error("I need the microphone. Allow it for this site or app, then try again."), { refused: true }) : error; }
     if (this.closed) { stream.getTracks().forEach((track) => track.stop()); return; }
     this.stream = stream;
     const url = URL.createObjectURL(new Blob([TAP], { type: "text/javascript" }));
@@ -169,6 +205,9 @@ async function hear(fetch, frames, language, anyone = false) {
   const text = tidy(heard.text || "", language);
   return { text: /[\p{L}\p{N}]/u.test(text) ? text : "", who: heard.who, way: heard.ms === undefined ? undefined : Math.max(0, Math.round(performance.now() - began - heard.ms)) };
 }
+// What the words come out as when there weren't any: a door, a cough or music, to the model that turns speech into words.
+// A microphone that is always on hears plenty of them, and none needs an answer.
+const NOTHING_SAID = /^(?:you|bye|thank you|thanks|thank you (?:so|very) much|thanks for watching|thank you for watching)[\s.!]*$/i;
 const LEFT = { other: "That didn't sound like you, so I left it.", unsure: "I couldn't tell if that was you. Say a bit more." };
 
 // What was said, as it would be written: without the ums. English only: "um" is a word in German and Portuguese.
@@ -231,10 +270,12 @@ function ownVoice(language) {
 
 // `ask(text, { progress, first, outcome })` sends one message and resolves to the reply, telling meanwhile what is being
 // done, what to say `first` when the reply will take a while, and how it turned out ("done", "failed", "asks"), and putting a `halt` there that stops that one alone; `halt()` stops what is being answered (the reply then says what was already
-// done), and `fetch(path, options)` is signed in.
+// done), and `fetch(path, options)` is signed in. `ambient`: with no screen of its own, never hanging up, and opened and
+// closed by `listen`; `changed()` is told when what it's doing changes, and `trouble(text)` what went wrong ("": nothing).
 export class Call {
-  constructor({ host, audio, ask, halt, fetch, language, ended, learn }) {
-    Object.assign(this, { host, audio, ask, halt, fetch, language, ended, learn });
+  constructor({ host, audio, ask, halt, fetch, language, ended, learn, ambient = false, changed = () => {}, trouble = () => {} }) {
+    Object.assign(this, { host, audio, ask, halt, fetch, language, ended, learn, ambient, changed, trouble });
+    this.edges = new Edges();
     this.anyone = false; this.left = 0; this.doubt = null;
     this.ear = new Ear(); this.muted = false; this.over = false; this.heard = Date.now();
     this.jobs = new Set(); this.line = Promise.resolve(); this.sounds = {}; this.quietUntil = 0;
@@ -244,14 +285,30 @@ export class Call {
       <button class="all small" type="button" hidden>Hear everyone on this call</button>
       <button class="me small" type="button" hidden>Only listen to me</button>
       <div class="buttons"><button class="mute" type="button" aria-pressed="false">Mute</button><button class="halt" type="button" hidden>Stop</button><button class="end" type="button">End call</button></div>`;
-    this.node.setAttribute("role", "dialog"); this.node.setAttribute("aria-label", "Voice call with Console");
+    if (ambient) this.node.setAttribute("ambient", "");
+    else { this.node.setAttribute("role", "dialog"); this.node.setAttribute("aria-label", "Voice call with Console"); }
     this.$ = (query) => this.node.shadowRoot.querySelector(query);
     this.$(".end").addEventListener("click", () => this.end());
     this.$(".mute").addEventListener("click", () => this.mute());
     this.$(".halt").addEventListener("click", () => this.stop());
     this.$(".me").addEventListener("click", () => { this.end(); this.learn(); });
     this.$(".all").addEventListener("click", () => { this.anyone = true; this.$(".all").hidden = true; this.$(".end").focus(); this.heard = Date.now(); this._draw("I'll listen to everyone until this call ends."); });
-    host.appendChild(this.node); this.$(".end").focus();
+    host.appendChild(this.node);
+    if (ambient) { this.muted = true; this.state = "listening"; this._ready(); } else this.$(".end").focus();
+  }
+
+  // Whether it can hear somebody now: a browser may hold the sound back until the page has been touched.
+  get live() { return Boolean(this.mic && this.mic.stream && !this.muted && !this.over && this.audio.state === "running"); }
+
+  // An ambient call opens the microphone, or lets go of it. What is being said or answered goes on either way.
+  async listen(yes) {
+    if (this.over || yes === Boolean(this.mic)) return;
+    this.muted = !yes; this.ear.reset(); this.cut = false; this.doubt = null; this.guess = null; this._loud(1);
+    if (!this.saying) this.edges.show("");
+    if (!yes) { this.mic.close(); this.mic = null; this.changed(); return; }
+    const mic = this.mic = new Mic({ audio: this.audio, fetch: this.fetch, heard: (samples) => this._frame(samples), ended: () => { if (this.mic === mic) this.listen(false); } });
+    try { await mic.open(); } catch (error) { mic.close(); if (this.mic !== mic) return; this.mic = null; this.muted = true; throw error; }
+    this.changed();
   }
 
   async start() {
@@ -288,6 +345,7 @@ export class Call {
     if (this.saying) this._show("speaking", "Speaking", words);
     else if (this.jobs.size) this._show("thinking", this.step || "One moment", words);
     else { this.heard = Date.now(); this.step = ""; this._show("listening", this.muted ? "Muted" : "Listening", words); }
+    this.changed();
   }
 
   // Several at once: each can be stopped alone, by its words.
@@ -313,14 +371,39 @@ export class Call {
     const sound = this.sounds[name];
     if (!sound || this.over) return;
     const source = this.audio.createBufferSource();
-    source.buffer = sound; source.connect(this.audio.destination); source.start();
+    source.buffer = sound; source.connect(this._out()); source.start();
     this.quietUntil = performance.now() + sound.duration * 1000 + 100;   // so it isn't taken for somebody speaking
+    this._glow();
+  }
+
+  // Everything Console says goes through here, so how loud it is can be seen.
+  _out() {
+    if (!this.meter) { this.meter = this.audio.createAnalyser(); this.meter.fftSize = 512; this.meter.connect(this.audio.destination); }
+    return this.meter;
+  }
+
+  _sounding() { return !this.over && (Boolean(this.saying) || performance.now() < this.quietUntil); }
+
+  // The edges while Console is heard. A phone's own voice can't be measured: then they stay lit.
+  _glow() {
+    if (this.glowing) return;
+    this.glowing = true;
+    const wave = new Float32Array(512);
+    const look = () => {
+      if (!this._sounding()) { this.glowing = false; this.edges.show(""); return; }
+      let sum = 0;
+      if (this.meter) { this.meter.getFloatTimeDomainData(wave); for (const s of wave) sum += s * s; }
+      this.edges.show("out", window.speechSynthesis && speechSynthesis.speaking ? 0.5 : Math.sqrt(sum / wave.length) * 5);
+      requestAnimationFrame(look);
+    };
+    look();
   }
 
   _frame(samples) {
     if (this.over || this.muted || this.state === "stopped") return;
     const what = this.ear.frame(samples, Boolean(this.saying) || performance.now() < this.quietUntil);
     if (this.state === "listening") this.node.style.setProperty("--level", this.ear.level);
+    if (!this._sounding()) this.edges.show(this.ear.speaking ? "in" : "", this.ear.level);
     if (this.doubt || (this.saying && !this.saying.silent && this._picky())) { this._over(what); return; }
     if (what === "start") {
       if (!this._picky()) this.heard = Date.now();   // the television doesn't keep a call open
@@ -396,7 +479,8 @@ export class Call {
       const { text: heard, way, who } = got;
       if (this.over || job.silent) return;
       if (who) { left = LEFT[who]; this.left += 1; this.$(".all").hidden = this.left < HELP_AFTER; return; }
-      if (!heard) return;
+      if (!heard || (this.ambient && NOTHING_SAID.test(heard))) return;
+      this.trouble("");
       this.left = 0; this.$(".all").hidden = true;
       if (busy && halts(heard)) { this.jobs.delete(job); this.stop(); return; }
       took.hear_ms = lap(began);   // from their last word
@@ -415,6 +499,7 @@ export class Call {
       })).catch((error) => { trouble = error; }));
     } catch (error) { trouble = error; outcome("failed"); } finally {
       this.jobs.delete(job);
+      if (trouble && !job.silent && !this.over) this.trouble(trouble.message || "That didn't work. Say it again.");
       const quiet = left && !this.jobs.size && !this.saying;   // while something is going on, what's on the screen is about that
       this._draw(trouble && !job.silent ? trouble.message || "That didn't work. Say it again." : quiet ? left : undefined);
       if (left) this.heard = before;
@@ -434,9 +519,10 @@ export class Call {
 
   _play(sound) {
     return new Promise((resolve) => {
+      this._glow();
       if (!(sound instanceof AudioBuffer)) { sound.onend = sound.onerror = resolve; speechSynthesis.speak(sound); return; }
       const source = this.playing = this.audio.createBufferSource();
-      if (!this.volume) { this.volume = this.audio.createGain(); this.volume.connect(this.audio.destination); }
+      if (!this.volume) { this.volume = this.audio.createGain(); this.volume.connect(this._out()); }
       source.buffer = sound; source.connect(this.volume); source.onended = resolve; source.start();
     });
   }
@@ -512,6 +598,6 @@ export class Call {
 
   end() {
     if (this.over) return;
-    this.over = true; this._quiet(); this.node.remove(); this.ended();
+    this.over = true; this._quiet(); this.edges.remove(); this.node.remove(); this.ended();
   }
 }

@@ -28,7 +28,7 @@ const pretend = (hears) => {
   Object.assign(call, {
     ear: new Ear(), over: false, muted: false, state: "listening", language: "en", jobs: new Set(), line: Promise.resolve(), quietUntil: 0,
     sounds: { done: { chime: "done", duration: 0 }, failed: { chime: "failed", duration: 0 }, asks: { chime: "asks", duration: 0 }, "Done.": { say: "Done." } },
-    node: { style: { setProperty() {} } }, $: () => ({ textContent: "", classList: {}, replaceChildren() {} }), _hush() { log.push("hush"); if (this.finish) this.finish(); },
+    node: { style: { setProperty() {} } }, $: () => ({ textContent: "", classList: {}, replaceChildren() {} }), edges: { show() {} }, meter: {}, _glow() {}, changed() {}, trouble() {}, _hush() { log.push("hush"); if (this.finish) this.finish(); },
     audio: { destination: {}, createBufferSource: () => ({ connect() {}, start() { log.push(`sound ${this.buffer.chime}`); } }) },
     _load: async (text) => ({ say: text }), _play(sound) { log.push(`say ${sound.say}`); return new Promise((r) => { this.finish = r; if (!this.long) setTimeout(r, 1); }); },
     fetch: async (path, options) => { if (path.endsWith("/hear")) { log.push("heard"); const text = hears.shift(); return { ok: true, json: async () => ({ text, ms: 5 }) }; } log.push("timing"); call.timing = JSON.parse(options.body); return { ok: true }; },

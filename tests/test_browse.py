@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 from datetime import UTC, datetime, timedelta
 import json
 import logging
+import os
+from pathlib import Path
 import re
 import secrets
 from typing import Any
@@ -712,6 +715,86 @@ async def test_the_picture_is_really_seen_in_the_chat_and_stays_when_its_over(pa
     await soon("size('.w-glass img')", lambda got: got and got[0] > 150)
     await js("tap('Close')")
     assert await js("words()") == "no bar"
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+async def test_the_chat_listens_from_the_start_and_one_button_mutes_it_everywhere(page, site, width):
+    """Owner, 2027-01-01: "the audio should be default listening", "a small floating mute vs no mute button", "that button's
+    setting should persist across sessions and apps", "the outsides of the screen to flash to indicate the audio in and audio out"."""
+
+    async def js(what: str):
+        return (await page._ask("Runtime.evaluate", {"expression": what, "returnByValue": True, "awaitPromise": True}))["result"].get("value")
+
+    async def soon(what: str, true):
+        async with asyncio.timeout(10):
+            while not true(got := await js(what)):
+                await asyncio.sleep(0.03)
+        return got
+
+    async def picture(name: str) -> None:
+        if folder := os.environ.get("PICTURES"):
+            got = await page._ask("Page.captureScreenshot", {"format": "png"})
+            Path(folder, f"{name}-{width}.png").write_bytes(base64.b64decode(got["data"]))
+
+    async def click(where: str) -> None:
+        x, y = await js(f"(() => {{ const b = document.querySelector('console-chat-card').shadowRoot.querySelector('{where}').getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; }})()")
+        for kind in ("mousePressed", "mouseReleased"):
+            await page._ask("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, "button": "left", "clickCount": 1})
+
+    await page._ask("Emulation.setDeviceMetricsOverride", {"width": width, "height": 860, "deviceScaleFactor": 1, "mobile": False})
+    await page.go(f"{site.address}/chat-card?talks")
+    await js("localStorage.clear()")
+    await page.go(f"{site.address}/chat-card?talks")
+    await soon("hearing()", lambda got: got == 1)  # nobody tapped anything
+    await soon("ears()", lambda got: got == "Talk to Console|Tap to start")  # this browser wants a touch first, and it says so
+    await picture("held")
+    await click(".welcome h1")  # any touch will do
+    await soon("ears()", lambda got: got == "Mute. Console is listening|")
+    assert await js("sides()") == ""
+    await picture("listening")
+
+    await js("void speak(900)")
+    await soon("sides()", lambda got: got == "in")
+    await asyncio.sleep(0.3)
+    await picture("in")
+    await soon("asked", lambda got: got == ["Lights on"])
+    await js("tell({ kind: 'thread', thread_id: 't1', turn: 1 }); tell({ kind: 'done', reply: 'The kitchen lights are on.', thread_id: 't1', ms: 900 })")
+    await soon("sides()", lambda got: got == "out")
+    await asyncio.sleep(0.3)
+    await picture("out")
+    assert await js("size('button.halt')") != [0, 0]  # what it says can be stopped
+    assert await js("(() => { const at = (s) => inside(s).getBoundingClientRect(); return at('.ears').bottom <= at('.now .bubble').top || at('.ears').left >= at('.now .bubble').right; })()"), "the button covers the first words"
+    await soon("sides()", lambda got: got == "")
+    assert await js("hearing()") == 1 and await js("size('form .call')") == [0, 0]
+
+    await js("says = 'Thank you.'; void speak(500)")  # what a cough comes out as
+    await soon("sides()", lambda got: got == "in")
+    await asyncio.sleep(1.5)
+    assert await js("asked") == ["Lights on"]
+
+    await click(".ears")
+    await soon("ears()", lambda got: got == "Talk to Console|")
+    assert await js("hearing()") == 0  # the microphone is let go of
+    await picture("muted")
+    await page.go(f"{site.address}/chat-card?talks")  # the next session
+    await asyncio.sleep(0.5)
+    assert await js("mics.length") == 0 and await js("ears()") == "Talk to Console|"
+    await js("setting({ value: true })")  # another app was unmuted
+    await soon("hearing()", lambda got: got == 1)
+    await js("setting({ value: false })")
+    await soon("hearing()", lambda got: got == 0)
+
+    await js("deny = true; setting({ value: true })")  # the browser was told no: nothing nags, and a tap says why
+    await asyncio.sleep(0.3)
+    assert "microphone" not in await js("inside('.note').textContent")
+    await click(".ears")
+    await soon("inside('.note').textContent", lambda got: "I need the microphone" in got)
+    await js("deny = false")
+    await click(".ears")
+    await soon("ears()", lambda got: got == "Mute. Console is listening|")
+    await js("document.querySelector('console-chat-card').remove()")  # another page of the house
+    await soon("hearing()", lambda got: got == 0)
+    assert await js("sides()") == "none"
 
 
 async def test_a_picture_of_the_page_is_for_its_person_and_only_while_console_has_it(hass, house, script, monkeypatch, hass_client, hass_client_no_auth, hass_admin_user):

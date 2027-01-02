@@ -508,6 +508,17 @@ async def test_the_chat_is_the_main_screen_with_three_ways_in(hass, console, has
     assert "this.mic.close()" in call  # the microphone never stays on
 
 
+async def test_muted_is_the_persons_own_and_every_open_screen_hears_of_it(hass, console, hass_ws_client):
+    """Owner, 2027-01-01: "that button's setting should persist across sessions and apps". Home Assistant keeps it for the card."""
+    phone, laptop = await hass_ws_client(), await hass_ws_client()
+    await laptop.send_json_auto_id({"type": "frontend/subscribe_user_data", "key": "console_listens"})
+    assert (await laptop.receive_json())["event"] == {"value": None}  # never said: it listens
+    assert (await laptop.receive_json())["success"]
+    await phone.send_json_auto_id({"type": "frontend/set_user_data", "key": "console_listens", "value": False})
+    assert (await laptop.receive_json())["event"] == {"value": False}
+    assert (await phone.receive_json())["success"]
+
+
 async def test_a_links_own_line_is_a_button_and_only_this_houses_pages_open_in_place(hass, console, hass_client):
     client = await hass_client()
     script = await (await client.get("/console_static/console-chat-card.js")).text()
