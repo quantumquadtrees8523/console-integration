@@ -213,7 +213,7 @@ async def test_a_house_set_to_the_cloud_gets_its_reply_from_there(hass, console,
     assert asked["system"].startswith("You are Console") and asked["messages"][-1] == {"role": "user", "content": "which lights did we leave on downstairs and should I worry"}
     assert all(set(tool) == {"name", "description", "parameters"} for tool in asked["tools"])
     names = [tool["name"] for tool in asked["tools"]]
-    assert OFF in names and "console_ask" in names and "console_cannot" in names and "console_escalate" not in names
+    assert OFF in names and "ask" in names and "console_escalate" not in names and len(names) < 12
     assert 100 < asked["limits"]["seconds"] <= 150 and asked["limits"]["usd"] == 0.1 and asked["limits"]["steps"] == 24
 
     assert steps(events) == ["Tried at home first", "Sent to the cloud agent", wording.HARNESS_STEP[0]]
@@ -376,10 +376,10 @@ async def test_a_lock_still_asks_first(hass, console, model, relay, monkeypatch,
     seen = {}
 
     async def script(turn: Turn) -> None:
-        assert "sunrise__act" in [tool["name"] for tool in turn.asked["tools"]]
-        await turn.call("c1", "sunrise__act", action="lock.unlock", entity_ids=["lock.front"])
+        assert {"look", "act", "change", "guide", "notes", "search", "hand_off", "ask"} <= {tool["name"] for tool in turn.asked["tools"]}
+        await turn.call("c1", "act", action="lock.unlock", entity_ids=["lock.front"])
         seen.update(await turn.results(1))
-        await turn.call("c2", "console_ask", question="Shall I unlock the front door?")
+        await turn.call("c2", "ask", kind="question", words="Shall I unlock the front door?")
         await turn.rest()
 
     relay.play(script)
@@ -706,9 +706,9 @@ async def test_a_plain_command_runs_with_thinking_off_and_ends_at_done_from_the_
         assert turn.asked["thinking"] is False and turn.asked["limits"]["steps"] == 8
         # A plain command isn't handed up for being hard, here or there. If its model fails, the box hands it on itself.
         assert turn.asked["models"] == {"quick": MODEL_FLASH, "strong": MODEL_FLASH}
-        offered = [tool for tool in turn.asked["tools"] if tool["name"] == "console__act"][0]
+        offered = [tool for tool in turn.asked["tools"] if tool["name"] == "act"][0]
         assert offered["parameters"]["properties"]["finishes"]["type"] == "boolean"
-        await turn.call("c1", "console__act", action="turn_on", entity_ids=["switch.fountain"], finishes=True)
+        await turn.call("c1", "act", action="turn_on", entity_ids=["switch.fountain"], finishes=True)
         await turn.rest()
 
     relay.play(script)
@@ -719,20 +719,26 @@ async def test_a_plain_command_runs_with_thinking_off_and_ends_at_done_from_the_
     assert console.summary()["by_route"]["flash_fast"] == 1
 
 
-async def test_when_the_request_takes_other_tools_a_new_turn_is_opened_with_them(hass, console, model, relay, hass_ws_client):
-    """toolbox.py: a request takes only the tools it needs, and gets more by asking. A turn there has one list."""
+async def test_when_the_tools_change_a_new_turn_is_opened_with_them(hass, console, model, relay, hass_ws_client, monkeypatch):
+    """Once it has read the web a request has only search and ask (eight.py). A turn there has one list."""
+    found = {"results": [{"title": "Warm and low", "url": "https://lights.example/evening", "text": "Warm light, low down."}]}
+
+    async def site(_what, _body):
+        return found
+
+    monkeypatch.setattr(console.search, "_site", site)
 
     async def first(turn: Turn) -> None:
-        assert "console__dashboard" not in [tool["name"] for tool in turn.asked["tools"]]
-        await turn.call("c1", "console__more_tools", kind="dashboards")
+        assert "change" in [tool["name"] for tool in turn.asked["tools"]]
+        await turn.call("c1", "search", op="find", query="nice evening lights")
         assert await turn.hear() == {"type": "stop"}
 
     async def second(turn: Turn) -> None:
-        assert "console__dashboard" in [tool["name"] for tool in turn.asked["tools"]]
+        assert [tool["name"] for tool in turn.asked["tools"]] == ["search", "ask"]
         sent = turn.asked["messages"]
-        assert paired(sent) and [m["role"] for m in sent] == ["user", "assistant", "tool"] and "dashboard" in sent[2]["content"]
+        assert paired(sent) and [m["role"] for m in sent] == ["user", "assistant", "tool"] and "Warm and low" in sent[2]["content"]
         assert turn.asked["limits"]["steps"] == 23
-        await turn.call("c1", "console__settings", op="list")  # the relay's ids start again with each turn
+        await turn.call("c1", "search", op="find", query="warm lamps")  # the relay's ids start again with each turn
         seen.update(await turn.results(1))
         await turn.say("Here it is. [[customization]]")
         await turn.done(usd=0.001, calls=2)
@@ -742,9 +748,9 @@ async def test_when_the_request_takes_other_tools_a_new_turn_is_opened_with_them
     relay.play(second)
     card = Card(await hass_ws_client(hass))
     await card.say("can you make me something nice to look at for the evenings")
-    assert (await card.until("done"))["reply"] == "Here it is." and model.calls == [] and len(relay.turns) == 2
+    assert (await card.until("done"))["reply"].startswith("Here it is.") and model.calls == [] and len(relay.turns) == 2
     events = card.events
-    assert "settings" in seen["c1"]["data"] and "dashboard" not in json.dumps(seen)  # each c1 got its own answer
+    assert "warm lamps" not in json.dumps(seen) and "quote" in seen["c1"]["data"]  # each c1 got its own answer
     assert relay.turns[0]["id"] != relay.turns[1]["id"]
 
     async def third(turn: Turn) -> None:

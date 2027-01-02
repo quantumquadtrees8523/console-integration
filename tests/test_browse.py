@@ -1062,7 +1062,7 @@ async def test_a_new_key_goes_from_the_page_into_the_house_keys_unread_and_the_r
 
     assert house.web.key not in json.dumps(model.calls) + caplog.text + said + json.dumps(house.data, default=str)
     # The house's agent got Console's own account of it, and not one word of the website's or of its agent's.
-    after = [call for call in model.calls if "console__vault" in [tool["function"]["name"] for tool in call["tools"]]][1:]
+    after = [call for call in model.calls if "hand_off" in [tool["function"]["name"] for tool in call["tools"]]][1:]
     came = json.loads(after[0]["messages"][-1]["content"])
     came = came.get("data", came)
     assert came == {"ended": "done", "kept": [{"id": row["id"], "label": "Key from 127.0.0.1", "site": "127.0.0.1"}], "note": wording.BROWSER_KEPT_NOTE}

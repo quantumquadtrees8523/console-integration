@@ -15,7 +15,7 @@ from homeassistant.core import Context
 from homeassistant.helpers import area_registry as ar, entity_registry as er, llm
 from homeassistant.setup import async_setup_component
 
-from custom_components.console import kept, music, toolbox
+from custom_components.console import eight, kept, music
 
 from .conftest import ask, link
 from .test_music import speakers  # noqa: F401 (a fixture)
@@ -161,10 +161,8 @@ async def test_a_suggestion_for_a_kept_thing_is_not_offered_and_a_tap_does_nothi
     assert lights_off == []
 
 
-def test_talk_of_who_may_do_what_brings_the_rules_tool_out():
-    for said in ("only I should change the heating", "nobody but me unlocks the front door", "the kids can't use the TV after nine", "what are the house rules"):
-        assert toolbox.offered("house_rules", toolbox.for_text(said)), said
-    assert not toolbox.offered("house_rules", toolbox.for_text("turn off the kitchen light"))
+def test_who_may_do_what_is_one_of_the_changes_every_request_can_make():
+    assert {"rule.add", "rule.remove"} <= set(eight.GENERAL.names("change", {"house_rules"})) and "rules" in eight.GENERAL.names("look", {"house_rules"})
 
 
 SUNRISE = Path(os.environ.get("SUNRISE_REPO") or Path(__file__).resolve().parents[2] / "sunrise") / "custom_components"

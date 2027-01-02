@@ -252,9 +252,8 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
 - **Which one first** (owner, 2026-12-31: "we should choose to use exa as a first pass for any kind of research tasks etc...
   then the browser to actually try and do things agentically. The android emulator should mostly be used for smarthome
   apps"): the `search` tool for anything to look up; `browse` to get something done; `phone` for a smart-home maker's app,
-  once the house's own tools can't. It's in the agent's instructions, in the three descriptions and in `more_tools`, and
-  a plain lookup's words bring only `search` (`toolbox._WORDS`; `browse` is still there by asking for more tools, for a
-  house where search is off). A request that has searched can't then use a browser (it has read strangers' words): it
+  once the house's own tools can't. It's in the agent's instructions and in what the model reads of `search` and
+  `hand_off` (to=browser, to=app; `eight.py`). A request that has searched can't then use a browser (it has read strangers' words): it
   answers and offers, and the person's yes starts the browser.
 - **Using a maker's app for someone** (owner, 2026-12-31; `phone.py`, the `phone` tool; the phone itself is housekeeper's
   `phone/`): an Android phone of the house's own, driven through a small service that reads its screen as text. `Phones`
@@ -356,8 +355,13 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
 - **Waiting is measured** (owner, 2026-12-23: "telemetry for all agent interactions"). `timings.py` keeps every turn, model
   call, tool, voice step and other agent's tool call on the box: numbers and fixed names, never words, devices or
   arguments. Agents read it with `console__timings` (`llm.py`). A new way to reach an agent records its time there.
-- **A request takes only the tools and instructions it needs** (owner: "as needed on demand tool loading", `toolbox.py`).
-  A new tool of Console's or Sunrise's goes in one of its groups, or it is read by the model on every call. Thinking is
+- **Eight tools, and seven guides** (owner, 2027-01: "a few, generalized tools that are read when necessary"; `eight.py`).
+  The model is shown look, act, change, guide, notes, search, hand_off and ask, the same eight in every request, and each
+  call becomes one call of a tool underneath (Sunrise's or Console's own), which keeps its name, its checks, its guards
+  and its tests. So nothing new is shown to the model: what Console or Sunrise can newly do is a row in `eight.OPS` (or in
+  `general.py`, which is Sunrise's file word for word: change both), and what it takes is read from the tool itself when
+  it's asked for or got wrong. A row whose tool this house or this person doesn't have is left out. What a device or an
+  app can do is never written down here: `look at=app` and `look at=device` read it from the house. Thinking is
   off unless the request needs it (`router.needs_thought`), and the soonest provider is asked for, within `MAX_PRICE`.
 - **The agent's loop can run in the cloud** (owner, 2026-12-30; `harness.py`, console-home `protocol/harness.md`). When the
   handover says `harness: "cloud"`, a request opens one socket to Console's relay, and asking the model and deciding what

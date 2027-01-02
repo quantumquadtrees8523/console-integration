@@ -17,7 +17,7 @@ import probatio as vol
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import llm
 
-from . import app, browse, connect, dashboard, kept, music, preferences, search, toolbox, vault, wording
+from . import app, browse, connect, dashboard, eight, kept, music, preferences, search, vault, wording
 from . import screens  # a screen in the chat (owner, 2026-12-30)
 from .const import DOMAIN, NAME, PATH_CHAT
 from .state import CHAT, PATH
@@ -27,10 +27,10 @@ from .trail import Trail
 API_ID = DOMAIN
 
 PROMPT = (
-    "Each tool's description says how to use it. `music` runs anything about music and speakers: for \"play X by Y in the "
-    "kitchen at 60\" call it once with op=play, what, artist, room and volume; search first only when the name is "
-    "unclear. `more_tools` brings the tools you don't see: call it before saying you can't do something. Call `about` "
-    "before answering a question about Console itself."
+    "Each tool's description says how to use it. For \"play X by Y in the kitchen at 60\" call act once with "
+    "action=music.play, entity_ids=[\"kitchen\"] and data with what, artist and volume; look about=music_search first only "
+    "when the name is unclear. Read look about=console before answering a question about Console itself, and look "
+    "about=device or about=app before saying what one of the house's things can or can't do."
 )
 
 
@@ -314,48 +314,32 @@ async def _use(data, which: str, task: str, llm_context: llm.LLMContext) -> llm.
     return llm.ToolResult(data={"how": came.how, "say": came.words, "choices": came.choices, "view": came.view, "cost_usd": came.cost_usd, "kept": came.kept}, error=False)
 
 
-class MoreTools(llm.Tool):
-    """The rest of the tools, by kind. The agent's loop (conversation.py) offers them from its next call."""
+class HowToTool(llm.Tool):
+    """Answers a call that did nothing because something was missing: what a change takes (eight.py), or why a tool
+    isn't there for this person, here, now. Only for Console's own chat, whose model never sees its name."""
 
     integration = DOMAIN
-    name = toolbox.MORE
-    title = "Get more tools"
-    description = (
-        "You see only the tools most requests need. This brings more, ready for your next step. kind is one of: routines "
-        "(automations, schedules, what changed, undo, checkpoints), devices (diagnose, fix, network, find and add new "
-        "ones, names and rooms), dashboards, console (its settings, facts, usage, speed, updates, this person's "
-        "earlier chats), notes_and_skills (remember and forget things, step-by-step skills), rules (what only "
-        "administrators may do here), search (look something up on the web: first, for any research), websites (then, to get "
-        "something done on one: fill in forms, do something in an account), keys (the house's keys and passwords: keep, use and replace them)."
-    )
-    kinds = [kind for kind in toolbox.GROUPS if kind != "apps"]
-    parameters = vol.Schema({vol.Required("kind", description="which kind of tools"): vol.In(kinds)})
+    name = eight.HOW_TO
+    title = "How that works"
+    description = "What a change takes, or why something can't be used here."
+    parameters = vol.Schema({vol.Optional("tell"): dict, vol.Optional("missing"): str})
     annotations = llm.ToolAnnotations(read_only=True, destructive=False, idempotent=True, open_world=False)
 
     async def async_call(self, hass: HomeAssistant, tool_input: llm.ToolInput, llm_context: llm.LLMContext) -> llm.ToolResult:
-        kind = tool_input.tool_args["kind"]
-        if kind == "apps":
-            user_id = llm_context.context.user_id if llm_context.context else None
-            why = await hass.data[DOMAIN].phones.why_not(user_id) if PATH.get() == PATH_CHAT else wording.PHONE_CHAT_ONLY
-            if why:
-                return llm.ToolResult(data={"ready": [], "why": why}, error=False)
-        if kind == "websites":
-            user_id = llm_context.context.user_id if llm_context.context else None
-            why = await hass.data[DOMAIN].browsers.why_not(user_id) if PATH.get() == PATH_CHAT else wording.BROWSER_CHAT_ONLY
-            if why:
-                return llm.ToolResult(data={"ready": [], "why": why}, error=False)
-        if kind == "search" and (why := await hass.data[DOMAIN].search.why_not(llm_context.context.user_id if llm_context.context else None)):
-            return llm.ToolResult(data={"ready": [], "why": why}, error=False)
-        if kind == "keys" and not await _admin(hass, llm_context):
-            return llm.ToolResult(data={"ready": [], "why": wording.VAULT_ADMINS}, error=False)
-        return llm.ToolResult(data={"ready": list(toolbox.GROUPS[kind])}, error=False)
-
-
-class MoreToolsWithApps(MoreTools):
-    """The same, in a house that has a phone for makers' apps."""
-
-    description = MoreTools.description.removesuffix(".") + ", apps (a smart-home maker's app, on the house's own phone, for what the other tools can't do)."
-    parameters = vol.Schema({vol.Required("kind", description="which kind of tools"): vol.In(list(toolbox.GROUPS))})
+        args = dict(tool_input.tool_args or {})
+        if isinstance(args.get("tell"), dict):
+            return llm.ToolResult(data=args["tell"], error=False)
+        data, user_id = hass.data[DOMAIN], llm_context.context.user_id if llm_context.context else None
+        missing, why = args.get("missing"), None
+        if missing == "phone":
+            why = await data.phones.why_not(user_id) if PATH.get() == PATH_CHAT else wording.PHONE_CHAT_ONLY
+        elif missing == "browse":
+            why = await data.browsers.why_not(user_id) if PATH.get() == PATH_CHAT else wording.BROWSER_CHAT_ONLY
+        elif missing == "search":
+            why = await data.search.why_not(user_id)
+        elif missing in ("vault", "screen") and not await _admin(hass, llm_context):
+            why = wording.VAULT_ADMINS
+        return llm.ToolResult(data={"ok": False, "why": why or "this house doesn't have that"}, error=False)
 
 
 HISTORY_MAX = 200
@@ -463,7 +447,9 @@ class ConsoleAPI(llm.API):
         super().__init__(hass=hass, id=API_ID, name=NAME)
 
     async def async_get_api_instance(self, llm_context: llm.LLMContext) -> llm.APIInstance:
-        tools: list[llm.Tool] = [MusicTool(), DashboardTool(), AboutTool(), ChatHistoryTool(), SettingsTool(), ConnectTool(), MoreToolsWithApps() if self.hass.data[DOMAIN].data.get("phone") else MoreTools()]
+        tools: list[llm.Tool] = [MusicTool(), DashboardTool(), AboutTool(), ChatHistoryTool(), SettingsTool(), ConnectTool()]
+        if llm_context.platform == DOMAIN:
+            tools.append(HowToTool())
         # A web browser needs a person with a screen in front of them, so it's for Console's own chat, and no other agent.
         user_id = llm_context.context.user_id if llm_context.context else None
         if llm_context.platform == DOMAIN and PATH.get() == PATH_CHAT and await self.hass.data[DOMAIN].browsers.why_not(user_id) is None:

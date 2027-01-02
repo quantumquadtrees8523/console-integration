@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import time
 
-from custom_components.console import openrouter, router, toolbox
+from custom_components.console import openrouter, router
 from custom_components.console.const import MAX_PRICE, MODEL_FLASH, MODEL_PRO, OPENROUTER_URL
 
 from .conftest import ask, link
@@ -73,38 +73,16 @@ async def test_the_card_can_send_only_the_times_of_a_call(hass, console, hass_cl
         assert (await client.post(url, json=bad)).status == 400
 
 
-async def test_a_request_takes_only_the_tools_it_needs(hass, console, model):
+async def test_every_request_takes_the_same_few_tools(hass, console, model):
     link(console)
     model.say("Two lights are on. [[status]]")
+    model.say("Done. [[customization]]")
     await ask(hass, "which lights are on downstairs")
-    names = _names(model.calls[0])
-    assert {"music", "more_tools", "HassTurnOn"} <= names
-    assert not names & {"dashboard", "settings", "about", "connect", "chat_history"}
-    assert model.calls[0]["effort"] == "none"
-
-
-async def test_the_model_can_ask_for_more_tools(hass, console, model):
-    link(console)
-    model.call_tool("more_tools", {"kind": "dashboards"})
-    model.say("Here you are. [[customization]]")
-    await ask(hass, "which lights are on downstairs")
-    assert "dashboard" not in _names(model.calls[0]) and "dashboard" in _names(model.calls[1])
-
-
-def test_the_words_of_a_request_choose_its_tools():
-    assert "routines" in toolbox.for_text("turn the porch light on every night at sunset")
-    assert "dashboards" in toolbox.for_text("add a dashboard for the kids")
-    assert "devices" in toolbox.for_text("why is the hall light offline")
-    assert "notes_and_skills" in toolbox.for_text("remember that I like it warm")
-    assert toolbox.for_text("turn off the lamp") == set()
-    assert toolbox.of_tool("get_skill") == toolbox.ALL and not toolbox.offered(toolbox.MORE, set(toolbox.ALL))
-    assert toolbox.offered("some_other_integrations_tool", set()) and toolbox.offered("act", set())
-
-
-def test_the_skill_index_is_left_out_until_needed():
-    system = "Rules\n\nSkills (get_skill name=...):\n- welcome: x\n\nMemory (memory_read name=...):\n- people.md"
-    assert "welcome" not in toolbox.instructions(system, set()) and "people.md" in toolbox.instructions(system, set())
-    assert toolbox.instructions(system, {"notes_and_skills"}) == system
+    await ask(hass, "make me a dashboard for the den, and tell me why the hall light is offline")
+    first, second = _names(model.calls[0]), _names(model.calls[1])
+    assert first == second and {"look", "act", "change", "search", "hand_off", "ask", "HassTurnOn"} <= first
+    assert not first & {"music", "dashboard", "settings", "about", "connect", "chat_history", "more_tools", "how_to"}
+    assert model.calls[0]["effort"] == "none" and model.calls[1]["effort"] != "none"
 
 
 def test_only_requests_that_need_it_get_thinking():
@@ -137,7 +115,7 @@ async def test_a_request_that_turns_out_long_gets_thinking_and_more_always_does(
             console.data["preferences"]["thinking"] = wanted
         model.calls.clear()
         for n in range(3):
-            model.call_tool("more_tools", {"kind": "routines"}, f"call_{n}")
+            model.call_tool("look", {"about": "settings"}, f"call_{n}")
         model.say("Two lights are on. [[status]]")
         await ask(hass, "which lights are on downstairs")
         assert [c["effort"] for c in model.calls] == efforts

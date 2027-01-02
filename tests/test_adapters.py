@@ -1491,8 +1491,8 @@ async def test_in_the_chat_a_yes_is_asked_in_consoles_own_words_and_the_request_
     said = await ask(hass, "have the vacuum do the den")
     assert said == "Clean one room, on Quokka the vacuum? I'll do it only when you say yes."
     assert sunrise.done == [] and len(model.calls) == 1, "the model got no second word"
-    assert "app" in [tool["function"]["name"].removeprefix("console__") for tool in model.calls[0]["tools"]]
-    model.call_tool("console__app", {"op": "run", "name": "Quokka the vacuum", "action": "clean_room", "args": {"room": "Den"}, "confirmed": True})
+    assert "app.run" in next(tool["function"]["description"] for tool in model.calls[0]["tools"] if tool["function"]["name"] == "act")
+    model.call_tool("act", {"action": "app.run", "entity_ids": ["Quokka the vacuum"], "data": {"action": "clean_room", "args": {"room": "Den"}}, "confirmed": True})
     model.say("The vacuum is on its way to the den. [[control]]")
     assert "on its way" in await ask(hass, wording.APP_YES)
     assert sunrise.done == [("vacuum.send_command", ("vacuum.quokka_vacuum",), {"command": "app_segment_clean", "params": "Den"}, True)]

@@ -18,7 +18,7 @@ from homeassistant.helpers import area_registry as ar, device_registry as dr, en
 from homeassistant.helpers.selector import AreaSelector, ConstantSelector, ConstantSelectorConfig, EntitySelector, EntitySelectorConfig, ObjectSelector, TextSelector, TextSelectorConfig, TimeSelector
 from homeassistant.setup import async_setup_component
 
-from custom_components.console import connect, dashboard, screens, toolbox, wording
+from custom_components.console import connect, dashboard, screens, wording
 from custom_components.console.const import PATH_CHAT
 
 from .conftest import ask, link
@@ -64,7 +64,7 @@ async def _ws(client, **message) -> dict:
 
 async def test_the_agent_names_a_device_by_room_and_name_and_its_screen_goes_beside_the_reply(hass, console, model, lamps, hass_ws_client):
     link(console)
-    model.call_tool("console__screen", {"show": "device", "name": "lamp", "room": "bedroom"})
+    model.call_tool("ask", {"kind": "device", "name": "lamp", "room": "bedroom"})
     model.say("Its settings are right below. [[setup]]")
     result, events = await chat(hass, hass_ws_client, "I want to rename the bedroom lamp and change its room")
     done = events[-1]
@@ -72,8 +72,8 @@ async def test_the_agent_names_a_device_by_room_and_name_and_its_screen_goes_bes
     assert meta(events)["screen"] == {"show": "device", "device": lamps["Bedroom"][0], "title": "Lamp"}
     told = model.calls[-1]["messages"][-1]["content"]  # what the agent read back: that it's shown, and nothing of it
     assert '"ok":true' in told.replace(" ", "") and lamps["Bedroom"][0] not in told and "light." not in told
-    schema = next(t for t in model.calls[0]["tools"] if t["function"]["name"].endswith("screen"))["function"]["parameters"]["properties"]
-    assert "entity" not in json.dumps(schema) and set(schema) == {"show", "name", "room", "change", "kind", "site", "username", "page"}
+    schema = next(t for t in model.calls[0]["tools"] if t["function"]["name"] == "ask")["function"]["parameters"]["properties"]
+    assert "entity" not in json.dumps(schema) and {"device", "options", "app", "secret"} <= set(schema["kind"]["enum"]) and {"name", "room", "change", "site", "username"} <= set(schema)
 
     # The same chat, read again later: the screen is still beside that reply.
     client = await hass_ws_client(hass)
@@ -99,14 +99,13 @@ async def test_the_screen_tool_is_only_in_consoles_own_chat_and_only_an_administ
     link(console)
     model.say("Hello. [[other]]")
     await ask(hass, "rename the bedroom lamp to something else please")  # Assist in the app: no screen to show it on
-    assert not any(t["function"]["name"].endswith("screen") for t in model.calls[0]["tools"])
+    ask_tool = next(t for t in model.calls[0]["tools"] if t["function"]["name"] == "ask")
+    assert "device" not in ask_tool["function"]["parameters"]["properties"]["kind"]["enum"]
 
     model.call_tool("console__screen", {"show": "device", "name": "lamp", "room": "bedroom"})
     model.say("Someone who manages the house can. [[setup]]")
     _, events = await chat(hass, hass_ws_client, "I want to rename the bedroom lamp", await hass_ws_client(hass, hass_read_only_access_token))
     assert "screen" not in meta(events) and wording.SCREEN_ADMIN in model.calls[-1]["messages"][-1]["content"]
-    for words in ("rename the bedroom lamp", "what's my spotify password doing", "show me around", "change the settings of my Hue"):
-        assert toolbox.offered("screen", toolbox.for_text(words)), words
 
 
 # --- a device's screen ---------------------------------------------------------------------------------

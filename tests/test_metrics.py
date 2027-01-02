@@ -88,7 +88,7 @@ def test_every_sunrise_tool_and_shipped_skill_is_registered():
         if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "Spec" and node.args and isinstance(node.args[0], ast.Constant)
     ]
     assert len(specs) >= 20, "Sunrise's tool table wasn't found where it used to be"
-    assert not sorted(name for name in specs if name not in metrics.IDS["tools"]), "a Sunrise tool has no entry in metrics.REGISTRY"
+    assert not sorted(name for name in specs if metrics.COUNTED_AS.get(name, name) not in metrics.IDS["tools"]), "a Sunrise tool has no entry in metrics.REGISTRY"
     skills = [p.name for p in (where / "custom_components" / "sunrise" / "bundled_skills").iterdir() if p.is_dir() and not p.name.startswith("_")]
     assert len(skills) >= 10
     assert not sorted(name for name in skills if name not in metrics.IDS["skills"]), "a Sunrise skill has no entry in metrics.REGISTRY"

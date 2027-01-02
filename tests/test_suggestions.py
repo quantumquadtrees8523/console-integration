@@ -359,7 +359,7 @@ async def test_the_hourly_run_is_the_agent_following_sunrises_listening_and_what
     done = await console.suggestions.run(heard=True)
     assert done["ran"] and done["made"] == 1
     asked = model.calls[0]["messages"][-1]["content"]
-    assert "get_skill name=routines" in asked and "Listening" in asked and "switched off" in asked
+    assert "guide name=routines" in asked and "Listening" in asked and "switched off" in asked
     assert "light.kitchen" not in asked and "on=true" not in asked  # how is the skill's; nothing is made live
     [item] = console.suggestions.state["items"]
     assert fake.rows[item["id"]]["on"] is False  # a suggestion: it doesn't run by itself yet

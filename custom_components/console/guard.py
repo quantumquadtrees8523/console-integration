@@ -78,6 +78,8 @@ class GuardedAPI(llm.API):
         instance = await self.inner.async_get_api_instance(llm_context)
         if self.data is not None:
             instance.tools = [CountedTool(tool, self.inner.id, self.data) for tool in instance.tools]
+            if old := getattr(instance, "unlisted", None):  # Sunrise's tools by the names an agent learned before: no way round the count
+                instance.unlisted = [CountedTool(tool, self.inner.id, self.data) for tool in old]
         return instance
 
 

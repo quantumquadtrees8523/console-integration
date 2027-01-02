@@ -33,7 +33,7 @@ from typing import Any
 
 from homeassistant.core import HomeAssistant
 
-from . import features as ai_features, wording
+from . import eight, features as ai_features, wording
 from .const import (
     CATEGORIES,
     DOMAIN,
@@ -90,7 +90,8 @@ _CONSOLE_TOOLS = ("music", "dashboard", "about", "chat_history", "console_handof
                   "settings", "connect", "timings", "more_tools", "browse")  # fmt: skip
 # Console's own tools that go by another name in the contract: the relay refuses a report with a name it doesn't know.
 # `phone` (phone.py) has no name there yet: it goes with the tools that don't, until a released relay knows it.
-COUNTED_AS = {"console_cannot": "console_handoff", "phone": UNREGISTERED}
+COUNTED_AS = {"console_cannot": "console_handoff", "phone": UNREGISTERED,
+              "describe": "house_map", "how_to": "more_tools"}  # a look at one device (Sunrise 0.12); being told what something takes
 _SKILLS = (
     "add-a-device", "build-a-skill", "custom-cards", "device-diagnosis", "explain", "improve-home",
     "learn-the-house", "match-my-style", "music-assistant", "routines", "self-knowledge", "undo", "welcome",
@@ -310,6 +311,8 @@ def tool(data, api_id: str | None, name: str, args: Any, result: Any, error: boo
     name and how it went are kept; of its arguments, only which shipped skill was read."""
     if not on(data):
         return
+    if api_id == LLM_API_SUNRISE and (under := eight.underneath(name, args)):  # Sunrise's general tools, as another agent has them
+        name, args = under
     day, found, outcome = _day(data), tool_id(api_id, name), outcome_of(result, error)
     row = _row(data, asker)
     _cell(day, "tools", found, outcome, row)
