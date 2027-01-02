@@ -69,6 +69,7 @@ from .const import (
     WRAP_UP_S,
 )
 from .extras import Extra
+from . import inference as own_or_console  # whose key it runs on, and whether it may now
 from . import harness  # the loop in the cloud, for a house set to it
 from .plain import guarded
 from .state import ASKER, CHAT, PATH, STARTED, ConsoleData
@@ -567,6 +568,7 @@ class ConsoleAgent(conversation.ConversationEntity):
             "ai_off": (wording.AI_OFF_REPLY, "AI is turned off for this house"),
             "cloud_off": (wording.CLOUD_OFF_REPLY, "Cloud access is turned off for this house"),
             "over_limit": (wording.OVER_LIMIT_REPLY, "This month's allowance is used up"),
+            "free_plan": (wording.FREE_PLAN_REPLY, "This house's plan has no AI, and it has no OpenRouter key of its own"),
         }
         if state in blocked:
             words, why = blocked[state]
@@ -578,6 +580,10 @@ class ConsoleAgent(conversation.ConversationEntity):
         inference = self.data.key()
         if inference is None:
             trail.step("The cloud agent wasn't used", "This house has no cloud-agent key right now")
+            return self._say(user_input, chat_log, wording.NOT_LINKED_REPLY, ROUTE_FALLBACK, "other", False)
+        # No AI while Console's site is out of reach. Where the loop runs there, opening a turn is what finds out (harness.py).
+        if harness.link(self.data) is None and not await own_or_console.present(self.hass, self.data):
+            trail.step("The cloud agent wasn't used", "Console's site can't be reached")
             return self._say(user_input, chat_log, wording.NOT_LINKED_REPLY, ROUTE_FALLBACK, "other", False)
 
         preparing = time.monotonic()
@@ -702,13 +708,19 @@ class ConsoleAgent(conversation.ConversationEntity):
             self.data.limit_reached()
             del chat_log.content[keep:]
             trail.reset()
-            trail.step("The cloud agent stopped", "This month's allowance is used up")
-            return self._say(user_input, chat_log, wording.OVER_LIMIT_REPLY, ROUTE_FALLBACK, "other", False)
+            own = self.data.own_key() is not None
+            trail.step("The cloud agent stopped", "OpenRouter says the house's own key is out of credit" if own else "This month's allowance is used up")
+            return self._say(user_input, chat_log, wording.OWN_KEY_LIMIT_REPLY if own else wording.OVER_LIMIT_REPLY, ROUTE_FALLBACK, "other", False)
+        except own_or_console.Away:
+            del chat_log.content[keep:]
+            trail.reset()
+            trail.step("The cloud agent wasn't used", "Console's site can't be reached")
+            return self._say(user_input, chat_log, wording.NOT_LINKED_REPLY, ROUTE_FALLBACK, "other", False)
         except openrouter.KeyRejected:
             del chat_log.content[keep:]
             trail.reset()
             trail.step("The cloud agent stopped", "The model provider didn't accept this house's key")
-            return self._say(user_input, chat_log, wording.NOT_LINKED_REPLY, ROUTE_FALLBACK, "other", False)
+            return self._say(user_input, chat_log, wording.OWN_KEY_REJECTED_REPLY if self.data.own_key() else wording.NOT_LINKED_REPLY, ROUTE_FALLBACK, "other", False)
         except openrouter.ModelError as why:
             _LOGGER.warning("Console: the cloud agent failed (%s)", why)
             partway = any(getattr(content, "tool_calls", None) for content in chat_log.content[keep:])

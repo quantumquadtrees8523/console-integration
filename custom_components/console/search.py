@@ -118,7 +118,9 @@ class Search:
             return wording.SEARCH_GUESTS
         if self.data.turned_off:
             return wording.OPERATOR_OFF
-        return None if self.data.feature(features.SEARCH) else wording.SEARCH_OFF
+        if not self.data.feature(features.SEARCH):
+            return wording.SEARCH_OFF
+        return None if self.data.plan_has_ai else wording.SEARCH_PAID
 
     async def _site(self, what: str, body: dict[str, Any]) -> dict[str, Any]:
         token = self.data.handed("search")

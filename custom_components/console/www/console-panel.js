@@ -3,7 +3,7 @@
 const CATEGORY_NAMES = { control: "Controlling things", status: "Questions about the house", customization: "Customizing", setup: "Setting up", troubleshooting: "Fixing problems", other: "Other" };
 const ROUTE_NAMES = { local: "Answered at home (no cloud)", flash_fast: "Cloud agent, quick", flash: "Cloud agent", pro: "Cloud agent, stronger model", fallback: "Cloud agent unavailable", other_agent: "Another agent" };
 const AGENT_NAMES = { console: "Console", other_agents: "Other agents" };
-const STATE_NAMES = { ok: "Working", near_limit: "Working, allowance running low", over_limit: "Paused until next month", not_linked: "Not connected", cloud_off: "Off: cloud access is turned off (General → Cloud access)", ai_off: "Off: AI is turned off (General → AI in this house)", operator_off: "Off: turned off by Console's operator" };
+const STATE_NAMES = { ok: "Working", near_limit: "Working, allowance running low", over_limit: "Paused until next month", not_linked: "Not connected", free_plan: "Not part of the Free plan", cloud_off: "Off: cloud access is turned off (General → Cloud access)", ai_off: "Off: AI is turned off (General → AI in this house)", operator_off: "Off: turned off by Console's operator" };
 const TABS = [["profile", "Your profile"], ["plan", "Plan and usage"], ["knows", "What the house knows about you"], ["features", "AI features"], ["keys", "Keys"], ["box", "This box"], ["settings", "General"]];
 const ADMIN_TABS = ["keys", "box"];
 const TITLE = "Console settings";
@@ -38,7 +38,7 @@ const STYLE = PAGE + `
   button.act { font: inherit; font-size: 14px; padding: 7px 14px; border-radius: 18px; border: 1px solid var(--divider-color); background: none; color: var(--primary-color); cursor: pointer; }
   button.act.danger { color: var(--error-color, #db4437); border-color: var(--error-color, #db4437); }
   button.act[disabled] { opacity: .5; cursor: default; }
-  textarea, input[type=text] { width: 100%; box-sizing: border-box; font: inherit; font-size: 14px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--divider-color); background: var(--card-background-color); color: var(--primary-text-color); }
+  textarea, input[type=text], input[type=password] { width: 100%; box-sizing: border-box; font: inherit; font-size: 14px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--divider-color); background: var(--card-background-color); color: var(--primary-text-color); }
   textarea { min-height: 180px; font-family: ui-monospace, Menlo, monospace; font-size: 13px; }
   .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
   a { color: var(--primary-color); }
@@ -176,16 +176,27 @@ class ConsolePanel extends HTMLElement {
     const percent = Math.min(100, s.percent || 0);
     const kind = s.cloud_agent === "over_limit" ? "stop" : s.cloud_agent === "near_limit" ? "warn" : "";
     const more = plan.next ? `${esc(plan.next.name)} is ${esc(plan.next.price)}. To change plans, contact ${esc(plan.contact)}.` : `To change plans, contact ${esc(plan.contact)}.`;
+    const own = s.own_key || {};
     return `
       ${s.banner ? `<div class="note">${esc(s.banner.text)}</div>` : ""}
-      <section>
+      ${plan.ai === false ? `<section>
+        <h2>Your plan</h2>
+        <p><b>${esc(plan.tier_name)}</b></p>
+        <p class="soft">${esc(own.on ? own.about : own.free)}</p>
+        ${own.on ? `<p class="soft">About ${credits(s.credits.used)} used this month, by this box's count. One credit is one cent of AI use. OpenRouter has the exact figure.</p>` : ""}
+        <p class="soft">${more}</p>
+        ${!s.is_admin ? "" : own.on ? `<div class="row"><button class="act danger" data-do="own-remove">Remove the key</button></div>` : `
+        <p class="soft">${esc(own.add)} <a href="https://openrouter.ai/keys" target="_blank" rel="noopener">Get a key</a></p>
+        <form id="own-form"><div class="row"><input id="own-key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="200" placeholder="sk-or-…" aria-label="Your OpenRouter key"><button class="act">Use this key</button></div></form>`}
+        <p class="soft" role="status">${esc(this._ownSaid || "")}</p>
+      </section>` : `<section>
         <h2>Your plan</h2>
         <p><b>${esc(plan.tier_name)}</b> · Console's cloud agent can use up to ${credits(s.credits.allowed)} a month.</p>
         <div class="bar ${kind}"><div style="width:${percent}%"></div></div>
         <p class="soft">${s.percent}% used this month (${s.credits.used} of ${credits(s.credits.allowed)}). Starts again on ${utcDay(s.resets)}.</p>
         <p class="soft">One credit is one cent of AI use. A plain request costs about a twentieth of a credit; a long one that takes several steps can cost a few tenths.</p>
         <p class="soft">${more}</p>
-      </section>
+      </section>`}
       ${s.site ? `<section>
         <h2>Console's site</h2>
         <p class="soft">Where this house is reached from away from home, and where you manage hubs, support mode and sign-in.</p>
@@ -372,7 +383,7 @@ class ConsolePanel extends HTMLElement {
       <section><h2>AI features</h2>
         <p class="soft">${esc(f.about)}</p>
         ${f.turned_off ? `<div class="note">${esc(f.turned_off)}</div>` : ""}
-        <p class="soft">This month so far: ${f.credits.used} of ${credits(f.credits.allowed)}. The Plan and usage tab shows where they went.</p>
+        <p class="soft">This month so far: ${f.credits.allowed ? `${f.credits.used} of ${credits(f.credits.allowed)}` : credits(f.credits.used)}. The Plan and usage tab shows where they went.</p>
         ${admin ? "" : `<p class="soft">Only someone who manages this house can turn a feature on or off.</p>`}
         <p class="soft">${esc(this._said)}</p></section>
       ${this._asked(f.settings || [], admin && !f.turned_off)}
@@ -454,6 +465,8 @@ class ConsolePanel extends HTMLElement {
       typed.addEventListener("input", () => { this._houseName = typed.value; }); // kept if the page draws again
       house.addEventListener("submit", (event) => { event.preventDefault(); this._do("house-name", {}); });
     }
+    const ownForm = root.getElementById("own-form");
+    if (ownForm) ownForm.addEventListener("submit", (event) => { event.preventDefault(); this._do("own-add", {}); });
     root.querySelectorAll("[data-do]").forEach((el) => el.addEventListener("click", (event) => { event.preventDefault(); this._do(el.dataset.do, el.dataset); }));
   }
 
@@ -479,6 +492,16 @@ class ConsolePanel extends HTMLElement {
         if (!name) { this._houseSaid = "Give the house a name."; return this._draw(); }
         await this._ws({ type: "config/core/update", location_name: name });
         this._houseName = name; this._houseSaid = `Saved. This house is called ${name}.`;
+      }
+      else if (what === "own-add" || what === "own-remove") {
+        const adding = what === "own-add", key = adding ? this.shadowRoot.getElementById("own-key").value.trim() : "";
+        if (adding && !key) { this._ownSaid = "Paste your OpenRouter key first."; return this._draw(); }
+        if (!adding && !confirm("Remove the key? Console's agent stops working here until a key is added again. Plain commands still work.")) return;
+        if (adding) { this._ownSaid = "Checking with OpenRouter…"; this._draw(); }
+        // A secret goes over a web request of its own, never the websocket (inference.py says why).
+        const answer = await this._hass.fetchWithAuth("/api/console/own_key", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(adding ? { do: "add", key } : { do: "remove" }) });
+        const got = await answer.json().catch(() => ({}));
+        this._ownSaid = !answer.ok ? got.message || "That didn't work. Nothing was changed." : adding ? "Saved. Console's agent is ready." : "Removed.";
       }
       else if (what === "mem-open") { this._editing = await this._ws({ type: "console/memory/read", name: at.name }); this._said = ""; }
       else if (what === "mem-close") { this._editing = null; }

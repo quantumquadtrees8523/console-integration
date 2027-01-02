@@ -79,6 +79,34 @@ NOT_LINKED = (
     "“turn off the kitchen lights” run at home."
 )
 
+# A plan without AI, and the house's own OpenRouter key (inference.py).
+_OWN_OR_PAID = "AI comes with a paid plan, or with the house's own OpenRouter key. Someone who manages this house can add either in Console settings, under Plan and usage."
+FREE_PLAN = f"This house is on the Free plan, which has no AI. Plain commands like \u201cturn off the kitchen lights\u201d work, with or without the internet. {_OWN_OR_PAID}"
+FREE_PLAN_REPLY = f"I couldn't do that one: this house is on the Free plan, so I can only do plain commands like \u201cturn off the kitchen lights\u201d. {_OWN_OR_PAID}"
+CALL_FREE_PLAN = f"A call can't start: this house is on the Free plan. {_OWN_OR_PAID}"
+OWN_KEY_LABEL = "OpenRouter key for Console's agent"
+OWN_KEY_ABOUT = (
+    "AI here runs on this house's own OpenRouter key. OpenRouter bills whoever the key belongs to, and Console adds nothing. The key stays on this box, "
+    "and requests go from here to OpenRouter without passing through Console's site. Web search, using websites and the house's phone come with a paid plan."
+)
+OWN_KEY_ADD = (
+    "Or use your own OpenRouter key. OpenRouter bills you for what you use. The key is kept encrypted on this box and is never sent to Console's site."
+)
+OWN_KEY_WRONG = "OpenRouter doesn't know that key. Copy it again from openrouter.ai, under Keys. Nothing was saved."
+OWN_KEY_MANAGES = "That's a management key, which can't be used to ask a model. Make an ordinary API key at openrouter.ai, under Keys. Nothing was saved."
+OWN_KEY_UNCHECKED = "OpenRouter couldn't be reached to check that key. Nothing was saved. Try again in a moment."
+OWN_KEY_LIMIT_REPLY = (
+    "I couldn't do that one: OpenRouter says this house's own key is out of credit or at its limit. Plain commands like "
+    "\u201cturn off the kitchen lights\u201d still work."
+)
+OWN_KEY_REJECTED_REPLY = (
+    "I couldn't do that one: OpenRouter didn't accept this house's own key. Someone who manages this house can put in another in Console settings, under Plan and usage."
+)
+OWN_KEY_CALL_LIMIT = "A call can't go on: OpenRouter says this house's own key is out of credit or at its limit."
+OWN_KEY_CALL_REJECTED = "A call can't go on: OpenRouter didn't accept this house's own key."
+SEARCH_PAID = "Searching the web comes with a paid plan, and this house is on the Free plan."
+BROWSER_PAID = "Using websites and apps comes with a paid plan, and this house is on the Free plan."
+
 OVER_LIMIT_REPLY = (
     "I couldn't do that one: Console's cloud agent is paused because this month's allowance is used up. "
     "Plain commands like “turn off the kitchen lights” still work."

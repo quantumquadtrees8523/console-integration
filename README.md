@@ -48,8 +48,17 @@ Until then the card says the cloud agent isn't connected, and plain commands sti
 3. `deepseek/deepseek-v4.1-flash` with a little thinking, for everything else.
 4. `deepseek/deepseek-v4-pro-0813`, only when step 2 or 3 fails or hands a hard request up.
 
-If the cloud agent can't be used (the month's allowance is spent, the relay has been out of reach for
-longer than a key lasts, or the model fails) the person is told so, and step 1 keeps working.
+Steps 2 to 4 are AI, and there are two ways to have it:
+
+- **A paid plan.** Console's own key, up to the plan's allowance for the month. It's used only while Console's site can be
+  reached: with no internet, or with the site down, there is no AI.
+- **Your own OpenRouter key**, on the Free plan. An administrator puts it in under Console settings, Plan and usage.
+  [OpenRouter](https://openrouter.ai) bills you for it. The key is kept encrypted on the box with the house's other keys,
+  and the box asks OpenRouter itself: neither the key nor a request goes through Console's site. Web search, using
+  websites and the house's own phone do go through it, so they come with a paid plan.
+
+The Free plan without a key has step 1 and no AI. Whenever the cloud agent can't be used (that, a month's allowance
+that is spent, Console's site out of reach, or a model that fails) the person is told so, and step 1 keeps working.
 
 ## Talking with the house
 

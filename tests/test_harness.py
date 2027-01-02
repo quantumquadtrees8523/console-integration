@@ -178,6 +178,7 @@ async def test_the_handover_says_where_the_loop_runs(hass, console, hass_client)
     client = await hass_client()
     body = {
         "inference": {"base_url": OPENROUTER_URL, "key": "household-key", "expires_at": (datetime.now(UTC) + timedelta(hours=6)).isoformat()},
+        "plan": {"tier": "standard", "tier_name": "Standard", "cap_usd": 2.0, "ai": True},
         "site": "https://relay.example",
         "harness": "cloud",
         "agent": {"token": "agent-token", "expires_at": (datetime.now(UTC) + timedelta(hours=6)).isoformat()},

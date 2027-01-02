@@ -435,6 +435,7 @@ async def test_console_says_of_itself_that_it_keeps_keys_and_never_says_one(hass
     from custom_components.console import about
     from custom_components.console import conversation as own
 
+    link(console)
     facts = await about.facts(hass, admin.id)
     assert any("(vault)" in line and "without ever seeing it" in line for line in facts["this_chat_can"])
     assert any("(search)" in line for line in facts["this_chat_can"])

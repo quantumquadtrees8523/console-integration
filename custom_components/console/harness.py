@@ -42,7 +42,7 @@ import aiohttp
 from homeassistant.components import conversation as ha_conversation
 from homeassistant.core import HomeAssistant
 
-from . import features, openrouter, preferences, wording
+from . import features, inference as own_or_console, openrouter, preferences, wording
 from .const import EFFORT_FAST, MAX_TOOL_ROUNDS, MAX_TOOL_ROUNDS_FULL, MODEL_NAMES, MODEL_TIMEOUT_S, MUST_THINK, ROUTE_FAST, ROUTE_FULL, ROUTE_PRO, TURN_USD
 
 if TYPE_CHECKING:
@@ -87,6 +87,8 @@ def link(data: ConsoleData) -> tuple[str, str] | None:
     """Where a turn is opened and the token that opens it. None: this house's loop runs on the box, or the cloud can't
     be used right now (cloud access, AI or the cloud agent is off, there's no site, the token ran out)."""
     got, site = data.data.get("agent"), data.data.get("site")
+    if not data.plan_has_ai:
+        return None  # the house's own key never goes to the relay (inference.py)
     if data.data.get("harness") != CLOUD or not isinstance(got, dict) or not got.get("token") or not isinstance(site, str):
         return None
     if not (data.switch("cloud") and data.switch("ai") and data.feature("agent")):
@@ -249,6 +251,11 @@ class Cloud:
                     await self._answer(messages)
                 return await self._next(model, on_delta)
             except _Unreached as why:
+                # The relay couldn't be used. The box's own loop takes over while Console's site is there, and not otherwise.
+                if not await own_or_console.present(self.hass, self.data, again=not isinstance(why, _Resting)):
+                    if self.turn.calls:
+                        raise Dropped("Console's site went out of reach partway") from why  # what was done is said
+                    raise own_or_console.Away("Console's site can't be reached") from why
                 _LOGGER.info("Console: this request runs on the box (%s)", why)
                 self._box = True
                 if not isinstance(why, _Resting):

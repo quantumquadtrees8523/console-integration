@@ -111,6 +111,6 @@ def listing(hass: HomeAssistant, data) -> dict[str, Any]:
         if feature.key == STYLE:
             row["last_run"] = data.style.state.get("last_run")
         rows.append(row)
-    return {"features": rows, "period": data.period, "credits": {"used": credits(data.spend_usd), "allowed": credits(data.cap_usd)},
+    return {"features": rows, "period": data.period, "credits": {"used": credits(data.shown_usd), "allowed": credits(data.cap_usd)},
             "turned_off": wording.OPERATOR_SWITCH if data.turned_off else None,  # by Console's operator, every row but the suggestions in the chat
             "about": " ".join(filter(None, [wording.FEATURES_ABOUT, harness.passes(data)])), "settings": preferences.listing(data)}

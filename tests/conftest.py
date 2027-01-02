@@ -94,6 +94,27 @@ def model(monkeypatch) -> Model:
     return fake
 
 
+class Site:
+    """Console's site, as far as the box asks whether it's there (inference.py)."""
+
+    up = True
+    asked = 0
+
+    async def answers(self, _hass, _site: str) -> bool:
+        self.asked += 1
+        return self.up
+
+
+@pytest.fixture(autouse=True)
+def consoles_site(monkeypatch):
+    """There, unless a test takes it away (`consoles_site.up = False`)."""
+    from custom_components.console import inference
+
+    found = Site()
+    monkeypatch.setattr(inference, "_answers", found.answers)
+    return found
+
+
 @pytest.fixture
 async def console(hass: HomeAssistant):
     """Console set up on a house with a kitchen light Home Assistant's own agent can switch."""

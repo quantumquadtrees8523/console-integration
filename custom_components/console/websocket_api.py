@@ -653,7 +653,7 @@ def ws_usage_paths(hass: HomeAssistant, connection: websocket_api.ActiveConnecti
     got = data.paths()
     rows = [{"path": p, "turns": got.get(p, {}).get("turns", 0), "spend_usd": round(got.get(p, {}).get("spend_usd", 0.0), 6),
              "credits": credits(got.get(p, {}).get("spend_usd", 0.0))} for p in PATHS]
-    connection.send_result(msg["id"], {"period": data.period, "paths": rows, "credits_used": credits(data.spend_usd)})
+    connection.send_result(msg["id"], {"period": data.period, "paths": rows, "credits_used": credits(data.shown_usd)})
 
 
 # --- usage details (metrics.py) ---------------------------------------------------------------------

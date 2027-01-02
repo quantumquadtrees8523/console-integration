@@ -21,6 +21,7 @@ from typing import Any
 from homeassistant.core import Context, HomeAssistant, callback
 from homeassistant.helpers.event import async_track_time_change
 
+from . import inference
 from .const import PATH_STYLE
 from .stop import Stop
 
@@ -92,6 +93,8 @@ class Style:
         cloud = self.data.cloud_state()
         if cloud != "ok":
             return self._ran(False, f"cloud agent {cloud}")
+        if not await inference.present(self.hass, self.data):
+            return self._ran(False, "cloud agent out of reach")
         who = self.people()
         if not who:
             return self._ran(False, "not enough chat yet")
