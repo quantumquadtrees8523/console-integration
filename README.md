@@ -67,7 +67,9 @@ over it and it stops. What was said goes into the chat on the screen, like typed
 
 - **The small floating microphone mutes it**, and turns it on again. That's your own setting, kept with your account on the
   box: mute it once and it's muted in every browser and app you use, now and next time.
-- **The edges of the screen glow** orange while it hears sound and blue while Console speaks.
+- **Drag it** anywhere on the screen, or move it with the arrow keys. It stays there, in every browser and app you use.
+- **The edges of the screen pulse** faintly while it listens, glow orange while it hears sound and blue while Console
+  speaks. Muted, they go out.
 - Muted, or with another page or app in front, the microphone is let go of. Some browsers hold sound back until the page is
   touched: the button then says **Tap to start**. It needs an https address (Console's site has one).
 - It answers whoever it hears, the television too, until you teach it your voice ("Only listening to you" below).

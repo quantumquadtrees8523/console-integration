@@ -47,8 +47,10 @@ const OPENING = 2;    // a chat's opening in the feed: what was asked and the re
 const REFRESH_MS = 5 * 60 * 1000;
 const ASK = "Ask Console";
 const LISTENS = "console_listens";      // the person's own (frontend/set_user_data): false is muted, anything else listens
+const MIC_AT = "console_mic_at";        // and where they dragged its button to: {x, y}, each 0 to 1 of the way across and down
 const SAY_MS = 10 * 60 * 1000;          // how long a question with buttons waits for its answer (extras.py)
 const LAST = "console-chat-last";       // the chat that was on screen, so a look at the house and back finds it
+const DRAG = 6;                         // moved this far with a finger on it, it's being dragged and not tapped
 const TOUCHES = ["click", "keydown", "touchend"];
 const LAST_MS = 30 * 60 * 1000;
 const MIC = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-3.1A7 7 0 0 0 19 11h-2z"/></svg>`;
@@ -189,8 +191,10 @@ const STYLE = `
   [data-view=chat] > .strip, [data-view=feed] > .strip, [data-view] form .call, .live form .dictate { display: none !important; }
   .ears { position: absolute; z-index: 4; right: max(12px, env(safe-area-inset-right, 0px)); top: 60px; display: inline-flex; align-items: center; gap: 6px; min-width: 44px; height: 44px; padding: 0 11px; box-sizing: border-box;
           border: 1px solid var(--divider-color); border-radius: 22px; background: var(--card-background-color, #fff); color: var(--secondary-text-color); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; box-shadow: 0 6px 20px -8px rgba(0, 0, 0, .35); }
-  ha-card[data-view] > .ears { width: auto; margin: 0; } .ears svg { width: 20px; height: 20px; fill: currentColor; flex: none; }
-  @media (max-width: 860px) { ha-card[data-view=chat] > .log, ha-card[data-view=feed] > .log { padding-top: 64px; } }   /* the first words aren't under it */
+  ha-card[data-view] > .ears { width: auto; margin: 0; touch-action: none; user-select: none; -webkit-user-select: none; }
+  .moved > .ears { right: auto; left: calc(12px + var(--x) * (100% - 24px)); top: calc(12px + var(--y) * (100% - 24px)); translate: calc(var(--x) * -100%) calc(var(--y) * -100%); }
+  .ears.held { cursor: grabbing; scale: 1.1; } .ears svg { width: 20px; height: 20px; fill: currentColor; flex: none; }
+  @media (max-width: 860px) { ha-card[data-view=chat]:not(.moved) > .log, ha-card[data-view=feed]:not(.moved) > .log { padding-top: 64px; } }   /* the first words aren't under it */
   .live .ears { color: var(--text-primary-color, #fff); background: var(--primary-color); border-color: transparent; }
   [data-view=start] > .welcome { display: flex; flex: 1; min-height: 0; overflow-y: auto; flex-direction: column; align-items: center; justify-content: safe center; text-align: center; padding: 0 20px 12px; }
   .welcome h1 { margin: 0; font-family: "Fraunces", ui-serif, Georgia, serif; font-weight: 400; letter-spacing: -.01em; font-size: clamp(30px, 8vw, 44px); line-height: 1.12; }
@@ -458,8 +462,11 @@ class ConsoleChatCard extends HTMLElement {
       const at = event.composedPath()[0], post = [...this._posts.values()].find((p) => p.node.contains(at)) || this._on();
       if (this._free(post) && this._loaded) this._send(event.detail, post);
     });
-    for (const talk of root.querySelectorAll("button.call, button.orb, button.ears")) talk.addEventListener("click", () => (this._front ? this._mute() : this._talk()));
-    if (this._front) this._draw_ears();
+    for (const talk of root.querySelectorAll("button.call, button.orb, button.ears")) talk.addEventListener("click", () => {
+      if (this._dragged) { this._dragged = false; return; }   // let go of after a drag: that isn't a tap
+      if (this._front) this._mute(); else this._talk();
+    });
+    if (this._front) { this._draw_ears(); this._movable(root.querySelector(".ears")); }
     root.querySelector("button.dictate").addEventListener("click", () => this._dictate());
     root.querySelector(".bar .pick").addEventListener("click", () => this._open_picker(root.querySelector(".picker").hidden));
     root.addEventListener("pointerdown", (event) => { if (!root.querySelector(".picker").hidden && !event.composedPath().some((n) => n.classList && (n.classList.contains("picker") || n.classList.contains("pick")))) this._open_picker(false); });
@@ -1252,11 +1259,42 @@ class ConsoleChatCard extends HTMLElement {
   async _follow_listening() {
     if (!this._front || this._setting) return;
     const mine = this._setting = () => {};
-    const told = ({ value }) => { this._listens = value !== false; this._tune(); };
+    const follow = (key, told) => this._hass.connection.subscribeMessage(({ value }) => told(value), { type: "frontend/subscribe_user_data", key });
     try {
-      const stop = await this._hass.connection.subscribeMessage(told, { type: "frontend/subscribe_user_data", key: LISTENS });
-      if (this._setting === mine) this._setting = stop; else stop();
+      const stop = await follow(LISTENS, (value) => { this._listens = value !== false; this._tune(); });
+      const place = await follow(MIC_AT, (at) => { if (!this._dragging) this._place(at); }).catch(() => () => {});   // then it's where it always was
+      const both = () => { stop(); place(); };
+      if (this._setting === mine) this._setting = both; else both();
     } catch (e) { if (this._setting === mine) this._setting = null; }
+  }
+
+  // Where the button is: a share of the room there is, so it's in the same corner on a phone and a laptop, and never off the
+  // screen. Nothing saved, or nothing that makes sense: where it starts out.
+  _place(at) {
+    const card = this.shadowRoot.querySelector("ha-card"), good = Boolean(at) && [at.x, at.y].every((n) => Number.isFinite(n));
+    this._at = good ? { x: Math.min(1, Math.max(0, at.x)), y: Math.min(1, Math.max(0, at.y)) } : null;
+    card.classList.toggle("moved", good);
+    for (const side of ["x", "y"]) if (good) card.style.setProperty(`--${side}`, this._at[side].toFixed(4)); else card.style.removeProperty(`--${side}`);
+  }
+
+  // The button can be dragged anywhere on the screen, or moved with the arrow keys, and stays there from then on.
+  _movable(button) {
+    const room = () => { const card = this.shadowRoot.querySelector("ha-card").getBoundingClientRect(), b = button.getBoundingClientRect(); return { left: b.left - card.left - 12, top: b.top - card.top - 12, wide: Math.max(1, card.width - 24 - b.width), high: Math.max(1, card.height - 24 - b.height) }; };
+    const move = (from, dx, dy) => this._place({ x: (from.left + dx) / from.wide, y: (from.top + dy) / from.high });
+    const keep = () => { if (this._at) this._ws({ type: "frontend/set_user_data", key: MIC_AT, value: this._at }).catch(() => this._note("The microphone button moved only for now: I couldn't save that.")); };
+    let from = null;
+    button.addEventListener("pointerdown", (event) => { if (event.button) return; this._dragged = false; from = { ...room(), x: event.clientX, y: event.clientY }; button.setPointerCapture(event.pointerId); });
+    button.addEventListener("pointermove", (event) => {
+      if (!from) return;
+      const dx = event.clientX - from.x, dy = event.clientY - from.y;
+      if (!this._dragging && Math.hypot(dx, dy) < DRAG) return;
+      this._dragging = true; button.classList.add("held"); move(from, dx, dy);
+    });
+    const drop = () => { from = null; button.classList.remove("held"); if (this._dragging) { this._dragging = false; this._dragged = true; keep(); } };
+    button.addEventListener("pointerup", drop); button.addEventListener("pointercancel", drop);
+    const ways = { ArrowLeft: [-24, 0], ArrowRight: [24, 0], ArrowUp: [0, -24], ArrowDown: [0, 24] };
+    button.addEventListener("keydown", (event) => { this._dragged = false; if (ways[event.key]) { event.preventDefault(); move(room(), ...ways[event.key]); } });
+    button.addEventListener("keyup", (event) => { if (ways[event.key]) keep(); });
   }
 
   _wanted() { return Boolean(this._front && this._listens && !this._refused && this.isConnected && document.visibilityState === "visible" && !this._dictation); }
@@ -1268,7 +1306,7 @@ class ConsoleChatCard extends HTMLElement {
     try {
       if (!this._audio) {   // made in the tap itself when there was one, or a phone won't let it play
         const audio = this._audio = new (window.AudioContext || window.webkitAudioContext)();
-        audio.addEventListener("statechange", () => this._draw_ears());
+        audio.addEventListener("statechange", () => { this._draw_ears(); if (this._ear) this._ear.rest(); });
       }
       if (this._audio.state !== "running") this._audio.resume().catch(() => {});
       const { Call } = await import("./console-call.js");
