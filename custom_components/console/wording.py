@@ -81,7 +81,7 @@ NOT_LINKED = (
 
 # A plan without AI, and the house's own OpenRouter key (inference.py).
 _OWN_OR_PAID = "AI comes with a paid plan, or with the house's own OpenRouter key. Someone who manages this house can add either in Console settings, under Plan and usage."
-FREE_PLAN = f"This house is on the Free plan, which has no AI. Plain commands like \u201cturn off the kitchen lights\u201d work, with or without the internet. {_OWN_OR_PAID}"
+FREE_PLAN = "This house is on the Free plan, which has no AI. Plain commands like \u201cturn off the kitchen lights\u201d work, with or without the internet."
 FREE_PLAN_REPLY = f"I couldn't do that one: this house is on the Free plan, so I can only do plain commands like \u201cturn off the kitchen lights\u201d. {_OWN_OR_PAID}"
 CALL_FREE_PLAN = f"A call can't start: this house is on the Free plan. {_OWN_OR_PAID}"
 OWN_KEY_LABEL = "OpenRouter key for Console's agent"
