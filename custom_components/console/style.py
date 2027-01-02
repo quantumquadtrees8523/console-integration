@@ -32,7 +32,7 @@ MIN_MESSAGES = 15  # the skill won't write a style from fewer of a person's own 
 SKILL = "match-my-style"
 
 RUN_PROMPT = (
-    f"Weekly run of the {SKILL} skill for me. Follow it exactly (get_skill name={SKILL}), its section "
+    f"Weekly run of the {SKILL} skill for me. Follow it exactly (guide name={SKILL}), its section "
     "\"Weekly run\" included: read my own messages with the chat_history tool (Console's), compare with "
     "reply-style.md and update it only if my style really moved, then add a dated line to log.md. Nobody is "
     "waiting on this: don't change anything in the house. Reply with one line: what changed, or \"no change\"."

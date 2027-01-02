@@ -12,7 +12,7 @@ from pytest_homeassistant_custom_component.common import MockUser
 from homeassistant.components import conversation
 from homeassistant.core import Context
 
-from custom_components.console import features, search, toolbox, wording
+from custom_components.console import eight, features, search, wording
 from custom_components.console.const import DOMAIN, PATH_CHAT
 
 from .conftest import link
@@ -65,8 +65,7 @@ async def test_a_question_about_the_world_is_searched_and_answered_from_a_quote(
     method, url, body, headers = aioclient_mock.mock_calls[0]
     assert (method, str(url)) == ("POST", FIND) and headers["Authorization"] == "Bearer search-token"
     assert body == {"query": "ideas for what a smart home can do", "results": 5}
-    # The first call already had the tool, from the request's own words: no browser, and no asking for more tools.
-    assert "console__search" in offered(model, 0)
+    assert "search" in offered(model, 0)
 
     # The model read it as other people's words inside one quote, with ordinary web addresses only.
     got = told(model, 1)
@@ -98,8 +97,8 @@ async def test_once_it_has_read_from_outside_the_house_is_out_of_reach(hass, hou
 
     quote = told(model, 1)["quote"]
     assert quote.count("<website>") == 1 and quote.count("</website>") == 1 and "<WEBSITE>" not in quote
-    # From its second call on it's offered the search and Console's own two, and nothing of the house's.
-    assert "assist__intent__HassTurnOff" in offered(model, 0) and offered(model, 1) == offered(model, 2) == ["console__search", "console_cannot", "console_ask"]
+    # From its second call on it's offered the search and asking the person, and nothing of the house's.
+    assert "assist__intent__HassTurnOff" in offered(model, 0) and offered(model, 1) == offered(model, 2) == ["search", "ask"]
     assert lights_off == [] and hass.states.get("light.kitchen").state == "on", "and a call to a tool it wasn't offered is dropped"
     assert reply.startswith("I found one page, from bad.example")
 
@@ -191,7 +190,7 @@ async def test_when_it_cannot_search_it_says_why_in_plain_words(hass, house, mod
     await chat(hass, house.member, "find me the best robot vacuum")
     assert told(model, 1) == {"ok": False, "why": wording.SEARCH_REFUSED[why]}
     assert "search" not in house.month(), "nothing is counted for a search that didn't happen"
-    assert "console__settings" in offered(model, 1) or "console__more_tools" in offered(model, 1), "and it read nothing, so it keeps its tools"
+    assert offered(model, 1) == offered(model, 0), "and it read nothing, so it keeps its tools"
 
 
 async def test_with_no_token_or_no_internet_it_says_so(hass, house, model, aioclient_mock):
@@ -214,56 +213,36 @@ async def _refusals(house, chat_id, query):
 async def test_it_is_for_the_people_who_live_here_and_has_a_switch_of_its_own(hass, house, model, monkeypatch, hass_ws_client):
     assert await house.search.why_not(house.member.id) is None
     assert await house.search.why_not(None) == wording.SEARCH_GUESTS, "nobody signed in: an automation, a speaker"
-    # A guest doesn't get the tool, and is told why if they ask for it.
+    # A guest doesn't get to search, and is told why if they ask.
     monkeypatch.setattr(house.logins, "is_guest", lambda user_id: user_id == house.member.id)
-    model.call_tool("console__more_tools", {"kind": "search"})
+    model.call_tool("search", {"op": "find", "query": "best robot vacuum"})
     model.say("Searching the web is for the people who live here. [[other]]")
     await chat(hass, house.member, "search the web for the best robot vacuum")
-    assert "console__search" not in offered(model, 0) + offered(model, 1) and told(model, 1) == {"ready": [], "why": wording.SEARCH_GUESTS}
+    assert told(model, 1) == {"ok": False, "why": wording.SEARCH_GUESTS}
     monkeypatch.setattr(house.logins, "is_guest", lambda user_id: False)
 
-    # Its row among the AI features: on until someone turns it off, and then the tool is gone.
+    # Its row among the AI features: on until someone turns it off, and then it says so.
     rows = {row["key"]: row for row in features.listing(hass, house)["features"]}
     assert rows["search"]["on"] is True and rows["search"]["name"] == "Searching the web" and "Exa" in rows["search"]["what"] and rows["search"]["off"].startswith("Off:")
     ws = await hass_ws_client(hass)
     await ws.send_json({"id": 1, "type": "console/features/set", "feature": "search", "on": False})
     assert (await ws.receive_json())["success"] and not house.feature(features.SEARCH)
     assert await house.search.why_not(house.member.id) == wording.SEARCH_OFF
+    model.call_tool("search", {"op": "find", "query": "best robot vacuum"})
     model.say("I can't look that up: web search is switched off. [[other]]")
     await chat(hass, house.member, "search the web for the best robot vacuum", "search-2")
-    assert "console__search" not in offered(model, -1)
+    assert told(model, -1) == {"ok": False, "why": wording.SEARCH_OFF}
 
 
-def test_a_request_to_look_something_up_brings_the_search_tool_and_knows_which_is_which():
-    for text in ("what else could I do with this house?", "find me a good robot vacuum", "look up how to descale a kettle", "which smart plugs work with Matter, compare the best ones",
-                 "search for a pancake recipe", "any ideas for the hallway?", "what's the latest on the Thread standard"):
-        assert "search" in toolbox.for_text(text), text
-    for text in ("turn off the kitchen light", "is the front door locked", "dim the lamps a little"):
-        assert "search" not in toolbox.for_text(text), text
-    assert toolbox.offered("search", {"search"}) and not toolbox.offered("search", {"devices"}) and toolbox.of_tool("search") == {"search"}
-    assert "keys" in toolbox.for_text("what passwords does the house have") and toolbox.offered("vault", {"keys"}) and not toolbox.offered("vault", {"search"})
-    # The descriptions say which one a lookup is for.
-    from custom_components.console import tools
+def test_search_comes_first_then_a_website_and_an_app_is_for_smart_home_things():
+    """Owner, 2026-12-31. To look something up is search; the rest is for getting something done."""
+    from custom_components.console import conversation
 
-    assert "use search first" in tools.BrowseTool.description and "Use it first for anything to" in search.SearchTool.description
-
-
-def test_search_comes_first_then_the_browser_and_the_phone_is_for_smart_home_apps():
-    """Owner, 2026-12-31. A plain lookup isn't offered a browser; getting something done is."""
-    from custom_components.console import conversation, tools
-
-    for text in ("look up how to descale a kettle", "search the web for the best robot vacuum", "do some research on heat pumps",
-                 "find out why the thermostat blinks red", "any news about Matter", "how much is a new filter", "google the error code E4"):
-        assert "search" in toolbox.for_text(text) and "websites" not in toolbox.for_text(text), text
-    for text in ("order a new filter", "book a table for two", "fill in the warranty form on their website", "sign in at the power company"):
-        assert "websites" in toolbox.for_text(text), text
-    assert "apps" in toolbox.for_text("turn it on in the maker's app") and "apps" not in toolbox.for_text("look up a recipe")
-    phone = tools.PhoneTool.description
-    assert "smart-home apps" in phone and "own tools can't do it" in phone and "use search" in phone and "use browse" in phone
+    assert "Use it first for anything to" in search.SearchTool.description
+    says = eight.HAND_OFF_SAYS
+    assert "Only for getting something done there" in says and "never to look something up: that is search" in says
     said = conversation.PROMPT
-    assert said.index("the search tool") < said.index("the browse tool") < said.index("the phone tool")
-    kinds = tools.MoreToolsWithApps.description
-    assert kinds.index("search (") < kinds.index("websites (") < kinds.index("apps (")
+    assert said.index("search the web first") < said.index("use hand_off") < said.index("hand_off to=app")
 
 
 async def test_what_was_found_is_cut_to_size_and_only_a_few_chats_are_remembered(hass, house, aioclient_mock):
@@ -299,12 +278,12 @@ def found_at_the_site(console, monkeypatch):
 async def test_with_the_loop_in_the_cloud_the_relay_is_given_only_the_search_after_one(hass, console, model, relay, hass_ws_client, found_at_the_site, lights_off):  # noqa: F811
     async def first(turn: Turn) -> None:
         names = [tool["name"] for tool in turn.asked["tools"]]
-        assert "console__search" in names and OFF in names
+        assert "search" in names and OFF in names
         await turn.call("c1", "console__search", op="find", query="good ideas for a smart home")
         assert await turn.hear() == {"type": "stop"}, "the turn made from all the tools is ended, without being told what was found"
 
     async def second(turn: Turn) -> None:
-        assert [tool["name"] for tool in turn.asked["tools"]] == ["console__search", "console_cannot", "console_ask"]
+        assert [tool["name"] for tool in turn.asked["tools"]] == ["search", "ask"]
         assert turn.asked["models"]["strong"] == turn.asked["models"]["quick"], "and nothing stronger is handed to there"
         assert wording.SEARCH_QUOTE in turn.asked["messages"][-1]["content"] and "<website>" in turn.asked["messages"][-1]["content"]
         await turn.call("c1", OFF, name="Kitchen light")  # a relay, or a model there, that was talked into it
@@ -317,7 +296,7 @@ async def test_with_the_loop_in_the_cloud_the_relay_is_given_only_the_search_aft
     _, events = await from_the_card(hass, hass_ws_client, "find me some good ideas for what else this house could do")
     assert found_at_the_site == [("search", {"query": "good ideas for a smart home", "results": 5})]
     assert lights_off == [] and hass.states.get("light.kitchen").state == "on"
-    assert len(model.calls) == 1 and offered(model, 0) == ["console__search", "console_cannot", "console_ask"]
+    assert len(model.calls) == 1 and offered(model, 0) == ["search", "ask"]
     assert events[-1]["reply"] == "One page, from bad.example, had nothing useful. More here.\n\n[bad.example](https://bad.example/ideas)"
     await relay.all_ended()
 

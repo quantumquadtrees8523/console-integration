@@ -75,7 +75,7 @@ async def test_show_me_around_has_the_cloud_agent_follow_the_welcome_skill(hass,
     assert reply == "Welcome. First I'll learn your house. How many people live here?"
     assert model.calls[0]["effort"] == "low"  # never the thinking-off route
     system = model.calls[0]["messages"][0]["content"]
-    assert "call get_skill for\nthe skill named welcome" in system
+    assert "read the guide\nnamed set-up" in system
     assert "Stage 1: learn the house." in model.calls[1]["messages"][-1]["content"]
     assert console.summary()["by_category"]["setup"] == 1
 

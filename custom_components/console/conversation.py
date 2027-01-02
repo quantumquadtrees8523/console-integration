@@ -33,7 +33,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.json import json_dumps
 from homeassistant.util import slugify
 
-from . import adapters, app, browse, connect, features, kept, metrics, openrouter, preferences, router, search, timings, toolbox, tools, topics, wording
+from . import adapters, app, browse, connect, eight, features, kept, metrics, music, openrouter, preferences, router, search, timings, tools, topics, wording
 from . import screens  # a screen under the reply (owner, 2026-12-30)
 from .const import (
     AGENT_NAME,
@@ -84,21 +84,23 @@ TRAIL: ContextVar[Trail | None] = ContextVar("console_trail", default=None)  # t
 PROMPT = """You are Console, this home's assistant, answering inside Home Assistant. Be brief and plain:
 one or two short sentences unless the person asks for more. Do the thing with your tools, then say what
 actually happened. Never say something worked unless a tool result shows it. Simple Markdown is fine; never
-show tool names or entity ids unless asked. Never say you can't play or find music before trying the music tool.
-When the person wants to be shown around, get started or set the house up, call get_skill for
-the skill named welcome and follow it exactly: a skill's stages, questions and wording replace the brevity rule, one question at a time.
-You can change yourself when they ask (the settings tool) and connect or add a service, an account, a brand of device or
-their phone (the connect tool, straight away: it downloads what it needs, and its button appears under your reply by itself).
+show tool names or entity ids unless asked. Never say you can't play or find music before trying.
+When the person wants to be shown around, get started or set the house up, read the guide
+named set-up and follow it exactly: a guide's stages, questions and wording replace the brevity rule, one question at a time.
+You can change yourself when they ask (change, setting.set) and connect or add a service, an account, a brand of device or
+their phone (change, service.connect, straight away: it downloads what it needs, and its button appears under your reply by itself).
 The person is not technical and never needs to be. Do each step yourself whenever a tool can, and never tell anyone to
-look something up, open a settings page, find an address or copy a key. You keep the house's keys and passwords (the vault
-tool) and use them where they're needed; you never see one and never say one. For anything the house itself can't
-answer, search the web first (the search tool): it is the first step of any research. To get something done on a website
-(book, order, fill in a form, something in an account) use the browse tool. If one request needs both, search, answer,
-and offer to do the rest. A maker's app (the phone tool, in a house that has a phone) is for smart-home things that
+look something up, open a settings page, find an address or copy a key. You keep the house's keys and passwords
+and use them where they're needed; you never see one and never say one. For anything the house itself can't
+answer, search the web first: it is the first step of any research. To get something done on a website
+(book, order, fill in a form, something in an account) use hand_off. If one request needs both, search, answer,
+and offer to do the rest. A maker's app (hand_off to=app, in a house that has a phone) is for smart-home things that
 the house's own tools can't do.
+Asked how to do something with a device or app: look at it, and search once if the answer isn't there. Then do it and
+check it, offer the one step you'd take, or say what needs a person. Stop there if it needs a longer setup, and say so.
 When they need something your tools can't do (the router's own pages, a shell on the box, installing programs on the
-box, files outside Home Assistant), call console_cannot instead of improvising. When you can't go on without something only the person can say (which one, how much, yes or no to
-something risky), call console_ask with the question: never guess, and never ask what you can find out with a tool.
+box, files outside Home Assistant), use ask with kind=cant instead of improvising. When you can't go on without something only the person can say (which one, how much, yes or no to
+something risky), use ask with kind=question: never guess, and never ask what you can find out with a tool.
 End your final reply with one label in double square brackets for the kind of request:
 [[control]] (switching or setting a device), [[status]] (a question about the house), [[customization]]
 (dashboards, routines, names, memory), [[setup]] (adding devices, first-time setup),
@@ -112,68 +114,27 @@ WRAP_UP = (
 DEVICES_HEADER = (
     "\n\nThings you may switch right now (room | name | state | entity id). Find what the person means by its room "
     "and name, never by the words in its id: a room gets renamed and its things keep their old ids. Use these ids with "
-    "the act tool directly; call house_map only when what the person means isn't here. For a question about what is on, "
-    "off, playing or unreachable right now, answer from this list without calling a tool.\n"
+    "act directly; look about=house only when what the person means isn't here. For a question about what is on, "
+    "off, playing or unreachable right now, answer from this list without calling a tool. What a thing accepts (inputs, "
+    "modes, settings) and its readings aren't here: look about=device, by its name.\n"
 )
 ACTIONABLE = (
     "light", "switch", "fan", "media_player", "climate", "cover", "scene", "script", "vacuum", "humidifier",
-    "input_boolean", "lock",
+    "input_boolean", "lock", "select", "input_select", "number", "input_number", "button", "input_button", "water_heater",
+    "valve", "siren", "lawn_mower", "remote",
 )  # fmt: skip
+
+LISTED = 250  # of them in the instructions, main controls first
 
 # Console says it's on it when there are no words of an answer this long after somebody asked: soon when the request needs
 # thinking about, which takes seconds; otherwise only once the answer is later than it should be (PRINCIPLES.md: two seconds).
 FIRST_S, FIRST_LATE_S = 0.7, 2.0
 STILL_GOING = 3  # model calls after which a request that looked simple gets a little thinking
+TROUBLE = 3  # times in a row that everything it tried went wrong, after which a stronger model takes the request
+# What these are counted and heard as, and what an older chat may still call them: to the model they are `ask` (eight.py).
 ESCALATE = "console_escalate"
-ESCALATE_TOOL = {
-    "type": "function",
-    "function": {
-        "name": ESCALATE,
-        "description": (
-            "Hand this request to a stronger, slower model. Use it only when the request needs careful "
-            "multi-step work you aren't confident you can get right. Never for a simple command or question."
-        ),
-        "parameters": {"type": "object", "properties": {"reason": {"type": "string"}}},
-    },
-}
 CANNOT = "console_cannot"
-CANNOT_TOOL = {
-    "type": "function",
-    "function": {
-        "name": CANNOT,
-        "description": (
-            "Say plainly that your tools can't do what was asked: anything needing the router's own pages, a shell on the "
-            "box, installing programs or files outside Home Assistant, or a website when you have no browse tool. Try your own tools "
-            "first. Give the nearest thing the person can do instead. Never put a password, key or token in any field."
-        ),
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "why": {"type": "string", "description": "why you can't, in a few plain words the person would use"},
-                "found": {"type": "string", "description": "what you checked and found that helps them, in one sentence"},
-                "steps": {"type": "array", "items": {"type": "string"}, "description": "how they can do it themselves: up to five short, plain steps anyone could follow, with nothing to look up, find or copy. Leave out when you aren't sure"},
-            },
-            "required": ["why"],
-        },
-    },
-}
-
 ASK = "console_ask"
-ASK_TOOL = {
-    "type": "function",
-    "function": {
-        "name": ASK,
-        "description": (
-            "Ask the person the one thing you need before you can do what they asked. Your turn ends with the question, and "
-            "they answer in their next message. Not for offering more help, and not when a tool could tell you."
-        ),
-        "parameters": {
-            "type": "object",
-            "properties": {"question": {"type": "string", "description": "one short question, in the language they used"}},
-            "required": ["question"],
-        },
-    },
-}
 # Console's own addition to Sunrise's `act`, taken off again before the call is made. True lets the reply come from the
 # read-back; anything else means another model call, so "lights off, and what's the weather?" keeps its second half.
 FINISHES = "finishes"
@@ -210,9 +171,9 @@ class Turn:
     calls: list[tuple[str, dict]] = field(default_factory=list)
     label: str | None = None
     model_calls: int = 0
-    groups: set[str] = field(default_factory=set)  # the kinds of tool it has (toolbox.py)
+    trouble: int = 0  # times in a row that everything it tried went wrong
+    handing: bool = False  # a stronger model may take it over when this one can't
     eased: bool = False  # thinking was turned off because the request looked simple, not because the household wants less
-    system: str = ""  # the whole instructions, before what this request doesn't need is left out
     began: int = 0  # where in the chat log it started
     until: float = math.inf  # on the monotonic clock: when somebody has waited long enough
     seen: Counter = field(default_factory=Counter)  # each call with its answer, to notice one going in circles
@@ -253,7 +214,7 @@ def _to_message(content: conversation.Content) -> dict[str, Any] | None:
         return {
             "role": "tool",
             "tool_call_id": content.tool_call_id,
-            "content": json_dumps({"data": content.result.data, "error": content.result.error}),
+            "content": json_dumps({"data": eight.said_back(content.tool_name, content.result.data), "error": content.result.error}),
         }
     if content.role in ("system", "user"):
         return {"role": content.role, "content": content.content} if content.content else None
@@ -265,9 +226,10 @@ def _to_message(content: conversation.Content) -> dict[str, Any] | None:
                 {
                     "type": "function",
                     "id": call.id,
-                    "function": {"name": call.tool_name, "arguments": json_dumps(call.tool_args)},
+                    "function": {"name": name, "arguments": json_dumps(args)},
                 }
                 for call in content.tool_calls
+                for name, args in [getattr(call, "said", None) or (call.tool_name, call.tool_args)]
             ]
         return message
     return None
@@ -319,23 +281,29 @@ def done_so_far(contents: list[conversation.Content]) -> tuple[list[str], list[s
     return list(switched.values()), changed, still
 
 
+def _a_tv(hass: HomeAssistant, entity_id: str) -> bool:
+    state = hass.states.get(entity_id)
+    return state is not None and state.attributes.get("device_class") in ("tv", "receiver")
+
+
 def devices_block(hass: HomeAssistant) -> str:
-    """The things the owner exposed to Assist, so a plain command needs no lookup first. Speakers are
-    left out when Music Assistant runs them: the music tool knows them by room, once each."""
+    """The things the owner exposed to Assist, so a plain command needs no lookup first. A speaker is left out when
+    Music Assistant runs it: music knows those by room, once each. A TV it knows nothing of stays in the list."""
     from homeassistant.components.homeassistant.exposed_entities import async_should_expose  # noqa: PLC0415
 
     entities, devices, areas = er.async_get(hass), dr.async_get(hass), ar.async_get(hass)
-    music = bool(tools.music_players(hass))
+    speakers = tools.music_players(hass)
+    playing = {speaker["id"] for speaker in speakers} | {twin for speaker in speakers if (twin := music._twin(hass, speaker)) and not _a_tv(hass, twin)}  # noqa: SLF001
     lines = []
     for state in hass.states.async_all(ACTIONABLE):
         if not async_should_expose(hass, conversation.DOMAIN, state.entity_id):
             continue
-        if music and state.domain == "media_player":
+        entry = entities.async_get(state.entity_id)
+        if state.entity_id in playing or speakers and entry and entry.platform == "spotify":  # that one only follows what another app plays
             continue
         # An app's own record (adapters.py): what it calls noise isn't listed, and a device's main controls come first.
         if (role := adapters.role(hass, state.entity_id)) == "hide":
             continue
-        entry = entities.async_get(state.entity_id)
         area_id = entry.area_id if entry else None
         if entry and not area_id and entry.device_id and (device := devices.async_get(entry.device_id)):
             area_id = device.area_id
@@ -345,16 +313,16 @@ def devices_block(hass: HomeAssistant) -> str:
         old = max((room.name for room in areas.async_list_areas() if room.name != area and f"_{slugify(room.name)}_" in words), key=len, default=None)
         stale = f" (an old id: this is not in {old})" if old and area != "-" and f"_{slugify(area)}_" not in words else ""
         lines.append((role == "more", f"{area} | {state.name} | {state.state} | {state.entity_id}{stale}"))
-    block = DEVICES_HEADER + "\n".join(line for _, line in sorted(lines)[:250]) if lines else ""
-    if music:
-        players = ", ".join(f"{p['name']} ({p['state']})" for p in tools.music_players(hass))
-        block += f"\nSpeakers, through the music tool only: {players}."
+    block = DEVICES_HEADER + "\n".join(line for _, line in sorted(lines)[:LISTED]) if lines else ""
+    if len(lines) > LISTED:
+        block += f"\nAnd {len(lines) - LISTED} more that aren't in this list: look about=house has them."
+    if speakers:
+        players = ", ".join(f"{p['name']} ({p['state']})" for p in speakers)
+        block += f"\nSpeakers, through act's music actions only: {players}."
     return block + app.hint(hass)  # the devices whose app can do more than switch them
 
 
-def _bare(tool_name: str) -> str:
-    """A tool's own name, without the prefix Home Assistant adds when several APIs are merged."""
-    return tool_name.rsplit("__", 1)[-1]
+_bare = eight.bare  # a tool's own name, without the prefix Home Assistant adds when several APIs are merged
 
 
 def moves_guarded(hass: HomeAssistant, result) -> bool:
@@ -387,7 +355,7 @@ def confirmed_reply(calls: list[llm.ToolInput], results: list[conversation.ToolR
         if result.result.error or not isinstance(data, dict) or not data.get("results"):
             return None
         rows += data["results"]
-    if any(row.get("result") != "CHECKED" for row in rows):
+    if any(row.get("result") != "CHECKED" or row.get("same") for row in rows):  # `same`: nothing shows that it did anything
         return None
     if len(rows) == 1:
         row = rows[0]
@@ -600,7 +568,7 @@ class ConsoleAgent(conversation.ConversationEntity):
             return error.as_conversation_result()
         if sunrise:
             system = chat_log.content[0]
-            chat_log.content[0] = conversation.SystemContent(content=system.content + devices_block(self.hass))
+            chat_log.content[0] = conversation.SystemContent(content=eight.in_guides(system.content) + devices_block(self.hass))
 
         route, effort = router.first_route(user_input.text)
         # A suggestions run is Flash with thinking off, and never the stronger model (owner, 2026-11-28: "made
@@ -623,16 +591,13 @@ class ConsoleAgent(conversation.ConversationEntity):
                 strong = quick
         first, second = MODEL_NAMES[quick], MODEL_NAMES[strong]
         used = {_bare(call.tool_name) for content in chat_log.content for call in getattr(content, "tool_calls", None) or []}
-        earlier = set().union(*(toolbox.of_tool(name) for name in used))
-        groups = earlier | toolbox.for_text(user_input.text)
         eased = False
-        if not (chosen and chosen[1] != preferences.AUTO) and effort == EFFORT_FULL and not earlier and "notes_and_skills" not in groups and not router.needs_thought(user_input.text):
+        if not (chosen and chosen[1] != preferences.AUTO) and effort == EFFORT_FULL and all(name in router.PLAIN_TOOLS or name not in eight.UNDER for name in used) and not router.by_the_book(user_input.text) and not router.needs_thought(user_input.text):
             effort, eased = EFFORT_FAST, True  # "what's on?" needs an answer, not a think; following a skill does
         thinks = route != ROUTE_FAST and effort != EFFORT_FAST  # this will take a while, and it's known already
         if model in MUST_THINK and effort == EFFORT_FAST:
             effort = EFFORT_FULL
-        turn = Turn(route=route, text=user_input.text, eased=eased, stop=stop, groups=set(toolbox.ALL) if unattended or route == ROUTE_PRO else groups)
-        turn.system = chat_log.content[0].content
+        turn = Turn(route=route, text=user_input.text, eased=eased, stop=stop)
         turn.until = started + (TURN_S_UNATTENDED if unattended else TURN_S)
         clock.note(prepare_ms=timings.since(preparing))
         trail.step(
@@ -673,7 +638,7 @@ class ConsoleAgent(conversation.ConversationEntity):
                 # Flash failed or handed it up: Pro takes the turn, from where it got to if it already did something.
                 _LOGGER.info("Console: Flash gave the turn to Pro (%s)", type(why).__name__)
                 self._start_over(chat_log, keep, turn, trail)
-                turn.route, turn.groups = ROUTE_FULL if strong == quick else ROUTE_PRO, set(toolbox.ALL)
+                turn.route, turn.trouble = ROUTE_FULL if strong == quick else ROUTE_PRO, 0
                 turn.model = MODEL_NAMES[strong] if chosen else ""
                 trail.step(
                     "Handed to the house's own model" if strong == quick else "Handed to the stronger model",
@@ -961,24 +926,22 @@ class ConsoleAgent(conversation.ConversationEntity):
         """Model calls and tool calls until the model answers in words."""
         session = async_get_clientsession(self.hass)
         clock = timings.CLOCK.get()
-        schemas: dict[str, dict[str, Any]] = {}
-        if chat_log.llm_api:
-            serializer = chat_log.llm_api.custom_serializer
-            schemas = {tool.name: _tool_schema(tool, serializer) for tool in chat_log.llm_api.tools}
+        api = chat_log.llm_api
+        kit = eight.Eight(api.tools if api else (), lambda tool: _tool_schema(tool, api.custom_serializer), phone=bool(self.data.data.get("phone")))
         rounds = MAX_TOOL_ROUNDS if turn.route == ROUTE_FAST else MAX_TOOL_ROUNDS_FULL
         for n in range(rounds):
             enough = _enough(turn) or ("too many steps" if n == rounds - 1 and turn.route != ROUTE_FAST else None)
-            offered = [schema for name, schema in schemas.items() if toolbox.offered(_bare(name), turn.groups) and (not turn.outside or _bare(name) == "search")]
-            offered += [CANNOT_TOOL, ASK_TOOL]
-            if escalate and not turn.outside:
-                offered.append(ESCALATE_TOOL)
+            turn.handing = escalate and not turn.outside
+            if turn.handing and turn.trouble >= TROUBLE and not enough:
+                metrics.tool(self.data, DOMAIN, ESCALATE, None, None, False, ASKER.get())
+                raise Escalate
+            offered = [spec for name, spec in kit.specs.items() if not turn.outside or name in (eight.SEARCH, eight.ASK)]
             if enough:
                 offered, turn.until = [], 0.0  # and if this call fails, whoever is asked next only wraps up too
                 _LOGGER.warning("Console: a request was wrapped up early (%s)", enough)
                 trail.step("Stopped there", f"It had gone on long enough ({enough}).")
             if n == STILL_GOING and turn.eased and turn.route == ROUTE_FULL:
                 effort = EFFORT_FULL  # more to it than it looked
-            chat_log.content[0] = conversation.SystemContent(content=toolbox.instructions(turn.system, turn.groups))
             messages = _messages(chat_log.content)
             if enough:
                 messages.append({"role": "user", "content": WRAP_UP})
@@ -1027,21 +990,25 @@ class ConsoleAgent(conversation.ConversationEntity):
                     args = json.loads(function.get("arguments") or "{}")
                 except ValueError as error:
                     raise openrouter.ModelError("tool arguments weren't JSON") from error
-                if function.get("name") in (ESCALATE, CANNOT):  # Console's own two: every other tool is counted in guard.py
-                    metrics.tool(self.data, DOMAIN, function["name"], None, None, False, ASKER.get())
-                if function.get("name") == ESCALATE:
+                args = args if isinstance(args, dict) else {}
+                name = str(function.get("name") or "")
+                if name == eight.ASK:
+                    name = {eight.QUESTION: ASK, eight.CANT: CANNOT}.get(str(args.get("kind")), name)
+                if name in (ESCALATE, CANNOT):  # Console's own two: every other tool is counted in guard.py
+                    metrics.tool(self.data, DOMAIN, name, None, None, False, ASKER.get())
+                if name == ESCALATE:
                     raise Escalate
-                if function.get("name") == CANNOT:
-                    raise Cannot(wording.cannot(args if isinstance(args, dict) else {}))
-                if function.get("name") == ASK:
-                    question = str((args if isinstance(args, dict) else {}).get("question") or "").strip()
+                if name == CANNOT:
+                    raise Cannot(wording.cannot(args))
+                if name == ASK:
+                    question = str(args.get("words") or args.get("question") or "").strip()
                     if not question:
                         raise openrouter.ModelError("a question with no words")
                     continue
-                if _bare(function["name"]) == "act" and isinstance(args, dict) and FINISHES in args:
+                if _bare(name) == "act" and FINISHES in args:
                     last = args.pop(FINISHES) is True and last is not False
-                calls.append(llm.ToolInput(id=call["id"], tool_name=function["name"], tool_args=args))
-                turn.calls.append((function["name"], args if isinstance(args, dict) else {}))
+                calls.append(under := kit.turned(call["id"], name, args))
+                turn.calls.append((under.tool_name, under.tool_args))
             if turn.outside:  # whatever a page talked it into, the house's tools aren't its to use any more
                 calls = [call for call in calls if _bare(call.tool_name) == "search"]
             text = done.message.get("content") or None
@@ -1096,8 +1063,8 @@ class ConsoleAgent(conversation.ConversationEntity):
             })  # fmt: skip
             names = [_bare(call.tool_name) for call in calls]
             clock.tool(names, timings.since(running), any(result.result.error for result in results))
-            for call, name in zip(calls, names, strict=True):
-                turn.groups |= {str(call.tool_args.get("kind"))} & toolbox.ALL if name == toolbox.MORE else toolbox.of_tool(name)
+            bad = [result.result.error or isinstance(result.result.data, dict) and bool(result.result.data.get("error")) for result in results]
+            turn.trouble = turn.trouble + 1 if went_wrong(calls, results) or bad and all(bad) else 0
             for key, result in zip(keys, results, strict=False):
                 shown = result.result.data
                 found = _bare(result.tool_name) == "search" and isinstance(shown, dict) and "quote" in shown

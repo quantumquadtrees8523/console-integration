@@ -32,14 +32,10 @@ async def test_the_chat_can_make_a_dashboard_for_a_room_and_remove_it(hass, cons
     link(console)
     kids_room(hass)
     context = Context(user_id=hass_admin_user.id)
-    names = None
-
-    model.call_tool("console__dashboard", {"op": "create", "title": "Kids' room", "rooms": ["Kids' room"]})
+    model.call_tool("change", {"do": "dashboard.create", "target": "Kids' room", "details": {"rooms": ["Kids' room"]}})
     model.say("I made a dashboard called Kids' room. It's in the sidebar. [[customization]]")
     reply = await ask(hass, "add a dashboard for the kids' room", context)
     assert reply == "I made a dashboard called Kids' room. It's in the sidebar."
-    names = [tool["function"]["name"] for tool in model.calls[0]["tools"]]
-    assert "dashboard" in [n.rsplit("__", 1)[-1] for n in names]
     board = hass.data[LOVELACE_DATA].dashboards["console-kids-room"]
     config = await board.async_load(False)
     tiles = [c["entity"] for s in config["views"][0]["sections"] for c in s["cards"] if c["type"] == "tile"]
@@ -69,7 +65,7 @@ async def test_a_dashboard_is_refused_in_words_the_model_can_pass_on(hass, conso
 async def test_only_an_administrators_agent_makes_dashboards(hass, console, model):
     link(console)
     kids_room(hass)
-    model.call_tool("console__dashboard", {"op": "create", "title": "Kids' room", "rooms": ["Kids' room"]})
+    model.call_tool("change", {"do": "dashboard.create", "target": "Kids' room", "details": {"rooms": ["Kids' room"]}})
     model.say("I can't change dashboards for you. [[customization]]")
     await ask(hass, "add a dashboard for the kids' room")  # no signed-in person: a voice satellite
     assert "administrator" in model.calls[1]["messages"][-1]["content"]

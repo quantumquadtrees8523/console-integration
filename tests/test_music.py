@@ -60,7 +60,7 @@ async def test_a_room_has_one_speaker_and_it_is_music_assistants(hass, console, 
     assert [(p["name"], p["id"]) for p in music.players(hass)] == [("Kitchen", "media_player.kitchen"), ("Living Room", "media_player.living_room")]
     told = agent.devices_block(hass)
     assert "media_player." not in told  # no twin from Sonos, no playback-only Spotify entity
-    assert "Speakers, through the music tool only: Kitchen (idle), Living Room (idle)." in told
+    assert "Speakers, through act's music actions only: Kitchen (idle), Living Room (idle)." in told
 
 
 async def test_search_gives_names_and_what_to_play_them_by(hass, console, speakers):
@@ -111,13 +111,13 @@ async def test_without_music_assistant_the_tool_says_so(hass, console):
 async def test_the_chat_plays_a_song_by_name_in_one_tool_call(hass, console, model, speakers):
     link(console)
     async_mock_service(hass, "media_player", "volume_set")
-    model.call_tool("console__music", {"op": "play", "what": "redrum", "artist": "21 Savage", "room": "kitchen", "volume": 60})
+    model.call_tool("act", {"action": "music.play", "entity_ids": ["kitchen"], "data": {"what": "redrum", "artist": "21 Savage", "volume": 60}})
     model.say("Playing redrum by 21 Savage in the Kitchen at 60%. [[control]]")
     reply = await ask(hass, "play redrum by 21 savage on the kitchen speaker at 60 percent")
     assert reply == "Playing redrum by 21 Savage in the Kitchen at 60%."
     offered = {tool["function"]["name"]: tool["function"] for tool in model.calls[0]["tools"]}
-    assert "console__music" in offered and "console__more_tools" in offered and "console_cannot" in offered
-    assert "`music` runs anything about music" in model.calls[0]["messages"][0]["content"]
+    assert "music.play" in offered["act"]["description"] and "speakers" in offered["look"]["parameters"]["properties"]["about"]["enum"] and "cant" in offered["ask"]["parameters"]["properties"]["kind"]["enum"]
+    assert "action=music.play" in model.calls[0]["messages"][0]["content"]
     result = json.loads(model.calls[1]["messages"][-1]["content"])["data"]
     assert result["result"] == "CHECKED" and result["title"] == "redrum"
     assert console.summary()["by_category"]["control"] == 1
@@ -131,7 +131,7 @@ async def test_about_gives_console_its_own_facts(hass, console):
     facts = await about.facts(hass)
     assert facts["plan"]["credits_a_month"] == 100 and facts["plan"]["credits_used"] == 12
     assert facts["off_switches"]["Cloud access"]["on"] is True and facts["versions"]["console"]
-    assert any("music" in line for line in facts["this_chat_can"]) and "console_cannot" in facts["when_it_cannot"]
+    assert any("music" in line for line in facts["this_chat_can"]) and "kind=cant" in facts["when_it_cannot"]
     assert "$" not in json.dumps(facts["plan"]["credits_a_month"])
 
 

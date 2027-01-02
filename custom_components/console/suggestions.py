@@ -102,7 +102,7 @@ DOWN = ("unavailable", "unknown")
 PER_KIND = 2  # of the SHOWN, at most this many of one kind while there are others
 
 RUN_PROMPT = (
-    "Suggest up to {n} routines for this house from how it is used. Follow the routines skill (get_skill name=routines), "
+    "Suggest up to {n} routines for this house from how it is used. Follow the routines guide (guide name=routines), "
     "its section “Suggesting routines”, exactly: read memory, list the routines, read usage, then save each one "
     "with routine op=suggest. Never act, try or keep anything now: nobody is here, and nothing in the house may change "
     "now. Don't suggest these again, the household didn't want them: {never}. Already suggested: {live}. If nothing "
@@ -111,7 +111,7 @@ RUN_PROMPT = (
 
 
 LISTEN_PROMPT = (
-    "What did the house hear? Follow the routines skill (get_skill name=routines), its part “Listening”, exactly. "
+    "What did the house hear? Follow the routines guide (guide name=routines), its part “Listening”, exactly. "
     "Save up to {n} as suggestions (switched off). Never act, try or keep anything now. Don't suggest these again, "
     "the household didn't want them: {never}. Already suggested: {live}. Reply with one line: how many you saved."
 )

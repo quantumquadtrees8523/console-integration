@@ -17,6 +17,7 @@ import time
 from typing import Any
 import uuid
 
+from . import eight
 from .stop import Stop
 
 DETAIL_MAX = 600
@@ -155,7 +156,7 @@ _TITLES = {
     "changes": "Looked at recent changes",
     "usage": "Looked at how things are used",
     "memory_list": "Looked through its notes",
-    "list_skills": "Looked at its skills",
+    "list_skills": "Looked at its guides",
     "network_check": "Checked the network",
     "log_run": "Wrote down what it did",
     "house_rules": "Looked at the house rules",
@@ -163,7 +164,7 @@ _TITLES = {
     "GetLiveContext": "Read what's on right now",
     "about": "Looked up Console's own facts",
     "settings": "Looked at its own settings",
-    "more_tools": "Got the right tools out",
+    "how_to": "Checked how that works",
     "timings": "Looked at how long things take",
     "search": "Searched the web",
     "vault": "Went to the house's keys",
@@ -176,7 +177,9 @@ def tool_step(name: str, args: Any) -> tuple[str, str]:
     if name == "act":
         title = f"Doing {a.get('action', 'something')} on {len(a.get('entity_ids') or [])} thing(s)"
     elif name == "get_skill":
-        title = f"Read the skill “{a.get('name', '')}”"
+        title = f"Read the guide “{eight.guide_name(str(a.get('name', '')))}”"
+    elif name == "describe":
+        title = f"Looked at {a.get('name') or a.get('app') or 'the apps here'}"
     elif name in ("memory_read", "memory_write", "memory_delete"):
         verb = {"memory_read": "Read", "memory_write": "Saved", "memory_delete": "Deleted"}[name]
         title = f"{verb} the note {a.get('name', '')}"

@@ -40,6 +40,20 @@ _THOUGHT = re.compile(
 )
 
 
+# Remembering something, or a job with a guide of its own (set-up, a tour): following one takes a little thinking.
+_BY_THE_BOOK = re.compile(
+    r"\b(remember|forget|notes?|memor\w+|prefer\w*|always|never|skills?|guides?|learn\w*|welcome|show me around|tour|get(?:ting)? started|set ?up|setting up|"
+    r"walk me|onboard\w*|like|love|hate|help)\b",
+    re.IGNORECASE,
+)
+# Once a chat has used any tool but these, what comes next in it is rarely a quick question.
+PLAIN_TOOLS = frozenset({"act", "house_map", "describe", "music", "app", "memory_read", "how_to", "GetDateTime", "GetLiveContext"})
+
+
+def by_the_book(text: str) -> bool:
+    return bool(_BY_THE_BOOK.search(text))
+
+
 def needs_thought(text: str) -> bool:
     return len(text.split()) > 25 or bool(_THOUGHT.search(text))
 
@@ -109,6 +123,7 @@ _TOOL_CATEGORY = {
     "network_check": "troubleshooting",
     "audit": "troubleshooting",
     "house_map": "status",
+    "describe": "status",
     "changes": "status",
     "usage": "status",
     "memory_read": "status",

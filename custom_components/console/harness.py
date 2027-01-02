@@ -15,7 +15,7 @@ it runs a model's, and asks again with their answers.
   does a request's last call with no tools (`_enough`), which is the box's own promise that a request ends, and
   whatever a second model is asked after the first one failed.
 - **After that, a drop ends the request** with what was done (`Dropped`), in wording.py's words.
-- **One socket is one turn there, made from one set of things.** When the tools a request takes change (toolbox.py), or
+- **One socket is one turn there, made from one set of things.** When the tools a request has change (after a web search, conversation.py), or
   how much it thinks, that turn is stopped and another opened with the chat as it stands.
 - **How requests go is shared with Console's makers** (owner, 2027-01-01: "default on"): with `TRACES` on, a turn
   somebody asked for says `traced`, and the relay writes a scrubbed trace of it. It is on unless an administrator turns
@@ -235,10 +235,11 @@ class Cloud:
         relay while a turn there can be had; from the model provider itself otherwise."""
         from .conversation import ESCALATE  # noqa: PLC0415 (conversation.py imports this file)
 
-        # Which model answers is the relay's to decide, so the box's own way of handing up isn't offered there.
-        offered = [tool["function"] for tool in tools if tool["function"]["name"] != ESCALATE]
+        # Which model answers is the relay's to decide, where the box would let a stronger one take it over.
+        offered = [tool["function"] for tool in tools]
         thinking = effort != EFFORT_FAST or model in MUST_THINK
-        made_from = (model, thinking, tuple(tool["function"]["name"] for tool in tools))
+        names = tuple(tool["function"]["name"] for tool in tools)
+        made_from = (model, thinking, (*names, ESCALATE) if self.turn.handing else names)
         self._model = self._model or model
         if self._line is not None and made_from != self._made_from:
             self._hang_up()  # the turn there was made from something else
@@ -282,7 +283,7 @@ class Cloud:
 
     def _turn(self, line: _Line, inference: dict[str, Any], made_from: tuple, messages: list[dict[str, Any]], offered: list[dict[str, Any]]) -> dict[str, Any]:
         """What a turn there is made from. The stronger model is named only where the box's own loop would let the first
-        one hand a request up (it was given the tool for it): a first model that fails is always handed on from here."""
+        one hand a request up (`Turn.handing`): a first model that fails is always handed on from here."""
         from .conversation import ESCALATE  # noqa: PLC0415 (conversation.py imports this file)
 
         model, thinking, names = made_from

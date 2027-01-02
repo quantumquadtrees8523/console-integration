@@ -97,7 +97,7 @@ async def test_try_to_fix_is_one_turn_of_the_cloud_agent_and_its_answer_comes_ba
     hass.bus.async_fire(N.TAPPED, {"action": "CONSOLE_FIX__device_abc"}, context=Context(user_id=hass_admin_user.id))
     await hass.async_block_till_done()
     asked = model.calls[0]["messages"][-1]["content"]
-    assert "Hall lamp" in asked and "get_skill name=device-diagnosis" in asked and "Never touch a lock" in asked
+    assert "Hall lamp" in asked and "guide name=device-diagnosis" in asked and "Never touch a lock" in asked
     answer = pushes[-1]
     assert answer["title"] == "Hall lamp: what I found" and answer["message"].startswith("It had dropped off the Wi-Fi.")
     from homeassistant.components import persistent_notification

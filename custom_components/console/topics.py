@@ -132,6 +132,7 @@ _PLAIN_TOOLS = {
     "audit": "house.diagnose",
     "discovered": "devices.ask",
     "house_map": "house.ask",
+    "describe": "house.ask",
     "changes": "house.ask",
     "behavior_log": "house.ask",
     "undo": "house.change",

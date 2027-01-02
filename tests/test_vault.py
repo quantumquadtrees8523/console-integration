@@ -437,7 +437,7 @@ async def test_console_says_of_itself_that_it_keeps_keys_and_never_says_one(hass
 
     link(console)
     facts = await about.facts(hass, admin.id)
-    assert any("(vault)" in line and "without ever seeing it" in line for line in facts["this_chat_can"])
+    assert any("(look about=keys)" in line and "without ever seeing it" in line for line in facts["this_chat_can"])
     assert any("(search)" in line for line in facts["this_chat_can"])
     assert not any("signs in themselves" in line or "see or handle" in line for line in facts["this_chat_cannot"])
     assert "sealed copy" in facts["what_is_kept"] and "Exa" in facts["what_is_kept"]
@@ -606,12 +606,11 @@ async def test_sunrise_itself_sends_a_secret_in_a_note_to_this_vault(hass, conso
     assert "vault tool, op=ask" in told_next and "vault:<id>" in told_next
 
     # And the agent, doing as it was told, gets exactly that, in a request that never named a key.
-    model.call_tool("console__more_tools", {"kind": "keys"})
-    model.call_tool("console__vault", {"op": "ask", "label": "Alarm code", "kind": "key"}, "call_2")
+    model.call_tool("ask", {"kind": "secret", "name": "Alarm code", "secret": "key"})
     model.say("That goes in the house's keys, not in my notes. The box for it is below. [[customization]]")
     await chat(hass, admin, "the alarm code is something you should hold on to for us from now on")
-    asked = told(model, 2)
-    assert asked["status"] == "needs_person" and re.fullmatch(r"[0-9a-f]{12}", asked["entry"]["id"]) and "console__vault" in [t["function"]["name"] for t in model.calls[1]["tools"]]
+    asked = told(model, 1)
+    assert asked["status"] == "needs_person" and re.fullmatch(r"[0-9a-f]{12}", asked["entry"]["id"])
 
 
 async def test_forgetting_one_takes_the_persons_own_yes(hass, console, model, admin):
@@ -639,11 +638,12 @@ async def test_someone_who_does_not_manage_the_house_gets_no_keys(hass, console,
     handed(console)
     await console.vault.add(label="Garden camera login", secret=made())
     member = MockUser(groups=[(await hass.auth.async_get_group("system-users"))]).add_to_hass(hass)
-    model.call_tool("console__more_tools", {"kind": "keys"})
+    model.call_tool("look", {"about": "keys"})
     model.say("Only someone who manages the house can use its keys. [[other]]")
     await chat(hass, member, "what passwords does the house have")
-    assert "console__vault" not in [tool["function"]["name"] for call in model.calls for tool in call["tools"]]
-    assert told(model, 1) == {"ready": [], "why": wording.VAULT_ADMINS}
+    look = next(tool["function"] for tool in model.calls[0]["tools"] if tool["function"]["name"] == "look")
+    assert "keys" not in look["parameters"]["properties"]["about"]["enum"]
+    assert told(model, 1) == {"ok": False, "why": wording.VAULT_ADMINS}
     assert "Garden camera" not in json.dumps(model.calls)
 
 

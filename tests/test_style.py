@@ -67,8 +67,8 @@ async def test_the_chat_agent_is_given_the_tool(hass, console, model, hass_admin
     link(console)
     model.say("You asked for night mode. [[other]]")
     await ask(hass, "what did I ask you yesterday about the lights", Context(user_id=hass_admin_user.id))
-    names = [t["function"]["name"].rsplit("__", 1)[-1] for t in model.calls[0]["tools"]]
-    assert "chat_history" in names
+    look = next(t["function"] for t in model.calls[0]["tools"] if t["function"]["name"] == "look")
+    assert "chats" in look["parameters"]["properties"]["about"]["enum"]
 
 
 async def test_weekly_run_is_one_turn_per_person_as_that_person(hass, console, model, hass_admin_user, hass_read_only_user, monkeypatch):
