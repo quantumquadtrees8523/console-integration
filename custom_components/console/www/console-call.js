@@ -111,6 +111,8 @@ const TAP = `registerProcessor("console-ear", class extends AudioWorkletProcesso
 // comes up at once but goes down slowly: a glow that breathes, never one that flickers (no more than three flashes a second
 // is the limit for people who get seizures from them). Two colours that are also told apart by people who mix up red and
 // green, and two shapes: a line for in, a wide glow for out. It lies over the page and takes no taps.
+// "idle" is a slow, faint breath in the colour of in: nobody is talking, and it's listening (owner, 2027-01-01: "gentle
+// pulse even during silence"). It's there only while somebody would be heard, and is gone in a puff when they wouldn't.
 const FADES = 0.94;           // what is left of the glow after each 20 ms of quiet
 export class Edges {
   constructor() {
@@ -118,9 +120,12 @@ export class Edges {
     this.node.attachShadow({ mode: "open" }).innerHTML = `<style>
       :host { position: fixed; inset: 0; z-index: 2147483000; pointer-events: none; }
       div { position: absolute; inset: 0; opacity: 0; transition: opacity .2s linear; }
+      .idle::after { content: ""; position: absolute; inset: 0; opacity: .3; box-shadow: inset 0 0 34px 5px #e78a45; animation: breathe 4s ease-in-out infinite; }
+      @keyframes breathe { 0%, 100% { opacity: .2; } 50% { opacity: .5; } }
+      @media (prefers-reduced-motion: reduce) { .idle::after { animation: none; opacity: .45; } }
       .in { box-shadow: inset 0 0 0 4px #e78a45, inset 0 0 26px 4px #e78a4599; } .out { box-shadow: inset 0 0 48px 8px #4f86f7cc; }</style>
-      <div class="in"></div><div class="out"></div>`;
-    this.sides = { in: this.node.shadowRoot.querySelector(".in"), out: this.node.shadowRoot.querySelector(".out") };
+      <div class="idle"></div><div class="in"></div><div class="out"></div>`;
+    this.sides = { idle: this.node.shadowRoot.querySelector(".idle"), in: this.node.shadowRoot.querySelector(".in"), out: this.node.shadowRoot.querySelector(".out") };
     this.calm = matchMedia("(prefers-reduced-motion: reduce)"); this.kind = ""; this.level = 0;
     document.body.appendChild(this.node);
   }
@@ -131,8 +136,16 @@ export class Edges {
     if (!kind) return;
     const now = performance.now();
     this.level = Math.max(Math.min(1, level), this.level * FADES ** ((now - this.at) / 20)); this.at = now;
-    const glow = this.calm.matches ? 0.7 : 0.4 + 0.6 * this.level;
+    const glow = kind === "idle" ? 1 : this.calm.matches ? 0.7 : 0.4 + 0.6 * this.level;
     if (Math.abs(glow - this.shown) > 0.02) { this.shown = glow; this.sides[kind].style.opacity = glow.toFixed(2); }
+  }
+  // Gone at once, outwards, like a breath on glass.
+  poof() {
+    const side = this.sides[this.kind];
+    if (!side) return;
+    this.show("");
+    if (this.calm.matches) return;
+    side.animate([{ opacity: 1, transform: "scale(1)", filter: "blur(0)" }, { opacity: 1, transform: "scale(.985)", filter: "blur(0)", offset: 0.25 }, { opacity: 0, transform: "scale(1.08)", filter: "blur(16px)" }], { duration: 420, easing: "ease-out" });
   }
   remove() { this.node.remove(); }
 }
@@ -304,11 +317,16 @@ export class Call {
   async listen(yes) {
     if (this.over || yes === Boolean(this.mic)) return;
     this.muted = !yes; this.ear.reset(); this.cut = false; this.doubt = null; this.guess = null; this._loud(1);
-    if (!this.saying) this.edges.show("");
-    if (!yes) { this.mic.close(); this.mic = null; this.changed(); return; }
+    if (!yes) { this.mic.close(); this.mic = null; this.rest(); this.changed(); return; }
     const mic = this.mic = new Mic({ audio: this.audio, fetch: this.fetch, heard: (samples) => this._frame(samples), ended: () => { if (this.mic === mic) this.listen(false); } });
     try { await mic.open(); } catch (error) { mic.close(); if (this.mic !== mic) return; this.mic = null; this.muted = true; throw error; }
-    this.changed();
+    this.rest(); this.changed();
+  }
+
+  // The edges when there's no sound: breathing while somebody would be heard, and nothing otherwise.
+  rest() {
+    if (this.over || this._sounding()) return;
+    if (this.live) this.edges.show("idle"); else this.edges.poof();
   }
 
   async start() {
@@ -390,7 +408,7 @@ export class Call {
     this.glowing = true;
     const wave = new Float32Array(512);
     const look = () => {
-      if (!this._sounding()) { this.glowing = false; this.edges.show(""); return; }
+      if (!this._sounding()) { this.glowing = false; this.rest(); return; }
       let sum = 0;
       if (this.meter) { this.meter.getFloatTimeDomainData(wave); for (const s of wave) sum += s * s; }
       this.edges.show("out", window.speechSynthesis && speechSynthesis.speaking ? 0.5 : Math.sqrt(sum / wave.length) * 5);
@@ -403,7 +421,7 @@ export class Call {
     if (this.over || this.muted || this.state === "stopped") return;
     const what = this.ear.frame(samples, Boolean(this.saying) || performance.now() < this.quietUntil);
     if (this.state === "listening") this.node.style.setProperty("--level", this.ear.level);
-    if (!this._sounding()) this.edges.show(this.ear.speaking ? "in" : "", this.ear.level);
+    if (!this._sounding()) this.edges.show(this.ear.speaking ? "in" : "idle", this.ear.level);
     if (this.doubt || (this.saying && !this.saying.silent && this._picky())) { this._over(what); return; }
     if (what === "start") {
       if (!this._picky()) this.heard = Date.now();   // the television doesn't keep a call open
@@ -584,7 +602,7 @@ export class Call {
   mute() {
     this.muted = !this.muted; this.ear.reset(); this.heard = Date.now();
     if (this.mic) this.mic.on(!this.muted);
-    this.cut = false; this.doubt = null; this._loud(1);
+    this.cut = false; this.doubt = null; this._loud(1); this.rest();
     const button = this.$(".mute"); button.textContent = this.muted ? "Unmute" : "Mute"; button.setAttribute("aria-pressed", String(this.muted));
     this._draw();
   }

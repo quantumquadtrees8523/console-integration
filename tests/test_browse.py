@@ -750,7 +750,8 @@ async def test_the_chat_listens_from_the_start_and_one_button_mutes_it_everywher
     await picture("held")
     await click(".welcome h1")  # any touch will do
     await soon("ears()", lambda got: got == "Mute. Console is listening|")
-    assert await js("sides()") == ""
+    await soon("sides()", lambda got: got == "idle")  # quiet, and it shows that it's listening
+    await asyncio.sleep(1.5)
     await picture("listening")
 
     await js("void speak(900)")
@@ -764,7 +765,7 @@ async def test_the_chat_listens_from_the_start_and_one_button_mutes_it_everywher
     await picture("out")
     assert await js("size('button.halt')") != [0, 0]  # what it says can be stopped
     assert await js("(() => { const at = (s) => inside(s).getBoundingClientRect(); return at('.ears').bottom <= at('.now .bubble').top || at('.ears').left >= at('.now .bubble').right; })()"), "the button covers the first words"
-    await soon("sides()", lambda got: got == "")
+    await soon("sides()", lambda got: got == "idle")
     assert await js("hearing()") == 1 and await js("size('form .call')") == [0, 0]
 
     await js("says = 'Thank you.'; void speak(500)")  # what a cough comes out as
@@ -772,13 +773,30 @@ async def test_the_chat_listens_from_the_start_and_one_button_mutes_it_everywher
     await asyncio.sleep(1.5)
     assert await js("asked") == ["Lights on"]
 
+    where = "(() => { const b = inside('.ears').getBoundingClientRect(); return [Math.round(b.left + b.width / 2), Math.round(b.top + b.height / 2)]; })()"
+    x, y = await js(where)
+    for kind, to in (("mousePressed", (x, y)), ("mouseMoved", (200, 400)), ("mouseMoved", (100, 500)), ("mouseReleased", (100, 500))):
+        await page._ask("Input.dispatchMouseEvent", {"type": kind, "x": to[0], "y": to[1], "button": "left", "buttons": 1, "clickCount": 1})
+    await asyncio.sleep(0.2)
+    at = await js(where)
+    assert abs(at[0] - 100) < 3 and abs(at[1] - 500) < 3
+    assert await js("ears()") == "Mute. Console is listening|"  # a drag isn't a tap
+    await picture("moved")
+
     await click(".ears")
     await soon("ears()", lambda got: got == "Talk to Console|")
+    assert await js("sides()") == ""
+    assert await js("document.querySelector('.console-edges').shadowRoot.querySelector('.idle').getAnimations().length") == 1  # the puff
     assert await js("hearing()") == 0  # the microphone is let go of
     await picture("muted")
     await page.go(f"{site.address}/chat-card?talks")  # the next session
     await asyncio.sleep(0.5)
     assert await js("mics.length") == 0 and await js("ears()") == "Talk to Console|"
+    at = await js(where)
+    assert abs(at[0] - 100) < 3 and abs(at[1] - 500) < 3  # where it was left
+    for size in ((320, 300), (width, 860)):  # a small window still has all of it
+        await page._ask("Emulation.setDeviceMetricsOverride", {"width": size[0], "height": size[1], "deviceScaleFactor": 1, "mobile": False})
+        assert await js("(() => { const b = inside('.ears').getBoundingClientRect(); return b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight; })()")
     await js("setting({ value: true })")  # another app was unmuted
     await soon("hearing()", lambda got: got == 1)
     await js("setting({ value: false })")

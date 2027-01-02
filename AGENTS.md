@@ -39,7 +39,8 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   user data (`console_listens`; only `false` is muted), and every open screen follows it at once; when it can't be read,
   nothing listens. Muted, hidden or on another page, the microphone is closed, never only ignored. The button shows whether
   somebody would be heard, never what was asked for. `Edges` glows for every call, orange in and blue out, and is smoothed on
-  purpose: don't make it blink. Anywhere else the microphone is open only from a tap until it stops, and one thing has it at a
+  purpose: don't make it blink. In silence it breathes (`idle`), only while somebody would be heard (`Call.live`), and goes
+  in a puff when they wouldn't. The button is dragged, and where it is (`console_mic_at`) is theirs in the same way. Anywhere else the microphone is open only from a tap until it stops, and one thing has it at a
   time: whatever else opens it on that screen calls `_tune` first and after.
 - **A call listens to the person whose account it is** (owner, 2026-12-24: "only i can get the agent to do something",
   "when there is cross talk the agent ignores people who are not me"; `voices.py`, `voiceprint.py`,
