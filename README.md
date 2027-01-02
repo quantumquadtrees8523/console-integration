@@ -275,8 +275,8 @@ A tab you add to this dashboard yourself is kept when Console rebuilds it.
 Under the greeting are up to four **cards**: lights by room, switches, fans, scenes, and speakers that are playing or
 paused. Each shows how it is right now and switches with a tap. Which ones, and in what order, depends on the moment:
 
-- what this house usually turns on around this time, on this day of the week, or on weekdays or weekends like this one,
-  from as far back as Home Assistant keeps history (10 days unless you changed it);
+- what people here usually turn on around this time, on this day of the week, or on weekdays or weekends like this one,
+  over the last eight weeks (from the house's history, below). What a routine turns on isn't counted;
 - what's on now, more so late at night;
 - lights, once the sun is down;
 - what gets used a lot.
@@ -287,6 +287,20 @@ and they go in the box for you to change and send.
 
 With cards on the screen, the three suggestions below show in a chat card on other dashboards. The main screen adds only
 a suggested routine, when one is waiting.
+
+## The house's history
+
+Console keeps its own history of the house on the box: what was turned on, off or set, when, and by whom (a person who
+was signed in, a routine, or not known, like a wall switch). Home Assistant keeps 10 days unless told otherwise; this goes
+back years. It starts with what Home Assistant still has.
+
+- **It never leaves the box.** It isn't sent to Console's site, to a model, or in the month's summary. Home Assistant's
+  own backups have it, like the rest of `.storage`.
+- Lights, switches, fans, helpers, speakers and TVs, scenes, shades and garage doors, locks and thermostats, when they're
+  exposed to Assist. No cameras or sensors, and nothing anybody says.
+- It is one file of about 3 MB from the first day on (262,144 changes: over two years at 300 a day). The newest pushes
+  out the oldest.
+- Remove a person from the house and their name goes from it. **Erase Console and Sunrise data** erases all of it.
 
 ## Suggestions and quick actions
 

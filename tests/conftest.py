@@ -31,6 +31,14 @@ def vault_key_in_a_folder_of_its_own(tmp_path_factory, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def house_history_in_a_folder_of_its_own(tmp_path_factory, monkeypatch):
+    """The same for the house's history (house_history.py)."""
+    from custom_components.console import house_history
+
+    monkeypatch.setattr(house_history, "FILE", str(tmp_path_factory.mktemp("history") / "house.ring"))
+
+
+@pytest.fixture(autouse=True)
 def no_music_on_this_box(monkeypatch):
     """Console looks for the music a box comes with at the box's own address (music_setup.py). A test may open no
     socket, so nothing answers there unless the test stands a server in (tests/music_server.py). And it looks
