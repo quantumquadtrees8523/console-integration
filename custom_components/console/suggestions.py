@@ -319,13 +319,14 @@ class Suggestions:
         except TimeoutError:
             pass
 
-    def _things(self) -> list[dict[str, Any]]:
-        """The things a suggestion may switch: exposed to Assist, reachable, with their room."""
+    def things(self, domains: tuple[str, ...] = (*SWITCHED, "scene")) -> list[dict[str, Any]]:
+        """The things a suggestion may switch (and those of other `domains`, for today.py): exposed to Assist,
+        reachable, with their room."""
         from homeassistant.components.homeassistant.exposed_entities import async_should_expose  # noqa: PLC0415
 
         entities, devices, areas = er.async_get(self.hass), dr.async_get(self.hass), ar.async_get(self.hass)
         out = []
-        for state in self.hass.states.async_all((*SWITCHED, "scene")):
+        for state in self.hass.states.async_all(domains):
             try:
                 if not async_should_expose(self.hass, "conversation", state.entity_id):
                     continue
@@ -342,20 +343,20 @@ class Suggestions:
             if entry and not area_id and entry.device_id and (device := devices.async_get(entry.device_id)):
                 area_id = device.area_id
             area = areas.async_get_area(area_id) if area_id else None
-            out.append({"id": state.entity_id, "domain": state.domain, "name": state.name, "on": state.state == "on",
+            out.append({"id": state.entity_id, "domain": state.domain, "name": state.name, "state": state.state, "on": state.state == "on",
                         "area_id": area.id if area else None, "area": area.name if area else None})
         return sorted(out, key=lambda t: t["id"])
 
-    async def _things_for(self, user_id: str | None) -> list[dict[str, Any]]:
+    async def things_for(self, user_id: str | None, domains: tuple[str, ...] = (*SWITCHED, "scene")) -> list[dict[str, Any]]:
         """The same, without what the house rules keep from this person (kept.py): never offered, never tapped."""
         held = await kept.holds(self.hass, user_id)
-        return [t for t in self._things() if held is None or not held([t["id"]])]
+        return [t for t in self.things(domains) if held is None or not held([t["id"]])]
 
     def _recipe(self, key: str, things: list[dict[str, Any]] | None = None) -> dict[str, Any] | None:
         """What a suggestion made at home is, worked out from its key and the house as it is now: its
         name, and either the action and the things it acts on, or the words it asks Console. None when the
         house no longer has what it needs."""
-        things = self._things() if things is None else things
+        things = self.things() if things is None else things
         by_id = {t["id"]: t for t in things}
         what, _, rest = key.partition(":")
         if what == "ask":
@@ -445,7 +446,7 @@ class Suggestions:
         state = self.state
         self._tidy()
         await self._refresh_usage()
-        things = self._things() if admin else await self._things_for(user_id)
+        things = self.things() if admin else await self.things_for(user_id)
         home = state["home"]
         available = self._sunrise()
         items = state["items"] if routines and available and admin else []
@@ -731,7 +732,7 @@ class Suggestions:
             done = wording.routine_ran(name, tried.get("things") or [])
             things = tried.get("things") or []
         else:
-            recipe = self._recipe(sid, await self._things_for(user_id))
+            recipe = self._recipe(sid, await self.things_for(user_id))
             if recipe is None:
                 raise Refused(wording.SUGGESTION_GONE)
             row, name, kind = state["home"].setdefault(sid, {}), recipe["name"], recipe["kind"]

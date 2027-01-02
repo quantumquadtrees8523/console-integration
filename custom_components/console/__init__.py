@@ -45,6 +45,7 @@ from .timings import Timings
 from .voices import Voices
 from .style import Style
 from .suggestions import Suggestions
+from .today import Today
 from .support import Support
 from . import browse, phone, vault
 from .search import Search
@@ -104,6 +105,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     data.support = Support(hass, data)
     data.guard = AiGuard(hass, data)
     data.suggestions = Suggestions(hass, data)
+    data.today = Today(hass, data)
     data.style = Style(hass, data)
     data.alerts = UsageAlerts(hass, data)
     data.desktops = desktop.Desktops(hass, data.now)

@@ -354,6 +354,9 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   routines. Each brings several things together (a room, the house, a scene, a routine): one lamp is never a
   suggestion. Three taps on two days makes one a quick action; four sightings on two days with no tap
   discards it. Only lights, switches, fans, helpers and scenes exposed to Assist.
+- The main screen's cards and its tip of the day are in `today.py` (owner, 2027-01-01). A new input for which cards
+  show is one more function in `SIGNALS`, never a rule in the card's JavaScript. A tap goes through `press`, which asks
+  the house rules. A tip goes in `wording.TIPS`, says something Console can really do, and names what it `needs`.
 - What Console tells the phones without being asked is in `nudges.py`: a suggested routine waiting, a
   problem Sunrise's `watch` heard (with Try to fix and Show me how), and quiet hours.
   Watching and telling never call a model; only a person's tap does.

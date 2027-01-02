@@ -1012,7 +1012,7 @@ def listed(hass, console) -> dict:
     """Everywhere Console lists a device's controls: for the agent, on the House cards, among the suggestions, on the Devices card."""
     from custom_components.console import conversation, dashboard
 
-    return {"the agent": conversation.devices_block(hass), "the House cards": dashboard.build(hass), "suggestions": console.suggestions._things(),  # noqa: SLF001
+    return {"the agent": conversation.devices_block(hass), "the House cards": dashboard.build(hass), "suggestions": console.suggestions.things(),  # noqa: SLF001
             "the Devices card": console.adapters.roles()}  # fmt: skip
 
 

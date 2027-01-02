@@ -172,7 +172,7 @@ async def test_one_thing_by_itself_is_never_a_suggestion(hass, console, monkeypa
     _thing(hass, "light.porch", "on", "Porch light", "Porch")
     fake.usage = [{"id": "light.den_lamp", "name": "Den lamp", "changes": 40, "turned_on": 12, "days_used": 9, "common_hours": [19, 20, 7]}]
     await console.suggestions.listing()
-    offered = [c["id"] for c in console.suggestions._candidates(console.suggestions._things())]  # noqa: SLF001
+    offered = [c["id"] for c in console.suggestions._candidates(console.suggestions.things())]  # noqa: SLF001
     assert offered == ["off:lights", "ask:whats_on", "ask:routines", "ask:can_do"]  # the house's lights, never one lamp or plug
 
 
@@ -199,7 +199,7 @@ async def test_suggestions_come_from_what_is_on_how_the_house_is_used_and_its_sc
     assert names(got) == ["Turn on the Den lights", "Turn off all the lights", "Turn off the Kitchen lights"]
     assert got["suggested"][0]["why"] == "Usually on around 7 PM: 9 of the last 14 days."
     assert got["suggested"][1]["why"] == "4 lights are on right now." and got["suggested"][2]["why"] == "2 lights are on there right now."
-    offered = {c["id"]: c for c in console.suggestions._candidates(console.suggestions._things())}  # noqa: SLF001
+    offered = {c["id"]: c for c in console.suggestions._candidates(console.suggestions.things())}  # noqa: SLF001
     assert "scene:scene.movie_night" in offered and "off:light.hall" not in offered and "on:light.den_lamp" not in offered
     study = next(key for key in offered if key.startswith("on:area:") and offered[key]["sort"] == "thing")
     assert offered[study]["why"] == "A whole room at once."  # a room with several lights and no habit yet

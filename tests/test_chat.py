@@ -495,11 +495,11 @@ async def test_a_chats_opening_message_does_not_borrow_the_feeds_centred_strip(h
 
 async def test_the_chat_is_the_main_screen_with_three_ways_in(hass, console, hass_client):
     """Owner, 2026-12-23: "the chat screen with the audio should be the main interface", "extremely basic".
-    As the main screen the card opens on a greeting and one way to talk, then shows one chat at a time and
+    As the main screen the card opens on a greeting, already listening, then shows one chat at a time and
     goes on with it. Typing, speaking into the box and a call are all there; one microphone serves both."""
     client = await hass_client()
     script = await (await client.get("/console_static/console-chat-card.js")).text()
-    for button in ("orb", "dictate", "call", "send"):
+    for button in ("ears", "dictate", "call", "send"):
         assert f'class="{button}" type=' in script
     assert "this._send(text, this._on())" in script and "let post = this._on();" in script  # it goes on with the chat on screen
     assert 'await this._dictation.stop()' in script  # sending waits for the last words said

@@ -270,6 +270,24 @@ A tab you add to this dashboard yourself is kept when Console rebuilds it.
 - The two typefaces (Fraunces and Figtree, both under the SIL Open Font License) are served from the box.
   Nothing is loaded from the internet.
 
+## The main screen's cards and tip
+
+Under the greeting are up to four **cards**: lights by room, switches, fans, scenes, and speakers that are playing or
+paused. Each shows how it is right now and switches with a tap. Which ones, and in what order, depends on the moment:
+
+- what this house usually turns on around this time, on this day of the week, or on weekdays or weekends like this one,
+  from as far back as Home Assistant keeps history (10 days unless you changed it);
+- what's on now, more so late at night;
+- lights, once the sun is down;
+- what gets used a lot.
+
+It's worked out on the box with no AI. Only things exposed to Assist are there, and never a lock, garage door, alarm or
+heating. Under the cards is a **tip of the day**: one new thing to try, fitting what this house has. Tap its words
+and they go in the box for you to change and send.
+
+With cards on the screen, the three suggestions below show in a chat card on other dashboards. The main screen adds only
+a suggested routine, when one is waiting.
+
 ## Suggestions and quick actions
 
 The chat always shows **three suggestions**, each a tap that runs something now and reads back what
@@ -293,7 +311,7 @@ to Assist. Never a lock, alarm, garage door, heating or anything that makes soun
 - **Ignore one and it goes.** Seen 4 times on 2 different days and never tapped, it's put away for 30 days
   and the next one takes its place. An administrator's ✕ removes one for good.
 - A quick action nobody uses for 30 days goes back to being an ordinary suggestion.
-- **Suggestions and quick actions in chat** under AI features turns the whole row off.
+- **Suggestions and quick actions in chat** under AI features turns the whole row off, and the main screen's cards and tip.
 
 ### Suggested routines
 
