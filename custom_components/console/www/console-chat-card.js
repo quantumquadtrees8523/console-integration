@@ -21,8 +21,8 @@
 //
 // With `front: true` it is Console's main screen (owner, 2026-12-23: "the chat screen with the audio should be
 // the main interface", "extremely basic"; PRINCIPLES.md, "The front screen"). It opens on a greeting, how the
-// house is, one large way to talk, the box and three suggestions. Say or type something and only that chat is
-// on screen: what's said next goes on with it, until New chat. Earlier chats opens the feed.
+// house is, up to four things in the house worth a tap right now, the day's tip (today.py) and the box. Say or type
+// something and only that chat is on screen: what's said next goes on with it, until New chat. Earlier chats opens the feed.
 //
 // Three ways in, side by side: type, speak into the box (Dictation), or talk and hear the answer (Call).
 //
@@ -33,7 +33,7 @@
 //
 // A chat can have several turns at once: what's said while Console is still answering in it goes beside that, with
 // what is known so far (overlap.py). `_lives` holds the turns this card is watching.
-import { firstName, halts, hello, houseLine } from "./console-hearth.js";
+import { firstName, halts, hello, houseLine, icon, unreachable } from "./console-hearth.js";
 import "./console-sheet.js"; // a screen under a reply: the same sheet the Add tab asks with
 import "./console-homes.js"; // the home you're in and the way to your others, at the top of the main screen
 import { draw } from "./console-steps.js";
@@ -200,9 +200,6 @@ const STYLE = `
   .welcome h1 { margin: 0; font-family: "Fraunces", ui-serif, Georgia, serif; font-weight: 400; letter-spacing: -.01em; font-size: clamp(30px, 8vw, 44px); line-height: 1.12; }
   .welcome h1 em { color: var(--primary-color); }
   .welcome .now { margin: 10px 0 0; font-size: 16px; color: var(--secondary-text-color); min-height: 22px; }
-  .orb { margin: clamp(20px, 6vh, 48px) 0 12px; width: 128px; height: 128px; border: 0; border-radius: 50%; display: grid; place-items: center; cursor: pointer; color: var(--text-primary-color, #fff); background: var(--primary-color);
-         box-shadow: 0 0 0 12px color-mix(in srgb, var(--primary-color) 14%, transparent), 0 20px 50px -20px color-mix(in srgb, var(--primary-color) 80%, transparent); transition: transform .15s; }
-  .orb:active { transform: scale(.96); } .orb svg { width: 48px; height: 48px; fill: currentColor; }
   .hint { font-size: 15px; color: var(--secondary-text-color); margin: 10px 0 0; }
   .welcome .hello { max-width: 26em; margin-top: 16px; } .welcome .hello:empty { display: none; }
   .welcome .chips { justify-content: center; }
@@ -218,8 +215,17 @@ const STYLE = `
   [data-view=chat] details.steps { font-size: 13px; } [data-view=chat] details.steps summary { min-height: 32px; }
   [data-view=chat] .turn.it .foot { display: none; } [data-view=chat] .turn.it:hover .foot, [data-view=chat] .turn.it:focus-within .foot { display: flex; }
   [data-view=chat] .msg, [data-view=chat] .first-words { font-size: 16px; line-height: 24px; } [data-view=chat] .bubble { padding: 10px 16px; border-radius: 20px; }
-  @media (prefers-reduced-motion: reduce) { .orb { transition: none; } }
-  @media (max-height: 620px) { .orb { width: 92px; height: 92px; margin: 16px 0 8px; } }
+  .today { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; width: 100%; max-width: 560px; margin-top: clamp(16px, 4vh, 36px); } .today[hidden], .tip[hidden] { display: none; }
+  .today > :last-child:nth-child(odd) { grid-column: 1 / -1; }   /* one or three: no gap at the end */
+  .card { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 2px 12px; min-height: 84px; padding: 12px 14px; box-sizing: border-box; text-align: start; font: inherit; cursor: pointer;
+          border: 1px solid var(--divider-color); border-radius: 18px; background: var(--card-background-color, #fff); color: var(--primary-text-color); }
+  .card ha-icon { grid-row: span 3; color: var(--secondary-text-color); --mdc-icon-size: 24px; width: 24px; }
+  .card span { min-width: 0; overflow: hidden; text-overflow: ellipsis; } .card .n { font-size: 15px; font-weight: 600; line-height: 19px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .card .s { font-size: 13.5px; white-space: nowrap; } .card .w { font-size: 12.5px; line-height: 16px; color: var(--secondary-text-color); } .card .w:empty { display: none; }
+  .card.on { background: color-mix(in srgb, var(--primary-color) 13%, var(--card-background-color, #fff)); border-color: color-mix(in srgb, var(--primary-color) 45%, transparent); } .card.on ha-icon, .card.on .s { color: var(--primary-color); }
+  .card[disabled] { opacity: .55; cursor: default; }
+  .tip { max-width: 560px; margin-top: 18px; font-size: 14px; line-height: 20px; color: var(--secondary-text-color); } .tip b { font-weight: 600; color: var(--primary-text-color); }
+  .tip button { font: inherit; display: block; margin: 0 auto; min-height: 44px; padding: 0 12px; border: 0; background: none; color: var(--primary-color); font-weight: 600; cursor: pointer; }
 `;
 
 // What Console said while the answer was still to come, above the answer.
@@ -357,7 +363,7 @@ class ConsoleChatCard extends HTMLElement {
     const sensor = hass.states[SENSOR];
     const key = sensor ? `${sensor.state}|${sensor.attributes.banner || ""}` : "none";
     if (key !== this._banner) { this._banner = key; this._drawBanner(sensor); if (this._loaded) this._tune(); }   // it may be able to listen now
-    if (this._front) { this._greet(); this.shadowRoot.querySelector("console-homes").hass = hass; }
+    if (this._front) { this._greet(); this._states_of_cards(); this.shadowRoot.querySelector("console-homes").hass = hass; }
     if (first) this._start();
   }
 
@@ -427,7 +433,7 @@ class ConsoleChatCard extends HTMLElement {
         <div class="picker" role="dialog" aria-label="Model and thinking" hidden></div>
         <div class="log" role="log" aria-live="polite"><div class="top"></div>${this._front ? "" : `<div class="hello"></div>`}</div>
         <div class="welcome"><h1></h1><p class="now" role="status"></p>${this._front ? `<div class="hello"></div>` : ""}
-          <button class="orb" type="button" aria-label="Talk to Console">${TALK}</button><p class="hint" aria-hidden="true">Tap to talk</p></div>
+          <p class="hint" aria-hidden="true"></p><div class="today" role="group" aria-label="Right now" hidden></div><div class="tip" hidden></div></div>
         ${this._front ? `<button class="ears" type="button"></button>` : ""}
         <div class="strip suggested" hidden><div class="row" role="group" aria-label="Suggestions"></div></div>
         <div class="tasks" role="group" aria-label="What Console is working on" hidden></div>
@@ -462,7 +468,7 @@ class ConsoleChatCard extends HTMLElement {
       const at = event.composedPath()[0], post = [...this._posts.values()].find((p) => p.node.contains(at)) || this._on();
       if (this._free(post) && this._loaded) this._send(event.detail, post);
     });
-    for (const talk of root.querySelectorAll("button.call, button.orb, button.ears")) talk.addEventListener("click", () => {
+    for (const talk of root.querySelectorAll("button.call, button.ears")) talk.addEventListener("click", () => {
       if (this._dragged) { this._dragged = false; return; }   // let go of after a drag: that isn't a tap
       if (this._front) this._mute(); else this._talk();
     });
@@ -724,10 +730,63 @@ class ConsoleChatCard extends HTMLElement {
   // --- suggestions (always three, above the box) and quick actions (under it): suggestions.py --------
 
   async _loadSuggested() {
-    try { this._suggested = await this._ws({ type: "console/suggestions" }); } catch (e) { /* keep what's shown */ }
+    try { this._suggested = await this._ws({ type: "console/suggestions", ...(this._front ? { today: true } : {}) }); } catch (e) { /* keep what's shown */ }
+    this._drawToday();
     this._drawSuggested();
     this._drawQuick();
     this._seen();
+  }
+
+  // --- the main screen's cards and the day's tip (today.py) ---------------------------------------------
+
+  _drawToday() {
+    if (!this._front) return;
+    const root = this.shadowRoot, { cards = [], tip = {} } = this._suggested || {}, key = JSON.stringify([cards, tip]);
+    if (key === this._today) return;   // the same ones: nothing moves under a finger
+    this._today = key;
+    this._cards = cards.map((card) => {
+      const button = el("button", "card"); button.type = "button"; button.dataset.id = card.id;
+      button.innerHTML = icon({ light: "lightbulb", switch: "power-socket", fan: "fan", media_player: "speaker", scene: "palette" }[card.kind] || "toggle-switch");
+      button.append(el("span", "n", card.name), el("span", "s"), el("span", "w", card.why));
+      button.addEventListener("click", () => this._press(card));
+      return { card, button };
+    });
+    const row = root.querySelector(".today"), note = root.querySelector(".tip");
+    row.replaceChildren(...this._cards.map(({ button }) => button));
+    row.hidden = !cards.length;
+    note.hidden = !tip.text;
+    note.replaceChildren(el("b", "", "Tip of the day. "), tip.text || "");
+    if (tip.say) {
+      const say = el("button", "", `“${tip.say}”`); say.type = "button"; say.title = "Put it in the box";
+      say.addEventListener("click", () => { this._area.value = tip.say; this._sized(); this._area.focus(); });   // theirs to change and send
+      note.appendChild(say);
+    }
+    this._states_of_cards();
+  }
+
+  // What each card says and looks like, from the house as it is this moment.
+  _states_of_cards() {
+    for (const { card, button } of this._cards || []) {
+      const states = card.ids.map((id) => this._hass.states[id]), known = states.filter((st) => !unreachable(st)), on = known.filter((st) => st.state === "on").length;
+      const scene = card.kind === "scene", media = card.kind === "media_player", lit = media ? known.some((st) => st.state === "playing") : !scene && on > 0;
+      const said = scene ? "Scene" : !known.length ? "Can't reach" : media ? (lit ? known[0].attributes.media_title || "Playing" : "Paused") : lit ? (known.length > 1 && on < known.length ? `${on} of ${known.length} on` : "On") : "Off";
+      button.querySelector(".s").textContent = said;
+      button.classList.toggle("on", lit);
+      button.disabled = !scene && !known.length;
+      if (scene) button.removeAttribute("aria-pressed"); else button.setAttribute("aria-pressed", String(lit));
+    }
+  }
+
+  async _press(card) {
+    this._note("");
+    try { await this._ws({ type: "console/today/press", card_id: card.id }); }
+    catch (e) { this._note(`${card.name} didn't respond. ${(e && e.message) || ""}`.trim()); }
+  }
+
+  // With cards on the main screen, only a routine is suggested beside them: the cards are the lights and the rest.
+  _offered() {
+    const all = (this._suggested && this._suggested.suggested) || [];
+    return this._front && this._cards && this._cards.length ? all.filter((item) => item.kind === "routine") : all;
   }
 
   _chip(item, quick) {
@@ -750,7 +809,7 @@ class ConsoleChatCard extends HTMLElement {
   }
 
   _drawSuggested() {
-    const items = (this._suggested && this._suggested.suggested) || [];
+    const items = this._offered();
     this._suggestedRow.hidden = !items.length;
     this._suggestedRow.querySelector(".row").replaceChildren(...items.map((item) => this._chip(item, false)));
   }
@@ -764,7 +823,7 @@ class ConsoleChatCard extends HTMLElement {
   // Tell the box which suggestions were on screen. One seen a few times and never tapped is discarded
   // there, and the next one takes its place. The box counts a sighting at most once every few hours.
   async _seen() {
-    const ids = ((this._suggested && this._suggested.suggested) || []).map((item) => item.id);
+    const ids = this._offered().map((item) => item.id);
     if (!ids.length || !this._onScreen || document.visibilityState !== "visible") return;
     const key = `${ids.join("|")}@${Math.floor(Date.now() / 3600000)}`;
     if (key === this._seenSent) return;
@@ -1338,15 +1397,15 @@ class ConsoleChatCard extends HTMLElement {
 
   // Says what is so, never what was asked for: it looks like listening only when somebody would be heard.
   _draw_ears() {
-    const root = this.shadowRoot, button = root.querySelector(".ears"), orb = root.querySelector(".orb");
+    const root = this.shadowRoot, button = root.querySelector(".ears");
     if (!button) return;
     const live = Boolean(this._ear && this._ear.live), held = Boolean(!live && this._ear && this._ear.mic && this._ear.mic.stream), key = `${live}|${held}|${this._listens}`;
     if (key === this._ears) return;
     this._ears = key;
     root.querySelector("ha-card").classList.toggle("live", live);
     button.innerHTML = `${live ? MIC : MIC_OFF}${held ? "<span>Tap to start</span>" : ""}`;
-    for (const one of [button, orb]) { one.setAttribute("aria-label", live ? "Mute. Console is listening" : "Talk to Console"); one.title = live ? "Mute" : "Listen"; }
-    root.querySelector(".hint").textContent = live ? "Listening. Just talk." : held ? "Tap anywhere, then just talk" : this._listens === false ? "Muted. Tap to talk" : "Tap to talk";
+    button.setAttribute("aria-label", live ? "Mute. Console is listening" : "Talk to Console"); button.title = live ? "Mute" : "Listen";
+    root.querySelector(".hint").textContent = live ? "Listening. Just talk." : held ? "Tap anywhere, then just talk" : this._listens === false ? "Muted. Tap the microphone to talk" : "Tap the microphone to talk";
   }
 
   // Sends what was said, one thing after another, and brings back the reply. A call stays with the chat it began in;

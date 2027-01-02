@@ -120,8 +120,16 @@ PAGES = {
             if (what === "frontend/set_user_data") { localStorage.setItem(m.key, JSON.stringify(m.value)); settings[m.key]({ value: m.value }); return {}; }
             if (what === "console/browser/view") return open ? { open, state, site: "Luigi", seconds: 540, ...(phone ? { phone, theirs: state !== "working" } : { pictures: true, live_url: "https://live.invalid/" }) } : { open };
             if (what === "console/browser/drive") { state = m.mine ? "yours" : "working"; setTimeout(() => tell({ kind: "browser", id: "b1", state })); return { open }; }
+            if (what === "console/today/press") { const to = hass.states["light.den"].state === "on" ? "off" : "on"; window.pressed = m.card_id; house({ "light.den": to, "light.desk": to }); return {}; }
+            if (what === "console/suggestions" && m.today && talks) return { suggested: [{ id: "on:area:den", kind: "action", name: "Turn on the Den lights" }], quick: [], cards: [
+              { id: "area:den", kind: "light", name: "Den lights", ids: ["light.den", "light.desk"], why: "Usual for Fridays around now" }, { id: "media_player.tv", kind: "media_player", name: "Living room speaker", ids: ["media_player.tv"], why: "" },
+              { id: "area:hall", kind: "light", name: "Hallway and upstairs landing lights", ids: ["light.hall"], why: "It's dark out" }, { id: "scene.movie", kind: "scene", name: "Movie night", ids: ["scene.movie"], why: "Usual for weekends around now" }],
+              tip: { text: "Ask for a mood instead of a device.", say: "Make it cosy in here for a film" } };
             return what === "console/chat/feed" ? { chats: [], from: 0, more: false, total: 0 } : {}; } };
         const card = document.createElement("console-chat-card"); card.setConfig({ front: true, title: "" }); document.body.append(card); card.hass = hass;
+        const house = (to) => { hass.states = { ...hass.states }; for (const [id, state] of Object.entries(to)) hass.states[id] = { entity_id: id, state, attributes: id === "media_player.tv" ? { media_title: "Blue in Green" } : {} }; card.hass = { ...hass }; };
+        if (talks) house({ "light.den": "off", "light.desk": "off", "light.hall": "unavailable", "media_player.tv": "playing", "scene.movie": "unknown" });
+        window.cards = () => [...card.shadowRoot.querySelectorAll(".today .card")].map((c) => [c.querySelector(".n").textContent, c.querySelector(".s").textContent, c.disabled].join("|"));
         const inside = window.inside = (s) => card.shadowRoot.querySelector(s);
         window.size = (s) => { const e = inside(s); if (!e) return null; const b = e.getBoundingClientRect(); return e.checkVisibility() ? [Math.round(b.width), Math.round(b.height)] : [0, 0]; };
         window.tap = (name) => [...card.shadowRoot.querySelectorAll(".web button")].find((b) => [b.textContent, b.getAttribute("aria-label")].includes(name)).click();

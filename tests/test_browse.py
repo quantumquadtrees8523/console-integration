@@ -754,6 +754,18 @@ async def test_the_chat_listens_from_the_start_and_one_button_mutes_it_everywher
     await asyncio.sleep(1.5)
     await picture("listening")
 
+    assert await js("inside('.orb')") is None and await js("inside('.hint').textContent") == "Listening. Just talk."
+    assert await js("cards()") == ["Den lights|Off|false", "Living room speaker|Blue in Green|false", "Hallway and upstairs landing lights|Can't reach|true", "Movie night|Scene|false"]
+    assert await js("size('.strip.suggested')") == [0, 0]  # the cards are the lights: they aren't offered twice
+    await click(".today .card")
+    await soon("cards()[0]", lambda got: got == "Den lights|On|false")
+    assert await js("pressed") == "area:den" and await js("inside('.card').getAttribute('aria-pressed')") == "true"
+    await picture("cards")
+    await click(".tip button")  # its words go in the box, and nothing is sent
+    assert await js("inside('form textarea').value") == "Make it cosy in here for a film" and await js("window.asked") is None
+    await js("inside('form textarea').value = ''; inside('form textarea').dispatchEvent(new Event('input'))")
+    assert await js("(() => { const w = inside('.welcome'); return w.scrollWidth <= w.clientWidth && w.scrollHeight <= w.clientHeight; })()"), "the start screen fits"
+
     await js("void speak(900)")
     await soon("sides()", lambda got: got == "in")
     await asyncio.sleep(0.3)

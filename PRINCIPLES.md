@@ -90,8 +90,10 @@ purpose, agency, responsibility, familiarity, flexibility, simplicity, craft and
 The chat, with talking built in, is Console's main screen (owner, 2026-12-23: "the chat screen with the audio
 should be the main interface", "extremely basic"). So:
 
-- Opening Console shows a greeting, one line on how the house is, one large way to talk, one box to type in,
-  and at most three suggestions. Nothing else but the name of the home you're in, top left, which is also
+- Console listens from the moment it's open, so there is no button to start talking: a small one mutes it. Opening it
+  shows a greeting, one line on how the house is, at most four things in the house worth a tap at that moment, one tip
+  a day, and one box to type in (owner, 2027-01-01: "get rid of the giant talk button", "a select number of recommended
+  cards", "a console tip of the day"). Nothing else but the name of the home you're in, top left, which is also
   the way to your other homes and to Console's page of them (owner, 2026-12-24: "it should be quite
   foundational to the app experience").
 - Everything the house can do is reachable by asking. Other screens (the house, devices, routines) are for

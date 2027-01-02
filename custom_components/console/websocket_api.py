@@ -12,6 +12,7 @@ import probatio as vol
 
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 
 from . import backups, dashboard, devices, features, harness, knows, metrics, offers, overlap, preferences, suggestions, voice, wipe, wording
 from .browse import Browsers
@@ -63,6 +64,7 @@ def async_setup(hass: HomeAssistant) -> None:
         ws_suggestions_seen,
         ws_suggestion_tap,
         ws_suggestion_keep,
+        ws_today_press,
         ws_suggestion_dismiss,
         ws_features,
         ws_features_set,
@@ -499,16 +501,19 @@ def ws_chat_clear(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
 # --- suggestions and quick actions (suggestions.py) -------------------------------------------------
 
 
-@websocket_api.websocket_command({vol.Required("type"): "console/suggestions"})
+@websocket_api.websocket_command({vol.Required("type"): "console/suggestions", vol.Optional("today"): bool})
 @websocket_api.async_response
 async def ws_suggestions(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """What the chat offers right now (`suggested`, always three, and `quick`), and for the settings
-    page the suggested routines, the weekly run's setting and its last run."""
+    page the suggested routines, the weekly run's setting and its last run. With `today`, also what the main
+    screen puts forward: the cards and the day's tip (today.py)."""
     data = hass.data[DOMAIN]
     routines = data.cloud_state() not in ("operator_off", "ai_off", "cloud_off")  # the tools behind a suggested routine are off
     answer = await data.suggestions.listing(admin=connection.user.is_admin, routines=routines, user_id=connection.user.id)
     if not data.feature(features.CHIPS):
         answer["suggested"], answer["quick"] = [], []
+    elif msg.get("today"):
+        answer |= await data.today.listing(admin=connection.user.is_admin, agent=data.cloud_state() in ("ok", "near_limit"), user_id=connection.user.id)
     connection.send_result(
         msg["id"],
         answer | {"cost_note": wording.SUGGESTIONS_COST, "is_admin": connection.user.is_admin, "shown": data.feature(features.CHIPS)},
@@ -565,6 +570,20 @@ async def ws_suggestion_tap(hass: HomeAssistant, connection: websocket_api.Activ
         data.history.add(user_id, "console", done["reply"], thread_id, steps=[{"title": title, "detail": detail}], meta={"route": ROUTE_LOCAL})
         done["thread_id"] = thread_id
     connection.send_result(msg["id"], done)
+
+
+@websocket_api.websocket_command({vol.Required("type"): "console/today/press", vol.Required("card_id"): str})
+@websocket_api.async_response
+async def ws_today_press(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """A tap on one of the main screen's cards (today.py). The card shows what came of it from the house's own states."""
+    try:
+        await hass.data[DOMAIN].today.press(msg["card_id"], connection.user.id)
+    except HomeAssistantError as error:
+        connection.send_error(msg["id"], "failed", str(error))
+    except suggestions.Refused as error:
+        connection.send_error(msg["id"], "refused", str(error))
+    else:
+        connection.send_result(msg["id"], {"ok": True})
 
 
 @websocket_api.websocket_command({vol.Required("type"): "console/suggestions/keep", vol.Required("suggestion_id"): str})

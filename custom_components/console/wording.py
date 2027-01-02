@@ -1027,6 +1027,50 @@ SUGGESTIONS_NO_SUNRISE = "Suggested routines need Sunrise, and it isn't installe
 SUGGESTION_GONE = "That suggestion isn't here any more."
 SUGGESTION_DIDNT_RUN = "That suggestion didn't run. Nothing changed."
 
+# --- the main screen's cards and the tip of the day (today.py) --------------------------------------
+
+CARD_ON = ""  # the card says it is on
+CARD_STILL_ON = "Still on"
+CARD_DARK = "It's dark out"
+CARD_OFTEN = "Used often"
+CARD_GONE = "That isn't there to switch any more."
+
+
+def card_room(room: str) -> str:
+    return f"{room} lights"
+
+
+def card_usual(weekend: bool) -> str:
+    return f"Usual for {'weekends' if weekend else 'weekdays'} around now"
+
+
+def card_usual_day(weekday: int) -> str:
+    return f"Usual for {('Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays', 'Sundays')[weekday]} around now"
+
+
+# One a day, in this order. `needs` is what the house or person must have for it to be true: a kind of thing, "agent"
+# (the cloud agent can be asked), "admin" or "lives here" (not a guest). `say` goes into the box for the person to change and send, never sent by itself.
+TIPS: tuple[dict[str, Any], ...] = (
+    {"text": "Name a colour and a brightness in one go.", "say": "Make the lights warm and dim", "needs": ("light", "agent")},
+    {"text": "Ask what's on before you go to bed.", "say": "What's on right now?"},
+    {"text": "Make a routine by describing it.", "say": "Turn on the hall light when the front door opens after dark", "needs": ("agent", "admin")},
+    {"text": "The microphone button moves. Drag it wherever your thumb is."},
+    {"text": "Console can take back what it changed.", "say": "Undo that", "needs": ("agent", "admin")},
+    {"text": "Ask for a mood instead of a device.", "say": "Make it cosy in here for a film", "needs": ("light", "agent")},
+    {"text": "Ask about things outside the house too. Console searches the web.", "say": "Which smart plugs work with Matter?", "needs": ("agent", "lives here")},
+    {"text": "Talk over Console to interrupt it, or say “stop”."},
+    {"text": "Teach Console your voice and it stops answering the TV.", "say": "Learn my voice", "needs": ("agent",)},
+    {"text": "Ask for music by room.", "say": "Play some jazz in the kitchen", "needs": ("media_player", "agent")},
+    {"text": "Tell Console how you like its answers.", "say": "Keep your answers shorter", "needs": ("agent",)},
+    {"text": "Say what you want and what you don't, together.", "say": "Turn off every light except the bedroom", "needs": ("light", "agent")},
+    {"text": "When something won't respond, ask Console to find out why.", "say": "Why isn't the lamp responding?", "needs": ("agent", "admin")},
+    {"text": "Ask for a screen made for one room or one person.", "say": "Add a dashboard for the kids' room", "needs": ("agent", "admin")},
+    {"text": "Pick up an old conversation: open Earlier chats and carry on where it stopped."},
+    {"text": "Ask how your house is used, and what it could do by itself.", "say": "What routines would help here?", "needs": ("agent",)},
+    {"text": "Going out? Say it once for the whole house.", "say": "Turn off all the lights", "needs": ("light",)},
+)
+
+
 # Something to ask Console: what fills the chat's suggestions when the house has nothing better to offer.
 ASKS = {
     "whats_on": "What's on right now?",
