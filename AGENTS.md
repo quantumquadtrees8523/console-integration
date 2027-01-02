@@ -49,6 +49,9 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
 - **An admin can clear access** (owner, 2026-12-24: "either clear the entire user or else clear individual devices").
   `devices.py` lists what is signed in and ends one device or a whole login; the site's People list asks for it. A new
   way in for someone (a token, a webhook, an app's own login) has to end there too, or clearing isn't clearing.
+- **The native apps at home** (CON-97, `at_home.py`). With the site out of reach they open this house on its own network,
+  through the hub. Each device's sign-in there is an ordinary one of Home Assistant's, so `devices.py` ends it. It is
+  given to the device at home only: nothing that opens the house may go out through Console's site.
 - **One profile page** (owner, 2026-12-25: "a singular profile page", "in console settings"; `www/console-profile.js`,
   `console/profile`). Whatever is a person's own (their role here, devices, voice, chats, sign-ins, password, how it looks
   to them) goes there and in no other tab, and only ever about the person signed in. Browsers signed in through Console's

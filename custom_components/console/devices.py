@@ -28,6 +28,7 @@ from .people import Logins
 
 PHONE = "phone_"  # before a phone's id, which is its config entry's; any other id is a sign-in's
 HUB = "Console hub "  # what the hub calls the key it makes for itself (console-relay, hub/console/app/owner.py)
+AT_HOME = "https://console-home.fly.dev/at-home"  # what the native apps' sign-ins at home are made for (at_home.py)
 APPS = {"https://home-assistant.io/android": "android", "https://home-assistant.io/iOS": "apple"}
 
 
@@ -50,6 +51,8 @@ def _named(one: RefreshToken) -> tuple[str, str]:
         return "key", one.client_name or ""
     if (one.client_id or "").rstrip("/") in APPS:
         return "app", ""
+    if one.client_id == AT_HOME:
+        return "console", one.client_name or ""
     at = urlsplit(one.client_id or "")
     # Home Assistant's own pages sign in as the address they were opened at; an app has a page of its own there.
     return ("browser" if at.path in ("", "/") else "agent"), at.hostname or ""
