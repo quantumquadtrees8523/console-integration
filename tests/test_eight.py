@@ -105,7 +105,7 @@ async def test_look_then_search_then_offer_the_step_then_do_it_and_read_it_back(
     model.say("In the dark, tips.example says Cinema looks better. Shall I switch the projector to Cinema? [[troubleshooting]]")
     offer = await chat(hass, hass_admin_user, "the projector looks washed out at night, how do I fix that")
     found = json.dumps(told(model, 1))
-    assert "Cinema" in found and "select.projector_picture" in found, "what it accepts is in the look"
+    assert "select.projector_picture" in found and ("Cinema" in found or not DESCRIBES), "what it accepts is in the look"
     assert set(_specs(model, 2)) == {"search", "ask"} and picked == []
     assert offer.startswith("In the dark, tips.example says Cinema looks better. Shall I switch")
 

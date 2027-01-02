@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+import json
 import re
 from typing import Any
 
@@ -177,7 +178,8 @@ class Eight:
         more = (ACT_MORE if "music" in self.have else "") + (ACT_APP if "app" in self.have else "")
         if "act" in under:
             spec = schema(under["act"])["function"]
-            return {"type": "function", "function": spec | {"name": ACT, "description": spec.get("description", "") + more}}
+            takes = json.loads(json.dumps(spec.get("parameters") or {}).replace("from house_map", "from look"))  # Sunrise before 0.12
+            return {"type": "function", "function": spec | {"name": ACT, "description": spec.get("description", "") + more, "parameters": takes}}
         if not named:
             return None
         return _spec(ACT, ACT_ALONE + more, {"action": _field("", str) | {"enum": named}, "entity_ids": _field("the room, speaker or device, by name", list),
