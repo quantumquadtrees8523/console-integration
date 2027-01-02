@@ -396,7 +396,7 @@ OPEN_IT = "Open it"
 UPDATE_OFFER_TITLE = "An update is ready"
 UPDATE_OFFER = "Someone who manages this house can choose when it goes in, or say not now. It's in Console settings."
 UPDATE_OFFER_GONE = "That update isn't waiting any more. Nothing was changed."
-UPDATE_NOT_THE_SITE = "Only someone who manages this house can answer this, signed in as themselves."
+UPDATE_IN_SUPPORT = "Support mode is on, so this can't be answered here. Turn support mode off, then answer again."
 UPDATE_TONIGHT_BY = "This house, as agreed for tonight,"
 
 

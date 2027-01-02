@@ -9,8 +9,10 @@ Two things can be waiting, at most one of each:
 - "store": what HACS or the Marketplace has waiting, when the operator pressed Update. Console installs it
   (updates.py), and only the versions that were asked about.
 
-An answer is now, tonight or no, and it is for that offer alone. Only an administrator at their own sign-in can
-give one: the relay can use the hub's sign-in, so an answer that comes with that one is refused.
+An answer is now, tonight or no, and it is for that offer alone. Only an administrator can give one,
+in Console's site too, where the owner comes with the hub's sign-in (owner, 2027-01-01: "chrome should let me update").
+In support mode Console's operator can be in the house with that same sign-in, so while it's on, an answer that
+comes with it is refused.
 """
 
 from __future__ import annotations
