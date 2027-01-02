@@ -337,7 +337,7 @@ class ConsolePanel extends HTMLElement {
         <p class="soft">This house's Console data was erased here, and it has been refusing Console's relay since. Connecting again lets the relay hand it a cloud-agent key the next time it checks in (within two hours, or sooner if Console's operator asks).</p>
         ${admin ? `<div class="row"><button class="act" data-do="relink">Connect again</button></div>` : ""}</section>` : ""}
       ${admin ? `<section><h2>Erase Console and Sunrise data</h2>
-        <p class="soft">Erases what Console and Sunrise keep on this box: everyone's chat history, the agents' notes (Sunrise's memory, its history and any skills you edited), learned sentences, this month's counts, the cloud-agent key and plan, and this house's link to Console's relay. Your devices, dashboards, automations and Home Assistant itself are not touched. To go ahead, type <b>erase my data</b>.</p>
+        <p class="soft">Erases what Console and Sunrise keep on this box: everyone's chat history, the house's history (what was switched, when and by whom), the agents' notes (Sunrise's memory, its history and any skills you edited), learned sentences, this month's counts, the cloud-agent key and plan, and this house's link to Console's relay. Your devices, dashboards, automations and Home Assistant itself are not touched. To go ahead, type <b>erase my data</b>.</p>
         <div class="row"><input type="text" id="wipe-data" placeholder="erase my data" autocomplete="off" style="max-width:220px"><button class="act danger" data-do="wipe" data-level="data">Erase Console and Sunrise data</button></div>
       </section>
       <section><h2>Factory reset</h2>

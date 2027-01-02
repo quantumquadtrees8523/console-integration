@@ -44,6 +44,7 @@ from .state import ConsoleData
 from .timings import Timings
 from .voices import Voices
 from .style import Style
+from .house_history import HouseHistory
 from .suggestions import Suggestions
 from .today import Today
 from .support import Support
@@ -150,6 +151,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await data.timings.async_load()
     data.history = ChatHistory(hass)
     await data.history.async_load()
+    data.house_history = HouseHistory(hass, data.now)
+    await data.house_history.async_load()
     data.voices = Voices(hass)
     await data.voices.async_load()
     hass.data[DOMAIN] = data
@@ -249,6 +252,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     data.others.start()
     data.support.start()
     data.guard.start()
+    data.house_history.start()
     data.suggestions.start()
     data.style.start()
     data.alerts.start()
@@ -277,12 +281,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     async def person_gone(event) -> None:
         await data.voices.forget(event.data["user_id"])
+        await data.house_history.forget(event.data["user_id"])
         await data.browsers.forget(event.data["user_id"])  # and the websites it was signed in to
         await data.phones.forget(event.data["user_id"])
 
     entry.async_on_unload(hass.bus.async_listen(EVENT_USER_REMOVED, person_gone))
 
     async def shutting_down(_event) -> None:
+        await data.house_history.save()
         await data.browsers.close_all()
         await data.phones.close_all()
 
@@ -311,6 +317,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         data.others.stop()
         data.support.stop()
         data.guard.stop()
+        await data.house_history.stop()
         data.suggestions.stop()
         data.style.stop()
         data.alerts.stop()

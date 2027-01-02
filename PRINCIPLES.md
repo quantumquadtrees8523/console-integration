@@ -42,6 +42,9 @@ available to us"). So, for anything the house does by itself, in any of the repo
    the cloud on its way out (`cloud.forward` in Sunrise). Without that yes, or without a cloud, it is simply gone,
    and the house works as well as before. Nothing that shows how people live leaves the box on our say-so (9).
    Where people walk never does, yes or not (owner, 2026-12-24: "keep trips on the box").
+   **On the box we do keep the household's data, freely, when it makes Console better for them** (owner, 2027-01-02:
+   "We should actually feel empowered to store user data on the box"). The box is theirs. So history that a feature
+   learns from is kept there, whole, in a circle (2), and it is said out loud, erased with the rest, and never sent.
 6. **A test fills it up.** It puts in years of a busy house and weighs the result (`tests/test_small_box.py` in Sunrise).
 
 *Today: 1 to 4 and 6 hold for what Sunrise gathers by itself. The cloud end of 5 isn't built: the relay keeps no

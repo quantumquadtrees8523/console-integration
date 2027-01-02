@@ -357,6 +357,9 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
 - The main screen's cards and its tip of the day are in `today.py` (owner, 2027-01-01). A new input for which cards
   show is one more function in `SIGNALS`, never a rule in the card's JavaScript. A tap goes through `press`, which asks
   the house rules. A tip goes in `wording.TIPS`, says something Console can really do, and names what it `needs`.
+- The house's own history is `house_history.py` (owner, 2027-01-02): who switched what and when, in a file of a fixed size.
+  Learn from it freely on the box. Never send it, or a row of it, to the site, a model, a log or a trace, and never show one person
+  what another did. Add a state at the end of `STATES`, never in between: the file holds its place in that list.
 - What Console tells the phones without being asked is in `nudges.py`: a suggested routine waiting, a
   problem Sunrise's `watch` heard (with Try to fix and Show me how), and quiet hours.
   Watching and telling never call a model; only a person's tap does.

@@ -9,34 +9,30 @@ the strongest reason in a few words. A signal is one function: what it knows abo
 in, points and a reason out, or None when it has nothing to say. Another input (weather, a calendar, who is home) is
 another function in that list, and what it needs to know is another field of Now.
 
-Made on this box with no AI, from what Home Assistant's recorder already keeps, so it costs nothing and nothing leaves
-the house. Nothing of it is stored. Only things exposed to Assist are shown, and never a lock, alarm, garage door or
+Made on this box with no AI, from the house's own history (house_history.py), so it costs nothing and nothing leaves
+the house. Only things exposed to Assist are shown, and never a lock, alarm, garage door or
 heating: a card is one tap, with no question asked (suggestions.py has the same rule).
 """
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
-import logging
 from typing import Any
 
-from homeassistant.core import Context, HomeAssistant, State
+from homeassistant.core import Context, HomeAssistant
 from homeassistant.util import dt as dt_util
 
 from . import adapters, wording
-from .suggestions import DOWN, SWITCHED, Refused
-
-_LOGGER = logging.getLogger(__name__)
+from .house_history import Uses
+from .suggestions import SWITCHED, Refused
 
 DOMAINS = (*SWITCHED, "media_player", "scene")
 CARDS = 4
 PER_KIND = 3  # of the CARDS, at most this many of one kind while there are others
-HISTORY_DAYS = 28  # or as far back as the recorder goes (10 days, unless the house changed it)
-HISTORY_FOR = timedelta(hours=1)
-HISTORY_WAIT_S = 3
+HABIT_DAYS = 56  # eight of each weekday: enough to see a habit, and soon enough over an old one
+OFTEN_DAYS = 28
 AROUND = 60  # minutes either side of now that count as "around now"
 SEEN_MIN = 2  # a habit is on at least this many days
 LATE = (23, 5)  # from, until: what's still on is worth a look
@@ -56,25 +52,19 @@ class Card:
 class Now:
     at: datetime  # the house's own time
     dark: bool
-    used: dict[str, list[datetime]] = field(default_factory=dict)  # when each thing was turned on, in the house's own time
-    since: date | None = None  # the first day `used` knows about
+    uses: Uses = field(default_factory=Uses)  # what was turned on around this time of day, and how often lately
 
 
 Signal = Callable[[Card, Now], "tuple[float, str] | None"]
 
 
-def _near(when: datetime, at: datetime) -> bool:
-    apart = abs((when.hour * 60 + when.minute) - (at.hour * 60 + at.minute))
-    return min(apart, 1440 - apart) <= AROUND
-
-
 def habit(card: Card, now: Now) -> tuple[float, str] | None:
     """Turned on around this time of day, on days like this one: this weekday, else weekdays or weekends."""
-    if now.since is None:
+    if now.uses.since is None:
         return None
     today = now.at.date()
-    days = {when.date() for eid in card.ids for when in now.used.get(eid, []) if when.date() < today and _near(when, now.at)}
-    past = [now.since + timedelta(days=n) for n in range((today - now.since).days)]
+    days = set().union(*(now.uses.near.get(eid, ()) for eid in card.ids))
+    past = [now.uses.since + timedelta(days=n) for n in range((today - now.uses.since).days)]
     same = [day for day in past if day.weekday() == today.weekday()]
     alike = [day for day in past if (day.weekday() > 4) == (today.weekday() > 4)]
     best: tuple[float, str] | None = None
@@ -101,7 +91,7 @@ def dark(card: Card, now: Now) -> tuple[float, str] | None:
 
 
 def often(card: Card, now: Now) -> tuple[float, str] | None:
-    times = sum(len(now.used.get(eid, [])) for eid in card.ids)
+    times = sum(now.uses.often[eid] for eid in card.ids)
     return (min(times, 20) / 2, wording.CARD_OFTEN) if times >= 3 else None
 
 
@@ -136,47 +126,6 @@ class Today:
     def __init__(self, hass: HomeAssistant, data) -> None:
         self.hass = hass
         self.data = data
-        self._used: dict[str, list[datetime]] = {}
-        self._since: date | None = None
-        self._read_at: datetime | None = None
-        self._task: asyncio.Task | None = None
-
-    async def _read(self, ids: list[str]) -> None:
-        """When each thing was turned on, from the recorder. None running, or nothing in it: cards go by what's on."""
-        used: dict[str, list[datetime]] = {}
-        first: datetime | None = None
-        try:
-            if "recorder" in self.hass.config.components and ids:
-                from homeassistant.components.recorder import get_instance, history  # noqa: PLC0415
-
-                start = dt_util.utcnow() - timedelta(days=HISTORY_DAYS)
-                rows = await get_instance(self.hass).async_add_executor_job(
-                    history.get_significant_states, self.hass, start, None, ids, None, False, False, False, True
-                )
-                for eid, states in rows.items():
-                    before: State | None = None
-                    for state in states:
-                        if not isinstance(state, State):
-                            continue
-                        first = min(first or state.last_changed, state.last_changed)
-                        if turned_on(before, state):
-                            used.setdefault(eid, []).append(dt_util.as_local(state.last_changed))
-                        before = state
-        except Exception:  # noqa: BLE001 (the main screen never waits on, or fails for, its history)
-            _LOGGER.debug("Console: no history for the cards", exc_info=True)
-        self._used, self._since = used, dt_util.as_local(first).date() if first else None
-        self._read_at = self.data.now()
-
-    async def _refresh(self, ids: list[str]) -> None:
-        """Read at most once an hour, and never for longer than HISTORY_WAIT_S: a slow read is there next time."""
-        if self._read_at is not None and self.data.now() - self._read_at < HISTORY_FOR:
-            return
-        if self._task is None or self._task.done():
-            self._task = self.hass.async_create_task(self._read(ids), "console cards history")
-        try:
-            await asyncio.wait_for(asyncio.shield(self._task), HISTORY_WAIT_S)
-        except TimeoutError:
-            pass
 
     def _cards(self, things: list[dict[str, Any]]) -> list[Card]:
         """Everything that could be a card: a room's lights together, and each other thing by itself."""
@@ -207,12 +156,11 @@ class Today:
 
     async def listing(self, *, admin: bool, agent: bool, user_id: str | None) -> dict[str, Any]:
         """The cards and the tip for this person, now. `agent`: the cloud agent can be asked things."""
-        suggestions = self.data.suggestions
-        things = await suggestions.things_for(user_id, DOMAINS)
-        await self._refresh([t["id"] for t in suggestions.things(DOMAINS)])
+        things = await self.data.suggestions.things_for(user_id, DOMAINS)
         at = dt_util.as_local(self.data.now())
+        uses = await self.hass.async_add_executor_job(self.data.house_history.uses, at, AROUND, HABIT_DAYS, OFTEN_DAYS)
         sun = self.hass.states.get("sun.sun")
-        now = Now(at, sun is not None and sun.state == "below_horizon", self._used, self._since)
+        now = Now(at, sun is not None and sun.state == "below_horizon", uses)
         has = {t["domain"] for t in things} | ({"admin"} if admin else set()) | ({"agent"} if agent else set())
         if not self.data.logins.is_guest(user_id):
             has.add("lives here")
@@ -221,12 +169,3 @@ class Today:
             "tip": tip(at.date(), has),
         }
 
-
-def turned_on(before: State | None, state: State) -> bool:
-    """Really turned on just then: not a restart, a device coming back, or only its brightness changing. A scene's
-    state is when it last ran, so every new one is a use."""
-    if before is None or before.state == state.state or state.state in DOWN:
-        return False
-    if state.domain == "scene":
-        return True
-    return state.state in TURNED_ON and before.state not in DOWN and before.state not in TURNED_ON
