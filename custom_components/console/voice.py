@@ -23,7 +23,7 @@ from homeassistant.components.http import HomeAssistantView
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from . import features, openrouter, timings, voices, wording
+from . import features, inference as own_or_console, openrouter, timings, voices, wording
 from .const import DOMAIN, PATH_CHAT
 
 _LOGGER = logging.getLogger(__name__)
@@ -66,6 +66,7 @@ def refused(data) -> str | None:
         "ai_off": wording.AI_OFF,
         "cloud_off": wording.CLOUD_OFF,
         "over_limit": wording.CALL_OVER_LIMIT,
+        "free_plan": wording.CALL_FREE_PLAN,
         "not_linked": wording.CALL_NOT_LINKED,
     }.get(state)
     return why or (None if data.feature(features.AGENT) else wording.AGENT_OFF)
@@ -87,9 +88,7 @@ def voice_for(text: str) -> tuple[str | None, str]:
 
 
 async def _ask(hass: HomeAssistant, path: str, body: dict[str, Any], sound: bool) -> Any:
-    inference = hass.data[DOMAIN].key()
-    if inference is None:
-        raise openrouter.KeyRejected("no key")
+    inference = await own_or_console.key(hass, hass.data[DOMAIN])
     headers = {"Authorization": f"Bearer {inference['key']}", "X-Title": "Console"}
     url = inference["base_url"].rstrip("/") + path
     try:
@@ -146,11 +145,12 @@ class _View(HomeAssistantView):
         return self.json_message(why, 409) if why else None
 
     def _failed(self, hass: HomeAssistant, error: Exception) -> web.Response:
+        own = hass.data[DOMAIN].own_key() is not None
         if isinstance(error, openrouter.LimitReached):
             hass.data[DOMAIN].limit_reached()
-            return self.json_message(wording.CALL_OVER_LIMIT, 409)
+            return self.json_message(wording.OWN_KEY_CALL_LIMIT if own else wording.CALL_OVER_LIMIT, 409)
         if isinstance(error, openrouter.KeyRejected):
-            return self.json_message(wording.CALL_NOT_LINKED, 409)
+            return self.json_message(wording.OWN_KEY_CALL_REJECTED if own else wording.CALL_NOT_LINKED, 409)
         _LOGGER.warning("Console: a voice call's %s failed (%s)", self.name.rsplit(":", 1)[-1], error)
         return self.json_message(wording.CALL_FAILED, 502)
 

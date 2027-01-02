@@ -25,6 +25,7 @@ from .const import (
     CATEGORIES,
     DEFAULT_PLAN,
     MONTHS_KEPT,
+    OPENROUTER_URL,
     ROUTES,
     STOP_AT,
     STORAGE_KEY,
@@ -82,6 +83,7 @@ def _empty_month() -> dict[str, Any]:
 def _fresh() -> dict[str, Any]:
     return {
         "inference": None,  # {"base_url", "key", "expires_at"}: handed over by the relay
+        "own_key": None,  # inference.py: which of the house's keys (vault.py) is its own OpenRouter key. Never the key itself
         "plan": dict(DEFAULT_PLAN),
         "relay_spend": None,  # {"period", "usd"}: what OpenRouter had counted when the relay last looked
         "limit_hit": None,  # the period in which OpenRouter refused the key for being spent
@@ -138,6 +140,7 @@ class ConsoleData:
         self.data: dict[str, Any] = _fresh()
         self.now = now or (lambda: datetime.now(UTC))
         self._listeners: list[Callable[[], None]] = []
+        self.site_seen: tuple[float, bool] = (float("-inf"), False)  # inference.py: when Console's site was last looked for, and whether it was there
         self._hub_asked: float | None = None  # when the hub last asked AccessView, on the monotonic clock
         # While a chat turn runs: where to send its trail, the turn itself (for a card that opens the chat
         # meanwhile), and the thread's earlier messages for a model starting fresh. By the turn's context id,
@@ -225,6 +228,29 @@ class ConsoleData:
         return float(self.plan.get("cap_usd") or 0.0)
 
     @property
+    def plan_has_ai(self) -> bool:
+        """Whether Console's own AI comes with this house's plan. A relay from before it said so is taken by the allowance."""
+        says = self.plan.get("ai")
+        return says if isinstance(says, bool) else self.cap_usd > 0
+
+    def own_key(self) -> dict[str, Any] | None:
+        """The house's own OpenRouter key, when that's what its agent runs on: only on a plan without AI (inference.py)."""
+        vault = getattr(self, "vault", None)
+        if self.plan_has_ai or vault is None or not (secret := vault.secret(self.data.get("own_key"))):
+            return None
+        return {"base_url": OPENROUTER_URL, "key": secret}
+
+    @callback
+    def set_own_key(self, entry_id: str | None) -> None:
+        self.data["own_key"] = entry_id
+        self.changed()
+
+    @property
+    def shown_usd(self) -> float:
+        """What this month's AI cost on the key in use, for the screens: the house's own key has no part in an allowance."""
+        return float(self.month().get("own_usd") or 0.0) if self.own_key() else self.spend_usd
+
+    @property
     def spend_usd(self) -> float:
         """This month's cloud-agent spend: what this box counted from each model call, or what the
         relay read from OpenRouter, whichever is higher."""
@@ -237,14 +263,19 @@ class ConsoleData:
     @property
     def used(self) -> float:
         """The share of this month's allowance that's used, 0 to 1 and beyond (rounded, so that
-        $0.04 of $0.05 is 80% and not a hair under)."""
+        $0.04 of $0.05 is 80% and not a hair under). Nothing, on a plan that has no allowance."""
+        if not self.plan_has_ai:
+            return 0.0
         share = round(self.spend_usd / self.cap_usd, 6) if self.cap_usd else 0.0
         if self.data.get("limit_hit") == self.period:
             return max(1.0, share)
         return share
 
     def key(self) -> dict[str, Any] | None:
-        """The inference key if there is one and it hasn't expired."""
+        """The inference key if there is one and it hasn't expired. Ask for it with inference.key before using it: Console's
+        own is used only while its site can be reached."""
+        if not self.plan_has_ai:
+            return self.own_key()
         inference = self.data.get("inference")
         if not inference or not inference.get("key"):
             return None
@@ -332,16 +363,20 @@ class ConsoleData:
 
     def cloud_state(self) -> str:
         """operator_off (Console's operator turned it off), ai_off or cloud_off (a kill switch is off), ok,
-        near_limit, over_limit, or not_linked (no usable key: never linked, or the relay has been out of
-        reach for longer than a key lasts)."""
+        near_limit, over_limit, free_plan (a plan without AI, and no OpenRouter key of the house's own), or not_linked
+        (no usable key: never linked, or the relay has been out of reach for longer than a key lasts)."""
         if self.turned_off:
             return "operator_off"
         if not self.switch("ai"):
             return "ai_off"
         if not self.switch("cloud"):
             return "cloud_off"
-        if self.data.get("unlinked"):
+        if self.own_key():
+            return "ok"
+        if self.data.get("unlinked") or not self.data.get("linked_at"):
             return "not_linked"
+        if not self.plan_has_ai:
+            return "free_plan"
         if self.used >= STOP_AT:
             return "over_limit"
         if self.key() is None:
@@ -352,7 +387,8 @@ class ConsoleData:
 
     @callback
     def add_spend(self, usd: float, path: str | None = None, model: str | None = None) -> None:
-        self.month()["spend_usd"] = round(float(self.month()["spend_usd"]) + max(usd, 0.0), 6)
+        counts = "own_usd" if self.own_key() else "spend_usd"  # the house's own key never counts toward an allowance
+        self.month()[counts] = round(float(self.month().get(counts) or 0.0) + max(usd, 0.0), 6)
         if model:
             row = self.month().setdefault("by_model", {}).setdefault(model, {"calls": 0, "spend_usd": 0.0})
             row["calls"] += 1
@@ -386,6 +422,8 @@ class ConsoleData:
 
     @callback
     def limit_reached(self) -> None:
+        if self.own_key():
+            return  # OpenRouter's word about the house's own key: it may have credit again any minute
         self.data["limit_hit"] = self.period
         self.changed()
 
@@ -481,6 +519,8 @@ class ConsoleData:
             adapters.handed_over()
         if config.get("plan"):
             self.data["plan"] = DEFAULT_PLAN | config["plan"]
+            if not self.plan_has_ai:
+                self.data["inference"] = None  # Console's key goes with the plan
         if config.get("spend"):
             self.data["relay_spend"] = config["spend"]
         if isinstance(config.get("site"), str) and config["site"].startswith("https://"):
@@ -491,6 +531,6 @@ class ConsoleData:
         if isinstance(config.get("topics_applied"), str):
             self.topics_counted(config["topics_applied"])
         # The relay knows what OpenRouter has counted: it says whether the month's allowance is spent.
-        self.data["limit_hit"] = self.period if config.get("over") else None
+        self.data["limit_hit"] = self.period if config.get("over") and self.plan_has_ai else None
         self.data["linked_at"] = self.now().isoformat()
         self.changed()

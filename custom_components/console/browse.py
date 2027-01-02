@@ -56,7 +56,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import async_call_later
 from homeassistant.util import dt as dt_util
 
-from . import cdp, extras, features, metrics, openrouter, preferences, vault, wording
+from . import cdp, extras, features, inference, metrics, openrouter, preferences, vault, wording
 from .const import BROWSE_MARGIN_S, BROWSE_S, BROWSE_STEPS, BROWSE_USD, DOMAIN, EFFORT_FULL, WRAP_UP_S
 from .stop import Stop, Stopped
 from .state import ASKER
@@ -290,6 +290,8 @@ class Browsers:
             return wording.OPERATOR_OFF
         if not self._on():
             return self.words.off
+        if not self.data.plan_has_ai:
+            return wording.BROWSER_PAID
         return None if self._token() else self.words.none
 
     # --- opening and closing ---------------------------------------------------------------------------
@@ -591,8 +593,9 @@ class Browsers:
             messages = list(browser.messages)
             if enough:
                 messages.append({"role": "user", "content": "That's all the time there is. Say in one or two sentences what you found and what isn't done."})
-            key = self.data.key()
-            if key is None:
+            try:
+                key = await inference.key(self.hass, self.data)
+            except openrouter.KeyRejected:
                 return Outcome(FAILED, wording.NOT_LINKED_REPLY)
             try:
                 done = await self._think(browser, stop, openrouter.complete(http, key, model, messages, [] if enough else self.tools, EFFORT_FULL, timeout_s=WRAP_UP_S, chat=browser.id))

@@ -105,7 +105,8 @@ async def test_erasing_data_forgets_everything_and_cuts_the_link_to_the_relay(ha
     assert model.calls == []
 
     client = await hass_client()
-    handover = {"inference": {"base_url": OPENROUTER_URL, "key": "new-key", "expires_at": "2099-01-01T00:00:00+00:00"}}
+    handover = {"inference": {"base_url": OPENROUTER_URL, "key": "new-key", "expires_at": "2099-01-01T00:00:00+00:00"},
+                "plan": {"tier": "standard", "tier_name": "Standard", "cap_usd": 2.0, "ai": True}}
     assert (await client.post("/api/console/relay/config", json=handover)).status == 409  # the relay is refused
     assert (await (await client.get("/api/console/relay/status")).json())["unlinked"] is True
 

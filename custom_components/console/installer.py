@@ -44,7 +44,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.translation import async_get_translations
 
-from . import adapters, connect, extras, features, openrouter, preferences, wording
+from . import adapters, connect, extras, features, inference as own_or_console, openrouter, preferences, wording
 from .const import EFFORT_FULL, PATH_SETUP
 
 _LOGGER = logging.getLogger(__name__)
@@ -862,7 +862,11 @@ class Installer:
     async def _model(self, page: dict[str, Any], setup: Setup) -> dict[str, Any]:
         """Ask a model about one page: this house's quick one, then the other family's if it can't be reached. Nothing when AI is off or used up:
         the person is asked instead, and the setup still works."""
-        if not self.data.feature(features.SETUP) or self.data.cloud_state() not in ("ok", "near_limit") or (inference := self.data.key()) is None:
+        if not self.data.feature(features.SETUP) or self.data.cloud_state() not in ("ok", "near_limit"):
+            return {}
+        try:
+            inference = await own_or_console.key(self.hass, self.data)
+        except openrouter.KeyRejected:
             return {}
         config = self.hass.config
         facts = {"setting_up": setup.name, "country": config.country, "language": config.language, "time_zone": config.time_zone,

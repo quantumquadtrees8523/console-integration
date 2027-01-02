@@ -69,7 +69,7 @@ from homeassistant.helpers import area_registry as ar, device_registry as dr, en
 from homeassistant.helpers.event import async_track_time_change, async_track_time_interval
 from homeassistant.util import dt as dt_util
 
-from . import adapters, kept, metrics, wording
+from . import adapters, inference, kept, metrics, wording
 from .const import DOMAIN, LLM_API_SUNRISE, PATH_SUGGESTIONS, PATH_TAPS
 from .stop import Stop
 
@@ -523,6 +523,8 @@ class Suggestions:
         cloud = self.data.cloud_state()
         if cloud not in ("ok", "near_limit"):
             return self._ran(False, f"cloud agent {cloud}")
+        if not await inference.present(self.hass, self.data):
+            return self._ran(False, "cloud agent out of reach")
         self.running = True
         stop = Stop()
         task = None if new_only else self.data.tasks.begin(PATH_SUGGESTIONS, None, stop)
@@ -537,7 +539,7 @@ class Suggestions:
             task = task or self.data.tasks.begin(PATH_SUGGESTIONS, None, stop)
             from homeassistant.components import conversation  # noqa: PLC0415
 
-            before = self.data.spend_usd
+            before = self.data.shown_usd
             text = (LISTEN_PROMPT if heard else RUN_PROMPT).format(
                 n=room,
                 never=", ".join(f"“{n['name']}”" for n in state["never"][-30:]) or "none",
@@ -553,8 +555,8 @@ class Suggestions:
             made = await self.reconcile()  # what it had already made is kept, and can be dismissed like any other
             self._tell(made)
             if stop.worked:
-                return self._ran(False, "stopped", made=made, cost=round(self.data.spend_usd - before, 6))
-            return self._ran(True, None, made=made, cost=round(self.data.spend_usd - before, 6))
+                return self._ran(False, "stopped", made=made, cost=round(self.data.shown_usd - before, 6))
+            return self._ran(True, None, made=made, cost=round(self.data.shown_usd - before, 6))
         finally:
             self.running = False
             self.data.tasks.end(task)

@@ -2,7 +2,7 @@
 
 DOMAIN = "console"
 NAME = "Console"
-VERSION = "0.49.3"
+VERSION = "0.50.0"
 
 AGENT_NAME = "Console"
 
@@ -83,7 +83,7 @@ STOP_AT = 1.0
 DEFAULT_PLAN = {
     "tier": "free",
     "tier_name": "Free",
-    "cap_usd": 1.0,
+    "cap_usd": 0.0,
     "next": {"name": "Standard", "price": "$6.50 a month"},
     "contact": "Surya",
 }

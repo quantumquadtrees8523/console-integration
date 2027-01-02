@@ -33,8 +33,10 @@ async def facts(hass: HomeAssistant, user_id: str | None = None) -> dict[str, An
         "versions": {"console": VERSION, "sunrise": str(sunrise.version) if sunrise and sunrise.version else None, "home_assistant": HA_VERSION},
         "plan": {
             "name": plan.get("tier_name"),
+            "has_ai": data.plan_has_ai,
+            "runs_on_the_houses_own_openrouter_key": data.own_key() is not None,
             "credits_a_month": credits(data.cap_usd),
-            "credits_used": credits(data.spend_usd),
+            "credits_used": credits(data.shown_usd),
             "percent_used": int(data.used * 100),
             "starts_again": next_reset(data.now()).date().isoformat(),
             "one_credit_is": "one US cent of AI use by Console's cloud agent",

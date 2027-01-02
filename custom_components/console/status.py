@@ -27,6 +27,8 @@ def banner(data: ConsoleData) -> dict[str, Any] | None:
         return {"kind": "off", "text": wording.CLOUD_OFF}
     if data.data.get("unlinked"):
         return {"kind": "offline", "text": wording.UNLINKED}
+    if state == "free_plan":
+        return None  # nothing is wrong and nothing changed: the Plan tab says it, and a reply does when someone asks for more
     if state == "near_limit":
         return {"kind": "warn", "text": wording.near_limit(min(99, int(data.used * 100)), data.plan)}
     if state == "over_limit":
@@ -45,7 +47,8 @@ def status(hass: HomeAssistant, data: ConsoleData) -> dict[str, Any]:
         "cloud_agent": data.cloud_state(),
         "percent": int(data.used * 100),
         "banner": banner(data),
-        "plan": {k: data.plan.get(k) for k in ("tier", "tier_name", "cap_usd", "next", "contact")},
+        "plan": {k: data.plan.get(k) for k in ("tier", "tier_name", "cap_usd", "next", "contact")} | {"ai": data.plan_has_ai},
+        "own_key": {"on": data.own_key() is not None, "about": wording.OWN_KEY_ABOUT, "add": wording.OWN_KEY_ADD, "free": wording.FREE_PLAN},
         "resets": next_reset(data.now()).isoformat(),
         "usage": data.summary(),
         "key_expires": (data.data.get("inference") or {}).get("expires_at"),
@@ -58,7 +61,7 @@ def status(hass: HomeAssistant, data: ConsoleData) -> dict[str, Any]:
         "updates": updates.hacs_updates(hass),
         "offers": data.offers.shown(),
         "agent": data.feature("agent"),
-        "credits": {"used": credits(data.spend_usd), "allowed": credits(data.cap_usd)},
+        "credits": {"used": credits(data.shown_usd), "allowed": credits(data.cap_usd)},
         "site": data.data.get("site"),
         "passes": harness.told(data),  # what passes through the relay, in a house whose agent is run from there
         "sharing": harness.sharing(data),  # whether how requests go is shared with Console's makers, in such a house

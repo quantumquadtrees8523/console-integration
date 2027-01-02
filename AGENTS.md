@@ -309,6 +309,12 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
 - **The person is not technical and never needs to be** (owner, 2026-12-30). Console does a step itself whenever it can,
   and never tells anyone to look something up, open a settings page, find an address or copy a key. The prompt says so, and
   so does `about`.
+- **No AI without the cloud, unless it's the house's own key** (owner, 2027-01-01: "we'll say no ai when the cloud is not
+  present", "you need to pay for cloud access or else use your own key to use openrouter without a subscription";
+  `inference.py`). A paid plan (`data.plan_has_ai`) runs on the key the relay hands over, and only while the site answers.
+  The Free plan has no AI, or the house's own OpenRouter key: in the vault, used from this box only, never sent to the
+  relay, counted apart (`own_usd`) and never toward an allowance. Whatever asks a model gets its key from `inference.key`,
+  or asks `inference.present` first; `data.key()` alone doesn't say whether it may be used now.
 - **The box is small** (`PRINCIPLES.md`): whatever this keeps has a cap in records or bytes, what never stops arriving
   goes in a circle (`deque(maxlen=…)` in memory, as `box.py` and `timings.py` do; `ring.py` in Sunrise on disk), and
   it's written seldom.
@@ -359,8 +365,8 @@ a skill's method or a tool in Sunrise, when and on which model it runs here.
   from, every tool behind its guards, the chat's memory, Stop, and how a request ends. `harness.Cloud.complete` stands
   where `openrouter.complete` stands in the loop in `conversation.py`, so a guard, a count or an ending put in that loop
   holds for both: don't make a second loop, and don't ask a model from that loop except through it. The box's own loop
-  is the default and the fallback: a socket that can't be opened, or closes before a word or a call, changes nothing
-  anyone sees. After that, a drop ends the request with what was done. The household's switches are held here, not at
+  is the default, and the fallback while Console's site is there: a socket that can't be opened, or closes before a word or a
+  call, then changes nothing anyone sees. With the site out of reach there is no AI (`inference.py`). After that, a drop ends the request with what was done. The household's switches are held here, not at
   the relay: with cloud access, AI or the cloud agent off, no socket is opened. What a person says then passes through
   the relay's memory, which keeps and logs none of it, and a house set this way is told so wherever it is told what
   leaves the box (`wording.HARNESS_PASSES`). Nothing of a turn is logged here either.
